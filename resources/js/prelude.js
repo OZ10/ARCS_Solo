@@ -929,8 +929,22 @@ function getGuildPreludeOptions(player) {
             option.note = "Discards the card, and adds them to your panel";
             option.use = { gains: { materials: 1, fuel: 1, weapons: 1 } };
         } else if (card.number == 24) {
-            option.note = "Keeps the card. Swap the resource for a Relic on your panel";
-            option.use = { kept: true };
+            // Relic Fence: its window (the user's mock-ups, 2026-11-28)
+            if (!preludeResources.some(resource => resource != "relics" && player[resource + "Value"] > 0)) { return null; }
+            option.note = "Keeps the card. Choose the resource to discard";
+            option.use = { window: "fence" };
+        } else if (card.number == 2 || card.number == 9) {
+            if (getEmptySlots(player) == 0) { return null; }
+            option.note = "Discards the card. Choose where it comes from";
+            option.use = { window: "interest" };
+        } else if (card.number == 3 || card.number == 6) {
+            if (getStealableRivals(player, card.number == 3 ? "materials" : "fuel").length == 0) { return null; }
+            option.note = "Discards the card. Choose who you steal from";
+            option.use = { window: "cartel" };
+        } else if (card.number == 20) {
+            if (getSilverTargets(player).length == 0) { return null; }
+            option.note = "Discards the card. Choose what you steal";
+            option.use = { window: "silver" };
         } else if (card.drawsPlayed != null) {
             const target = getUnionTarget(card);
             if (target == null || getUnplayedCards(player.cards).length == 0) { return null; }
@@ -942,8 +956,6 @@ function getGuildPreludeOptions(player) {
             if (getDiscardedCards().length == 0) { return null; }
             option.note = "Choose the cards to swap";
             option.use = { farseers: true };
-        } else if (card.number == 2 || card.number == 9) {
-            option.note = "Discards the card. Add what you gain on your panel";
         } else if (card.number == 8) {
             // Gatekeepers: the app places them (#233)
             option.note = "Discards the card. The app places 1 ship in each gate in play";
@@ -1033,6 +1045,12 @@ function useGuildPrelude(number) {
         });
         return;
     }
+    if (option.use.window != null) {
+        // Its window chooses, then comes back here (the user's mock-ups, 2026-11-28)
+        returnToTurnWindow = true;
+        closeTurnWindow(() => queueLeaderWindow(() => showGuildPreludeWindow(player, number, option.use.window)));
+        return;
+    }
     if (option.use.placeShips) {
         // Its window chooses where, then comes back here (#233)
         returnToTurnWindow = true;
@@ -1094,6 +1112,167 @@ function placeGuildShips(number, id) {
     closeLeaderWindow();
 }
 
+// Guild preludes that change panels (the user's mock-ups, 2026-11-28): Mining and Shipping Interest,
+// Material and Fuel Cartel, Silver-Tongues, Relic Fence. Sworn Guardians: its holder's resources and
+// other Guild cards can't be stolen
+
+function isStealProtected(rival) {
+    return (rival.guildCards || []).includes(22);
+}
+
+function getStealableRivals(player, resource) {
+    return players.filter(rival => rival !== player && !isStealProtected(rival) && rival[resource + "Value"] > 0);
+}
+
+function getSilverTargets(player) {
+    // [{ rival, items: [{ resource } | { guild }] }]
+    return players.filter(rival => rival !== player).map(rival => ({
+        rival: rival,
+        items: isStealProtected(rival) ? [{ guild: 22 }] : preludeResources.filter(resource => rival[resource + "Value"] > 0).map(resource => ({ resource: resource }))
+            .concat((rival.guildCards || []).map(number => ({ guild: number })))
+    })).filter(target => target.items.length > 0);
+}
+
+let guildPreludeWindow = null;
+
+function showGuildPreludeWindow(player, number, kind) {
+    guildPreludeWindow = { number: number, kind: kind, steal: {}, rival: null, item: null, resource: null };
+    if (kind == "silver") { guildPreludeWindow.rival = getSilverTargets(player)[0].rival.number; }
+    renderGuildPreludeWindow();
+}
+
+function renderGuildPreludeWindow() {
+    const player = getTurnPlayer();
+    const state = guildPreludeWindow;
+    const card = getCourtCard(state.number);
+    const choice = (onclick, text, sub, chosen) => "<button type=\"button\" class=\"btn " + (chosen ? "btn-secondary" : "btn-outline-secondary") + " text-start\" onclick=\"" + onclick + "\">" + text + (sub ? "<small class=\"d-block opacity-75\">" + sub + "</small>" : "") + "</button>";
+    const row = (label, value, field) => "<div class=\"d-flex align-items-center justify-content-between py-1 border-bottom\"><span>" + label + "</span>" + getMoveStepper(value, "stepGuildPrelude('" + field + "', -1)", "stepGuildPrelude('" + field + "', 1)") + "</div>";
+    let html = "<div class=\"small text-secondary mb-2\">" + card.name + " &middot; your prelude, " + (state.kind == "fence" ? "once a turn, keeping the card" : "discarding the card") + "</div>";
+    let ready = true, label = "";
+    if (state.kind == "interest") {
+        const resource = state.number == 2 ? "materials" : "fuel";
+        const name = preludeResourceNames[resource];
+        const slots = getEmptySlots(player), supply = Math.min(getResourceSupply(resource), slots);
+        const stealing = Object.values(state.steal).reduce((total, count) => total + count, 0);
+        html += "<p class=\"mb-2\">Gain " + name + " up to your <b>" + slots + " empty resource slot" + (slots == 1 ? "" : "s") + "</b>." + (supply < slots ? " The supply has only <b>" + supply + "</b>, so steal the rest:" : "") + "</p>"
+            + "<div class=\"turnlabel\">From the supply</div><div class=\"py-1 border-bottom\">" + getGameIcon(resource) + " " + supply + " " + name + "</div>";
+        if (supply < slots) {
+            const rivals = getStealableRivals(player, resource);
+            html += "<div class=\"turnlabel mt-2\">Steal up to " + (slots - supply) + " more from</div>"
+                + (rivals.length > 0 ? rivals.map(rival => row(getPlayerTag(rival) + " <small class=\"text-secondary\">has " + rival[resource + "Value"] + "</small>", state.steal[rival.number] || 0, "steal:" + rival.number)).join("")
+                    : "<div class=\"small text-secondary\">No Rival has " + name + " you can steal.</div>");
+        }
+        label = "Gain " + (supply + stealing) + " " + name;
+        ready = supply + stealing > 0;
+    } else if (state.kind == "cartel") {
+        const resource = state.number == 3 ? "materials" : "fuel";
+        html += "<p class=\"mb-2\">Steal 1 " + preludeResourceNames[resource] + " from:</p><div class=\"d-grid gap-2\">"
+            + getStealableRivals(player, resource).map(rival => choice("chooseGuildPrelude('rival', " + rival.number + ")", getPlayerTag(rival), "Has " + rival[resource + "Value"] + " " + preludeResourceNames[resource], state.rival == rival.number)).join("") + "</div>";
+        ready = state.rival != null;
+        label = ready ? "Steal from Player " + state.rival : "Choose a Rival";
+    } else if (state.kind == "silver") {
+        const targets = getSilverTargets(player);
+        const target = targets.find(item => item.rival.number == state.rival);
+        html += "<p class=\"mb-2\">Steal a Guild card or a resource from:</p><div class=\"d-flex flex-wrap gap-2 mb-2\">"
+            + targets.map(item => choice("chooseGuildPrelude('rival', " + item.rival.number + ")", getPlayerTag(item.rival), isStealProtected(item.rival) ? "Sworn Guardians: only that card" : "", state.rival == item.rival.number)).join("") + "</div>";
+        if (target != null) {
+            html += "<div class=\"turnlabel\">Player " + target.rival.number + "'s</div><div class=\"d-grid gap-2\">"
+                + target.items.map((item, index) => item.resource != null
+                    ? choice("chooseGuildPrelude('item', " + index + ")", getGameIcon(item.resource) + " 1 " + preludeResourceNames[item.resource], "They have " + target.rival[item.resource + "Value"], state.item == index)
+                    : choice("chooseGuildPrelude('item', " + index + ")", "<b>" + getCourtCard(item.guild).name + "</b>", item.guild == 22 ? "Guild card: stolen, it's buried" : "Guild card", state.item == index)).join("") + "</div>";
+        }
+        const item = target != null && state.item != null ? target.items[state.item] : null;
+        ready = item != null;
+        label = item == null ? "Choose what to steal" : "Steal " + (item.resource != null ? "1 " + preludeResourceNames[item.resource] : getCourtCard(item.guild).name);
+    } else {
+        // Relic Fence
+        html += "<p class=\"mb-2\">Discard 1 resource to gain 1 Relic:</p><div class=\"d-grid gap-2\">"
+            + preludeResources.filter(resource => resource != "relics" && player[resource + "Value"] > 0).map(resource => choice("chooseGuildPrelude('resource', '" + resource + "')", getGameIcon(resource) + " " + preludeResourceNames[resource], "You have " + player[resource + "Value"], state.resource == resource)).join("") + "</div>";
+        ready = state.resource != null;
+        label = ready ? "Swap 1 " + preludeResourceNames[state.resource] + " for 1 Relic" : "Choose a resource";
+    }
+    html += "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" id=\"guildPreludeConfirm\" onclick=\"confirmGuildPrelude()\"" + (ready ? "" : " disabled") + ">" + label + "</button>"
+        + "<button type=\"button\" class=\"btn btn-link w-100\" onclick=\"closeLeaderWindow()\">Don't</button>";
+    showLeaderWindow(player, card.name, tagPlayerNames(html));
+}
+
+function stepGuildPrelude(field, change) {
+    const player = getTurnPlayer();
+    const state = guildPreludeWindow;
+    const number = Number(field.split(":")[1]);
+    const resource = state.number == 2 ? "materials" : "fuel";
+    const room = getEmptySlots(player) - Math.min(getResourceSupply(resource), getEmptySlots(player));
+    const total = Object.values(state.steal).reduce((sum, count) => sum + count, 0);
+    if (change > 0 && total >= room) { return; }
+    state.steal[number] = Math.min(Math.max((state.steal[number] || 0) + change, 0), getPlayer(number)[resource + "Value"]);
+    renderGuildPreludeWindow();
+}
+
+function chooseGuildPrelude(field, value) {
+    guildPreludeWindow[field] = value;
+    if (field == "rival") { guildPreludeWindow.item = null; }
+    renderGuildPreludeWindow();
+}
+
+function confirmGuildPrelude() {
+    const player = getTurnPlayer();
+    const state = guildPreludeWindow;
+    if (state == null) { return; }
+    const add = (who, resource, change) => setPlayerResource(who, resource, Math.max(who[resource + "Value"] + change, 0));
+    const spent = { guild: state.number, gains: {}, costs: {}, stolen: [] };
+    if (state.kind == "interest") {
+        const resource = state.number == 2 ? "materials" : "fuel";
+        const supply = Math.min(getResourceSupply(resource), getEmptySlots(player));
+        let gained = supply;
+        Object.entries(state.steal).forEach(([number, count]) => {
+            if (count == 0) { return; }
+            add(getPlayer(Number(number)), resource, -count);
+            spent.stolen.push({ from: Number(number), resource: resource, count: count });
+            gained += count;
+        });
+        add(player, resource, gained);
+        spent.gains[resource] = gained;
+    } else if (state.kind == "cartel") {
+        const resource = state.number == 3 ? "materials" : "fuel";
+        const rival = getPlayer(state.rival);
+        add(rival, resource, -1);
+        add(player, resource, 1);
+        spent.gains[resource] = 1;
+        spent.stolen.push({ from: rival.number, resource: resource, count: 1 });
+    } else if (state.kind == "silver") {
+        const target = getSilverTargets(player).find(item => item.rival.number == state.rival);
+        const item = target.items[state.item];
+        if (item.resource != null) {
+            add(target.rival, item.resource, -1);
+            add(player, item.resource, 1);
+            spent.gains[item.resource] = 1;
+            spent.stolen.push({ from: target.rival.number, resource: item.resource, count: 1 });
+        } else {
+            target.rival.guildCards = target.rival.guildCards.filter(held => held != item.guild);
+            // Sworn Guardians is buried when stolen
+            if (item.guild != 22) { player.guildCards = player.guildCards.concat(item.guild); }
+            spent.stolen.push({ from: target.rival.number, guild: item.guild });
+            showGuildCardsRow(target.rival);
+        }
+    } else {
+        add(player, state.resource, -1);
+        add(player, "relics", 1);
+        spent.costs[state.resource] = 1;
+        spent.gains.relics = 1;
+        spent.kept = true;
+    }
+    // The card itself: discarded, except Relic Fence
+    if (!spent.kept) { player.guildCards = player.guildCards.filter(held => held != state.number); }
+    showGuildCardsRow(player);
+    player.preludeSpent = getPreludeSpent(player).concat(spent);
+    runCampaignHook("guildPreludeUsed", player, state.number, !spent.kept);
+    const gained = Object.keys(spent.gains).filter(resource => preludeResources.includes(resource));
+    if (gained.length > 0) { showSlotAdvice(player, gained); }
+    SaveAllSettings();
+    guildPreludeWindow = null;
+    closeLeaderWindow();
+}
+
 function undoPrelude(index) {
     // Put back what was spent or used (not seizing the initiative)
     const player = getTurnPlayer();
@@ -1109,6 +1288,18 @@ function undoPrelude(index) {
         if (!spent.kept && !player.guildCards.includes(spent.guild)) { player.guildCards = player.guildCards.concat(spent.guild); }
         Object.entries(spent.gains || {}).forEach(([resource, amount]) => setPlayerResource(player, resource, player[resource + "Value"] - amount));
         if (spent.union != null) { player.unionDraws = (player.unionDraws || []).filter(draw => draw.guild != spent.union.guild); }
+        // What it cost, and what was stolen, go back (guild prelude windows)
+        Object.entries(spent.costs || {}).forEach(([resource, amount]) => setPlayerResource(player, resource, player[resource + "Value"] + amount));
+        (spent.stolen || []).forEach(item => {
+            const rival = getPlayer(item.from);
+            if (rival == null) { return; }
+            if (item.resource != null) { setPlayerResource(rival, item.resource, rival[item.resource + "Value"] + item.count); }
+            if (item.guild != null) {
+                player.guildCards = player.guildCards.filter(held => held != item.guild);
+                if (!rival.guildCards.includes(item.guild)) { rival.guildCards = rival.guildCards.concat(item.guild); }
+                showGuildCardsRow(rival);
+            }
+        });
         // Ships it placed come off the board (#233)
         (spent.placed || []).forEach(place => removeShips(place.system, player.number, Math.min(place.count, getShips(place.system, player.number).fresh)));
         if (spent.placed != null) { syncPanelFromBoard(player); }
