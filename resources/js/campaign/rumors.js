@@ -15,7 +15,8 @@ function getPirate() {
     return players.find(player => hasFate(player, 12)) || null;
 }
 
-function getPlanetSymbol(id) {
+function getRumorPlanetLetter(id) {
+    // Its symbol as a letter, to compare (not getPlanetSymbol in board.js, which draws the icon: #234)
     return id.slice(-1);
 }
 
@@ -41,10 +42,10 @@ function setUpRumors() {
     const tokens = [];
     const inCluster = take(planets.filter(id => getCluster(id) == getCluster(haven)));
     if (inCluster != null) { tokens.push({ system: inCluster, truth: "cluster" }); }
-    const sameSymbol = take(planets.filter(id => getPlanetSymbol(id) == getPlanetSymbol(haven) && getCluster(id) != getCluster(haven)));
+    const sameSymbol = take(planets.filter(id => getRumorPlanetLetter(id) == getRumorPlanetLetter(haven) && getCluster(id) != getCluster(haven)));
     if (sameSymbol != null) { tokens.push({ system: sameSymbol, truth: "symbol" }); }
     while (tokens.length < 4) {
-        const other = take(planets.filter(id => getCluster(id) != getCluster(haven) && getPlanetSymbol(id) != getPlanetSymbol(haven)));
+        const other = take(planets.filter(id => getCluster(id) != getCluster(haven) && getRumorPlanetLetter(id) != getRumorPlanetLetter(haven)));
         if (other == null) { break; }
         tokens.push({ system: other, truth: false });
     }
@@ -188,7 +189,7 @@ function getBotHavenGuess(player) {
     // A planet it controls that fits what it knows; null for none
     const known = (campaign.rumors.known[player.number] || []);
     const fits = id => known.every(item => {
-        const sameCluster = getCluster(id) == getCluster(item.system), sameSymbol = getPlanetSymbol(id) == getPlanetSymbol(item.system);
+        const sameCluster = getCluster(id) == getCluster(item.system), sameSymbol = getRumorPlanetLetter(id) == getRumorPlanetLetter(item.system);
         if (item.truth === false) { return !sameCluster && !sameSymbol; }
         if (item.truth == "cluster") { return sameCluster; }
         if (item.truth == "symbol") { return sameSymbol; }
