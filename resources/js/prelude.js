@@ -944,6 +944,15 @@ function getGuildPreludeOptions(player) {
             option.use = { farseers: true };
         } else if (card.number == 2 || card.number == 9) {
             option.note = "Discards the card. Add what you gain on your panel";
+        } else if (card.number == 8) {
+            // Gatekeepers: the app places them (#233)
+            option.note = "Discards the card. The app places 1 ship in each gate in play";
+            option.use = { gateShips: true };
+        } else if (card.placesShips && /place 3 ships in a system you control/.test(card.text)) {
+            // 3 ships in a system you control: you choose where, the app places them (#233)
+            if (getGuildShipSystems(player).length == 0) { return null; }
+            option.note = "Discards the card. Choose the system and the app places them";
+            option.use = { placeShips: 3 };
         }
         return option;
     }).filter(option => option != null);
@@ -1024,7 +1033,21 @@ function useGuildPrelude(number) {
         });
         return;
     }
+    if (option.use.placeShips) {
+        // Its window chooses where, then comes back here (#233)
+        returnToTurnWindow = true;
+        closeTurnWindow(() => queueLeaderWindow(() => showGuildShipsWindow(player, number)));
+        return;
+    }
     const use = Object.assign({ guild: number }, option.use);
+    // Gatekeepers: 1 ship in each gate in play, while there are ships in the supply (#233)
+    if (use.gateShips) {
+        use.placed = [];
+        getSystemIds().filter(id => isGate(id) && isSystemInPlay(id)).forEach(id => {
+            if (getShipSupply(player) > 0) { addShips(id, player.number, 1); use.placed.push({ system: id, count: 1 }); }
+        });
+        syncPanelFromBoard(player);
+    }
 
     if (!use.kept) { player.guildCards = player.guildCards.filter(held => held != number); }
     Object.entries(use.gains || {}).forEach(([resource, amount]) => setPlayerResource(player, resource, player[resource + "Value"] + amount));
@@ -1042,6 +1065,35 @@ function useGuildPrelude(number) {
     renderTurn(player);
 }
 
+// A Guild card's prelude that places 3 ships in a system you control (#233): where, then on the board
+
+function getGuildShipSystems(player) {
+    return getSystemIds().filter(id => isSystemInPlay(id) && getControllerFor(id, player.number) == player.number);
+}
+
+function showGuildShipsWindow(player, number) {
+    const card = getCourtCard(number);
+    const count = Math.min(3, getShipSupply(player));
+    const places = sortSystemsInMapOrder(getGuildShipSystems(player));
+    showLeaderWindow(player, card.name, "<div class=\"small text-secondary mb-2\">" + card.name + " &middot; your prelude, discarding the card</div>"
+        + "<p class=\"mb-2\">Place " + count + " ship" + (count == 1 ? "" : "s") + " in a system you control:" + (count < 3 ? " <span class=\"text-secondary\">(only " + count + " left in your supply)</span>" : "") + "</p><div class=\"d-grid gap-2 mb-2\">"
+        + places.map(id => getOptionButton(getSystemName(id), tagPlayerNames(getPiecesText(id)), "placeGuildShips(" + number + ", '" + id + "')", "guildShips_" + id, id)).join("") + "</div>"
+        + "<button type=\"button\" class=\"btn btn-link w-100\" onclick=\"closeLeaderWindow()\">Don't</button>");
+}
+
+function placeGuildShips(number, id) {
+    const player = getTurnPlayer();
+    const count = Math.min(3, getShipSupply(player));
+    if (count > 0) { addShips(id, player.number, count); }
+    player.guildCards = player.guildCards.filter(held => held != number);
+    showGuildCardsRow(player);
+    player.preludeSpent = getPreludeSpent(player).concat({ guild: number, placed: count > 0 ? [{ system: id, count: count }] : [] });
+    runCampaignHook("guildPreludeUsed", player, number, true);
+    syncPanelFromBoard(player);
+    SaveAllSettings();
+    closeLeaderWindow();
+}
+
 function undoPrelude(index) {
     // Put back what was spent or used (not seizing the initiative)
     const player = getTurnPlayer();
@@ -1057,6 +1109,9 @@ function undoPrelude(index) {
         if (!spent.kept && !player.guildCards.includes(spent.guild)) { player.guildCards = player.guildCards.concat(spent.guild); }
         Object.entries(spent.gains || {}).forEach(([resource, amount]) => setPlayerResource(player, resource, player[resource + "Value"] - amount));
         if (spent.union != null) { player.unionDraws = (player.unionDraws || []).filter(draw => draw.guild != spent.union.guild); }
+        // Ships it placed come off the board (#233)
+        (spent.placed || []).forEach(place => removeShips(place.system, player.number, Math.min(place.count, getShips(place.system, player.number).fresh)));
+        if (spent.placed != null) { syncPanelFromBoard(player); }
         showGuildCardsRow(player);
     }
     player.preludeSpent = getPreludeSpent(player).filter((other, at) => at != index);
