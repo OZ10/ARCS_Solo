@@ -345,8 +345,8 @@ function getActionPlanScore(player, action, focus) {
         }
 
         case "build":
-            if (player.canBuild === false && !canUseGuildActionInsteadOf(player, "build")) { return { score: planImpossible }; }
-            // Nothing the board allows it to build (#183)
+            // Nothing the board allows it to build (#183). Not "can't build what it wants most", which
+            // ruled out every Build, ships too (#235): the board says what it can build
             if (chooseBoardBuild(player) == null && !canUseGuildActionInsteadOf(player, "build")) { return { score: planImpossible }; }
             if (player.shipsBoardValue < getShipTarget(player)) { score += weights.buildFewShips; reason = "more ships: it wants about " + shipsPerBuilding + " per building, or repair a damaged one"; }
             else if (isNearCityBonus(player)) { score += weights.buildNearBonus; reason = "towards the city bonus"; }
@@ -468,6 +468,9 @@ function getTurnPlan(player) {
             if (action == "battle") { return "no battle worth fighting"; }
             return null;
         }).filter(text => text != null);
+        // Still anything its card allows, rather than nothing (#235)
+        const filled = fillIdleSteps(player, Array.from({ length: Math.max(play.count - guildSpent.length, 0) }, () => ({ action: "none", text: "", tag: "", hints: [] }))).filter(step => step.action != "none");
+        if (filled.length > 0) { return filled; }
         return [{ action: "none", text: "Nothing to do with its card: " + (why.length > 0 ? why.join(", ") : "none of its actions is useful now") + ". Skip its actions", tag: "", hints: [], skip: true }];
     }
 
@@ -479,6 +482,9 @@ function getTurnPlan(player) {
     if (chosen.some(pick => pick.action == "battle") && !player.campaignTarget) {
         chosen = makeBattleReachable(player, chosen, available, scores, preludeSpent);
     }
+    // Actions left over with nothing it wants: filled with anything its card can still do (#235,
+    // boardbot.js fillIdleSteps), or dropped
+    for (let left = 0; left < actionsLeft; left++) { chosen.push({ action: "none", reason: "" }); }
     // Free actions its Leader gives with a Copy or Pivot (Noble, Feastbringer: leaderrules.js)
     chosen = chosen.concat(getLeaderFreeActions(player, chosen));
 
@@ -496,6 +502,7 @@ function getTurnPlan(player) {
     let movesSeen = 0, reasonIndex = 0;
     // Each step at a place on the board (boardbot.js, #160)
     return placeBoardPlan(player, chosen.sort((a, b) => turnPlanOrder.indexOf(a.action) - turnPlanOrder.indexOf(b.action)).map(pick => {
+        if (pick.action == "none") { return { action: "none", text: "", tag: "", hints: [] }; }
         let name = capitalise(pick.action);
         let reason = pick.reason;
         let details = {};

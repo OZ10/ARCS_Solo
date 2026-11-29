@@ -347,6 +347,8 @@ function getBoardSlotResources(player) {
 }
 
 function canBuildFromBoard(player, intent) {
+    // Anything the board lets it build counts, not only what it wants most (#235)
+    if (chooseBoardBuild(player) != null) { return true; }
     if (intent == null) { return false; }
     if (intent.build == "ship") { return getBoardBuildings(player.number, "starport").length > 0; }
     const slots = getBoardSlotResources(player);
@@ -821,10 +823,115 @@ function placeBoardPlan(player, plan) {
             const rest = plan.filter(step => !late.includes(step));
             rest.splice(rest.indexOf(battle) + 1, 0, ...late);
             late.forEach(step => { step.text = step.text.replace(/\)$/, ", after the Battle)"); });
-            return rest;
+            return fillIdleSteps(player, rest);
         }
     }
-    return plan;
+    // Steps with nowhere on the board take another action its card allows (#235)
+    return fillIdleSteps(player, plan);
+}
+
+// #235 (the user): never skip an action its card could still take. A step with nowhere on the board
+// (a Move, Build or Battle that found no place, or an empty plan) takes the best thing it can still do:
+// a battle it can win now, Build, Repair, Secure, Influence, then a Move towards a Rival or its own
+// starport
+
+function getFallbackMove(player, used = []) {
+    // Its biggest group of fresh ships, one step nearer the closest Rival pieces (or its own
+    // starport); null with nowhere to go
+    const n = player.number;
+    const rivalPieces = getSystemIds().filter(id => players.some(other => other !== player && hasLoyalPiece(id, other.number)));
+    const ownPorts = getBoardBuildings(n, "starport").map(port => port.system);
+    const distance = (from, targets) => {
+        if (targets.includes(from)) { return 0; }
+        let seen = new Set([from]), frontier = [from], steps = 0;
+        while (frontier.length > 0 && steps < 12) {
+            steps++;
+            frontier = frontier.flatMap(id => getAdjacent(id)).filter(id => !seen.has(id));
+            frontier.forEach(id => seen.add(id));
+            if (frontier.some(id => targets.includes(id))) { return steps; }
+        }
+        return 99;
+    };
+    const options = getSystemsWithShips(n).filter(from => getShips(from, n).fresh > 0 && !used.includes(from)).flatMap(from =>
+        getMoveDestinations(from, n).map(to => {
+            const rival = distance(to, rivalPieces), port = distance(to, ownPorts);
+            return { from: from, to: to, count: getShips(from, n).fresh, gain: Math.min(distance(from, rivalPieces) - rival, 99), port: port, rival: rival };
+        }))
+        .filter(option => option.gain > 0 || (option.port == 0 && !ownPorts.includes(option.from)));
+    options.sort((a, b) => b.gain - a.gain || a.rival - b.rival || b.count - a.count);
+    const best = options[0];
+    return best == null ? null : addDamagedShips(player, { from: best.from, to: best.to, count: best.count, why: best.gain > 0 ? "closer to its Rivals, for a battle later" : "to its own starport" });
+}
+
+function isIdleStep(step) {
+    if (step.applied) { return false; }
+    if (step.action == "none") { return true; }
+    if ((step.action == "move" || step.action == "build") && step.where == null) { return true; }
+    return step.action == "battle" && (step.where == null || step.where.system == null);
+}
+
+function fillIdleSteps(player, plan) {
+    if (player.isHuman) { return plan; }
+    const play = getBotPlay(player);
+    if (play == null) { return plan; }
+    const actions = play.actions.split(",");
+    const usedCards = plan.filter(step => step.card != null).map(step => step.card);
+    const movedFrom = plan.filter(step => step.where != null && step.where.from != null).map(step => step.where.from);
+    const builtAt = [];
+    const nothingBetter = "nothing better to do with this action";
+    plan.forEach(step => {
+        if (!isIdleStep(step)) { return; }
+        // A battle it can win where its ships already are
+        // (A Battle step whose target can't be reached battles another Rival it can, keeping its reason)
+        if (actions.includes("battle") || step.action == "battle") {
+            const rival = players.find(other => other !== player && typeof other.number == "number" && canFightNow(player, other));
+            const system = rival != null ? getBattleSystem(player, rival.number) : null;
+            if (system != null) { Object.assign(step, { action: "battle", where: { system: system, battle: rival.number }, text: step.action == "battle" && step.text ? step.text : "Battle (" + nothingBetter + ")", skip: false }); return; }
+        }
+        if (actions.includes("build")) {
+            const where = chooseBoardBuild(player);
+            if (where != null && !builtAt.includes(where.system + where.kind)) {
+                builtAt.push(where.system + where.kind);
+                Object.assign(step, { action: "build", where: where, skip: false, text: (where.kind == "ship" ? "Build a ship at " : "Build a " + where.kind + " at ") + getSystemName(where.system) + " (" + nothingBetter + ")" });
+                return;
+            }
+        }
+        if (actions.includes("repair")) {
+            const where = getDamagedPiece(player);
+            if (where != null) { Object.assign(step, { action: "repair", where: where, skip: false, text: "Repair " + where.piece + " at " + getSystemName(where.system) + " (" + nothingBetter + ")" }); return; }
+        }
+        if (actions.includes("secure") && isMarketKnown()) {
+            const entry = getCardsToSecure(player).find(card => !usedCards.includes(card.number));
+            if (entry != null) {
+                usedCards.push(entry.number);
+                Object.assign(step, { action: "secure", where: null, card: entry.number, skip: false, hints: [], text: "Secure " + getCourtCard(entry.number).name + " (" + nothingBetter + ")" });
+                return;
+            }
+        }
+        if (actions.includes("influence") && !hasNoAgents(player)) {
+            // A card worth an agent, or else the open card it has most agents on
+            const entry = !isMarketKnown() ? null : (getCardsToInfluence(player).find(card => !usedCards.includes(card.number))
+                || courtMarket.filter(card => !isMarketCardClosed(card) && !usedCards.includes(card.number)).sort((a, b) => getMarketAgents(b, player) - getMarketAgents(a, player))[0]);
+            if (entry != null || !isMarketKnown()) {
+                if (entry != null) { usedCards.push(entry.number); }
+                Object.assign(step, { action: "influence", where: null, card: entry != null ? entry.number : undefined, skip: false, hints: [],
+                    text: "Influence" + (entry != null ? " " + getCourtCard(entry.number).name : " a Court card") + " (" + nothingBetter + ")" });
+                return;
+            }
+        }
+        if (actions.includes("move")) {
+            const where = getFallbackMove(player, movedFrom);
+            if (where != null) {
+                movedFrom.push(where.from);
+                Object.assign(step, { action: "move", where: where, skip: false, text: getBotMoveText(player, where) + " (" + getMoveWhy(where) + "; " + nothingBetter + ")" });
+                return;
+            }
+        }
+        // Really nothing: a Battle with nowhere to fight says so
+        if (step.action == "battle") { Object.assign(step, { where: null, skip: true, text: "No Battle: nowhere its ships can reach a Rival at good odds, so skip this action" }); }
+    });
+    // A left-over action with nothing to do at all isn't listed
+    return plan.filter(step => !(step.action == "none" && !step.skip && step.text == ""));
 }
 
 function refreshBotMoveStops(player) {
