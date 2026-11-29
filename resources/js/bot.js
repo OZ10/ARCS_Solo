@@ -531,20 +531,28 @@ function findCardToPlay(cards, actionToPlay) {
         // an ambition, otherwise play the highest possible card
 
         const ambitionSorted = prioritiseAndSortAmbitions();
+        // Only a card whose actions it can mostly use (#240)
+        const leading = getWorthLeading(currentPlayer, cards);
 
-        let cardsWithAmbition = findCardsWithAmbition(ambitionSorted, withoutUselessConstruction(currentPlayer, cards));
+        let cardsWithAmbition = findCardsWithAmbition(ambitionSorted, withoutUselessConstruction(currentPlayer, cards)).filter(leading.worth);
         // Out of ships: it leads a Warlord card to declare it (#129)
         const warlordCards = currentPlayer.outOfShips ? cards.filter(card => card.ambition == "warlord") : [];
 
+        // An ambition it's likely to win, far enough ahead for the turns left (#240)
+        const strongCards = cards.filter(leading.strong);
         if (warlordCards.length > 0) {
             cardToPlay = getHighestCard(warlordCards);
             currentPlayer.playReason = { type: "lead", ambition: "warlord" };
+        } else if (strongCards.length > 0) {
+            cardToPlay = getHighestCard(strongCards);
+            currentPlayer.playReason = { type: "lead", ambition: cardToPlay.ambition };
         } else if (cardsWithAmbition.length > 0) {
             cardToPlay = getHighestCard(cardsWithAmbition);
             currentPlayer.playReason = { type: "lead", ambition: cardToPlay.ambition };
          }else{
             if (chaseAmbition(currentPlayer, getPossibleActions(cards), cards ) == false){
-                cardToPlay = getHighestCard(withoutUnwantedConstruction(currentPlayer, cards));
+                // The card it gets most use from, the highest of those (#240)
+                cardToPlay = leading.best(withoutUnwantedConstruction(currentPlayer, cards));
             } else {
                 // The Yes/No modal is now open. answerYes/answerNo will
                 // play the card, so don't play one here as well
@@ -555,7 +563,7 @@ function findCardToPlay(cards, actionToPlay) {
 
     //const cardToPlay = getHighestCard(cards);
 
-    if (cardToPlay == "") { cardToPlay = getHighestCard(withoutUnwantedConstruction(currentPlayer, cards)); }
+    if (cardToPlay == "") { cardToPlay = isLeading ? getWorthLeading(currentPlayer, cards).best(withoutUnwantedConstruction(currentPlayer, cards)) : getHighestCard(withoutUnwantedConstruction(currentPlayer, cards)); }
 
     let cardAction = "";
 
@@ -588,6 +596,89 @@ function findCardToPlay(cards, actionToPlay) {
     }
 
     SaveAllSettings();
+}
+
+// How much use a card's actions are this turn (#240): the bot checks the board before leading, so it
+// doesn't lead a 4-action card it can only use once. uses: a cache shared over one decision
+
+const earlyCampaignRounds = 2;
+
+function getActionUses(player, action, uses = {}) {
+    if (uses[action] != null) { return uses[action]; }
+    const n = player.number;
+    let count = 0;
+    if (action == "build") {
+        // In a campaign's first rounds it spreads out first, clearing Blight and finding room to
+        // build (the user, #240)
+        const early = typeof isCampaignOn == "function" && isCampaignOn() && typeof roundNumber != "undefined" && roundNumber <= earlyCampaignRounds;
+        if (!early) {
+            const ships = getShipSupply(player) > 0 ? getFreeShipStarports(player).length + (typeof hasFlagship == "function" && hasFlagship(player) && getFlagshipSystem(player) != null ? getFlagshipShipLimit(player) : 0) : 0;
+            const slots = wantsToBuild(player) ? getBuildableSystems(n).reduce((total, id) => total + (isPlanet(id) ? getEmptySlotCount(id) : 1), 0) : 0;
+            count = ships + Math.min(slots, 2);
+        }
+    } else if (action == "repair") {
+        count = getDamagedPieceCount(player);
+    } else if (action == "move") {
+        count = getUsefulMoveCount(player, 4);
+    } else if (action == "tax") {
+        count = getEmptySlots(player) > 0 ? new Set(getTaxableCities(n).filter(city => !city.slot && getResourceSupply(city.resource) > 0).map(city => city.system + ":" + city.owner)).size : 0;
+    } else if (action == "influence") {
+        const agents = getAgentsLeft(player);
+        count = agents == null ? 2 : Math.min(agents, 3);
+    } else if (action == "secure") {
+        count = isMarketKnown() ? getCardsToSecure(player).length : 1;
+    } else if (action == "battle") {
+        count = players.filter(other => other !== player && typeof other.number == "number" && canFightNow(player, other)).length;
+    }
+    uses[action] = count;
+    return count;
+}
+
+function getUsefulActionCount(player, card, uses = {}) {
+    // How many of the card's actions (its pips) it can use, at most all of them
+    if (card == null || typeof card.actions != "string" || card.actions == "") { return card != null ? (card.pips || 0) : 0; }
+    const total = card.actions.split(",").reduce((sum, action) => sum + getActionUses(player, action, uses), 0);
+    return Math.min(card.pips, total);
+}
+
+function isStrongAmbitionLead(player, card) {
+    // An ambition it's likely to win, far enough ahead for the turns left: worth leading to declare
+    // whatever use its actions are (the user, #240). Ahead by enough that, with a Rival gaining up
+    // to 1 each turn it has left, at least half its lead is likely to hold
+    const ambition = card != null ? card.ambition : null;
+    if (ambition == null || ambitionResources[ambition] == null || declaredAmbitions.includes(ambition) || declaredAmbitions.length >= 3) { return false; }
+    if (typeof canDeclareAmbition == "function" && !canDeclareAmbition(player)) { return false; }
+    const outlook = getAmbitionOutlook(player, ambition);
+    if (outlook == null || outlook.likely != 2) { return false; }
+    const rivals = players.filter(other => other !== player).map(other => ambitionResources[ambition](other));
+    const margin = ambitionResources[ambition](player) - Math.max(0, ...rivals);
+    const turnsLeft = getBotCards(player).length;
+    return margin >= 1 && margin * 2 >= turnsLeft - 1;
+}
+
+function getWorthLeading(player, cards) {
+    // The cards worth leading: those it can use at least half of, or as much as any card it holds.
+    // Returns { worth(card), best(cards) }: best is the one it uses most, then the highest
+    const uses = {};
+    const useful = card => getUsefulActionCount(player, card, uses);
+    const most = cards.length > 0 ? Math.max(...cards.map(useful)) : 0;
+    // A campaign's first rounds: moving out comes first, to battle the Blight and find room to build
+    // (the user, #240). A card with Moves it can use, if it has one
+    // Campaign only: the base game is as it was. After the first rounds, it keeps moving out while
+    // it's boxed in, with no empty slot where it has pieces (a Flagship builds on its board instead)
+    const campaignOn = typeof isCampaignOn == "function" && isCampaignOn();
+    const boxedIn = () => !(typeof hasFlagship == "function" && hasFlagship(player)) && !getBuildableSystems(player.number).some(id => isPlanet(id) && getEmptySlotCount(id) > 0);
+    const early = campaignOn && (roundNumber <= earlyCampaignRounds || boxedIn());
+    const moves = card => typeof card.actions == "string" && card.actions.split(",").includes("move") && getActionUses(player, "move", uses) > 0;
+    const moveFirst = early && cards.some(moves);
+    // An ambition it's likely to win comes before all of that
+    const strongCache = new Map();
+    const strong = card => { if (!strongCache.has(card)) { strongCache.set(card, isStrongAmbitionLead(player, card)); } return strongCache.get(card); };
+    return {
+        strong: strong,
+        worth: card => strong(card) || (moveFirst ? moves(card) : useful(card) >= Math.ceil(card.pips / 2) || useful(card) >= most),
+        best: list => list.slice().sort((a, b) => Number(strong(b)) - Number(strong(a)) || (moveFirst ? Number(moves(b)) - Number(moves(a)) : 0) || useful(b) - useful(a) || b.number - a.number)[0] || ""
+    };
 }
 
 function findCardsWithAmbition(ambitionSorted, cards) {
