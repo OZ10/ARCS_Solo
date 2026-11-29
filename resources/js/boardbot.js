@@ -852,21 +852,31 @@ function getFallbackMove(player, used = []) {
         }
         return 99;
     };
-    const options = getSystemsWithShips(n).filter(from => getShips(from, n).fresh > 0 && !used.includes(from)).flatMap(from =>
+    // A Rival's building with no ships guarding it, and a gate no one controls (to hold it): the user, 2026-11-29
+    const unguarded = id => players.some(other => other !== player && getBuildings(id, other.number).length > 0 && getShips(id, other.number).fresh + getShips(id, other.number).damaged == 0);
+    const openGate = id => isGate(id) && getController(id) == null;
+    // It leaves 1 ship guarding its own buildings
+    const spare = from => getShips(from, n).fresh - (getBuildings(from, n).length > 0 ? 1 : 0);
+    const options = getSystemsWithShips(n).filter(from => spare(from) > 0 && !used.includes(from)).flatMap(from =>
         getMoveDestinations(from, n).map(to => {
             const rival = distance(to, rivalPieces), port = distance(to, ownPorts);
-            return { from: from, to: to, count: getShips(from, n).fresh, gain: Math.min(distance(from, rivalPieces) - rival, 99), port: port, rival: rival };
+            const kind = unguarded(to) ? 3 : openGate(to) ? 2 : Math.min(distance(from, rivalPieces) - rival, 99) > 0 ? 1 : (port == 0 && !ownPorts.includes(from) ? 0 : -1);
+            return { from: from, to: to, count: spare(from), kind: kind, rival: rival };
         }))
-        .filter(option => option.gain > 0 || (option.port == 0 && !ownPorts.includes(option.from)));
-    options.sort((a, b) => b.gain - a.gain || a.rival - b.rival || b.count - a.count);
+        .filter(option => option.kind >= 0);
+    options.sort((a, b) => b.kind - a.kind || a.rival - b.rival || b.count - a.count);
     const best = options[0];
-    return best == null ? null : addDamagedShips(player, { from: best.from, to: best.to, count: best.count, why: best.gain > 0 ? "closer to its Rivals, for a battle later" : "to its own starport" });
+    const why = best == null ? null : ["to its own starport", "closer to its Rivals, for a battle later", "to hold the gate", "to a Rival's building with no ships guarding it"][best.kind];
+    return best == null ? null : addDamagedShips(player, { from: best.from, to: best.to, count: best.count, why: why });
 }
 
 function isIdleStep(step) {
     if (step.applied) { return false; }
     if (step.action == "none") { return true; }
-    if ((step.action == "move" || step.action == "build") && step.where == null) { return true; }
+    // "No Secure / No Influence: nothing in the Court worth it" (turnplan.js)
+    if ((step.action == "secure" || step.action == "influence") && step.skip) { return true; }
+    // A Move, Build or Repair that found no place on the board (a Tax keeps its city to tax, from the panel)
+    if (["move", "build", "repair"].includes(step.action) && step.where == null) { return true; }
     return step.action == "battle" && (step.where == null || step.where.system == null);
 }
 
@@ -874,16 +884,19 @@ function fillIdleSteps(player, plan) {
     if (player.isHuman) { return plan; }
     const play = getBotPlay(player);
     if (play == null) { return plan; }
-    const actions = play.actions.split(",");
+    // Not an action its campaign Fate avoids, such as the Pacifist's battles (campaignhooks.js)
+    const avoids = action => { const steer = runCampaignHook("planSteer", player, action); return (steer != null && steer.avoid) || runCampaignHook("avoidsAction", player, action) === true; };
+    const actions = play.actions.split(",").filter(action => !avoids(action));
     const usedCards = plan.filter(step => step.card != null).map(step => step.card);
     const movedFrom = plan.filter(step => step.where != null && step.where.from != null).map(step => step.where.from);
     const builtAt = [];
+    const taxed = plan.filter(step => step.where != null && step.where.tax).map(step => step.where.system + ":" + step.where.owner);
     const nothingBetter = "nothing better to do with this action";
     plan.forEach(step => {
         if (!isIdleStep(step)) { return; }
         // A battle it can win where its ships already are
         // (A Battle step whose target can't be reached battles another Rival it can, keeping its reason)
-        if (actions.includes("battle") || step.action == "battle") {
+        if (actions.includes("battle") || (step.action == "battle" && !avoids("battle"))) {
             const rival = players.find(other => other !== player && typeof other.number == "number" && canFightNow(player, other));
             const system = rival != null ? getBattleSystem(player, rival.number) : null;
             if (system != null) { Object.assign(step, { action: "battle", where: { system: system, battle: rival.number }, text: step.action == "battle" && step.text ? step.text : "Battle (" + nothingBetter + ")", skip: false }); return; }
@@ -899,6 +912,17 @@ function fillIdleSteps(player, plan) {
         if (actions.includes("repair")) {
             const where = getDamagedPiece(player);
             if (where != null) { Object.assign(step, { action: "repair", where: where, skip: false, text: "Repair " + where.piece + " at " + getSystemName(where.system) + " (" + nothingBetter + ")" }); return; }
+        }
+        if (actions.includes("tax") && getEmptySlots(player) > 0) {
+            // Its own city first, then a Rival's it controls (capturing an agent)
+            const city = getTaxableCities(player.number).filter(item => !item.slot && getResourceSupply(item.resource) > 0 && !taxed.includes(item.system + ":" + item.owner))
+                .sort((a, b) => Number(b.owner == player.number) - Number(a.owner == player.number) || getResourceNeed(player, b.resource) - getResourceNeed(player, a.resource))[0];
+            if (city != null) {
+                taxed.push(city.system + ":" + city.owner);
+                Object.assign(step, { action: "tax", skip: false, where: { system: city.system, tax: true, owner: city.owner, resource: city.resource, noCapture: city.noCapture === true },
+                    text: "Tax " + (city.owner == player.number ? "its " : "Player " + city.owner + "'s ") + preludeResourceNames[city.resource].toLowerCase() + " city at " + getSystemName(city.system) + " (" + nothingBetter + ")" });
+                return;
+            }
         }
         if (actions.includes("secure") && isMarketKnown()) {
             const entry = getCardsToSecure(player).find(card => !usedCards.includes(card.number));
@@ -947,8 +971,11 @@ function refreshBotMoveStops(player) {
         const planned = getSystemName(where.to);
         changed = true;
         if (stop == null) {
-            step.where = null;
-            step.text = "No Move: its ships at " + getSystemName(where.from) + " can't reach " + planned + " now, so skip this action";
+            // Somewhere else worth going, rather than nothing (the user, 2026-11-29)
+            const other = getFallbackMove(player);
+            step.where = other;
+            step.text = other != null ? getBotMoveText(player, other) + " (its ships at " + getSystemName(where.from) + " can't reach " + planned + " now, so " + getMoveWhy(other) + " instead)"
+                : "No Move: its ships at " + getSystemName(where.from) + " can't reach " + planned + " now, and there's nowhere else to go, so skip this action";
             return;
         }
         const by = getController(stop);
@@ -1241,6 +1268,10 @@ function rethinkBotBattles(player) {
             Object.assign(step, { action: "move", where: move, hints: [], text: getBotMoveText(player, move) + " (instead of a Battle: " + gone + "; " + getMoveWhy(move) + ")" });
             return;
         }
+        // Anything else its card allows: Build, Repair, Tax, Influence, a Move anywhere useful (the user, 2026-11-29)
+        Object.assign(step, { where: null, skip: false });
+        fillIdleSteps(player, [step]);
+        if (step.action != "battle") { step.text = step.text.replace("nothing better to do with this action", "instead of a Battle: " + gone); return; }
         Object.assign(step, { where: null, skip: true, text: "No Battle: " + gone + ", and nowhere else is worth a battle, so skip this action" });
     });
     SaveAllSettings();
