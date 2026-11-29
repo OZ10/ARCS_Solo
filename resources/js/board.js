@@ -478,7 +478,7 @@ function getControllerFor(id, playerNumber) {
     return getController(id);
 }
 
-function isCatapultStop(id, playerNumber) {
+function isCatapultStop(id, playerNumber, withImperial = false) {
     // A gate that ends a Catapult move: any Blight; the Empire's for an Outlaw; anyone else's
     // (rulebook p.10, p.19). Control is checked before the ships move in (p.13)
     // Catapult Overdrive: the Gate Wraith carries on through the Twisted Passage, ignoring control and Blight
@@ -486,6 +486,9 @@ function isCatapultStop(id, playerNumber) {
     if (hasBlight(id)) { return true; }
     if (isEmpireControlled(id)) { return isOutlawNumber(playerNumber); }
     const controller = getController(id);
+    // withImperial: a Regent's ships moving with Imperial ships carry on through a Rival Regent's
+    // gate; an Outlaw's still stops them (campaign rulebook p.10, #238)
+    if (withImperial && typeof controller == "number" && isRegentNumber(playerNumber) && isRegentNumber(controller)) { return false; }
     return controller != null && controller != playerNumber;
 }
 
@@ -515,15 +518,15 @@ function isBuiltDamaged(id, playerNumber, kind) {
     return typeof getLoreBuildDamaged == "function" ? getLoreBuildDamaged(id, playerNumber, kind, base) : base;
 }
 
-function getMoveDestinations(from, playerNumber, movingFresh = null, once = false) {
+function getMoveDestinations(from, playerNumber, movingFresh = null, once = false, withImperial = false) {
     // A Lore card can let fresh ships move one more time (Sprinter Drives, leaderrules.js). once: not that
-    const reached = getMoveDestinationsOnce(from, playerNumber, movingFresh);
+    const reached = getMoveDestinationsOnce(from, playerNumber, movingFresh, withImperial);
     return !once && typeof getLoreExtraMoves == "function" ? getLoreExtraMoves(from, playerNumber, reached) : reached;
 }
 
-function getMoveDestinationsOnce(from, playerNumber, movingFresh = null) {
+function getMoveDestinationsOnce(from, playerNumber, movingFresh = null, withImperial = false) {
     // Every system its ships at from could reach with one Move action. movingFresh: how many fresh
-    // ships are moving (all of them at from if not given)
+    // ships are moving (all of them at from if not given). withImperial: Imperial ships go too (#238)
     const adjacent = getAdjacent(from);
     if (!canCatapultFrom(from, playerNumber)) { return adjacent; }
     const moving = movingFresh != null ? movingFresh : getShips(from, playerNumber).fresh;
@@ -536,10 +539,50 @@ function getMoveDestinationsOnce(from, playerNumber, movingFresh = null) {
             reached.add(next);
             // It can keep going only through a gate no one else controls, checked before the ships
             // move in (rulebook p.13; #184 was looked at again and this stands)
-            if (isGate(next) && !isCatapultStop(next, playerNumber)) { queue.push(next); }
+            if (isGate(next) && !isCatapultStop(next, playerNumber, withImperial)) { queue.push(next); }
         });
     }
     return [...reached];
+}
+
+// Imperial ships moving with a Regent's ships (campaign rulebook p.10, #238): 1 for each of its
+// own ships moving with them, from a system where it has pieces (the Presence Law)
+
+function canTakeImperial(from, playerNumber) {
+    return isRegentNumber(playerNumber) && getSystem(from).imperial != null && hasImperialShips(from);
+}
+
+function hasImperialOfficers(playerNumber) {
+    // Imperial Officers (campaign/fatebots.js): its holder ignores the Presence and Movement Laws,
+    // so it can move Imperial ships anywhere, any number, with or without its own ships
+    return typeof ignoresPresenceLaw == "function" && ignoresPresenceLaw(playerNumber);
+}
+
+function getMoveDestinationsWithImperial(from, playerNumber, movingFresh = null, once = false) {
+    // Where its ships at from can go, Imperial ships there going too if that gets them further (a
+    // Rival Regent's gate doesn't stop them, #238)
+    const alone = getMoveDestinations(from, playerNumber, movingFresh, once);
+    if (!canTakeImperial(from, playerNumber)) { return alone; }
+    return [...new Set(alone.concat(getMoveDestinations(from, playerNumber, movingFresh, once, true)))];
+}
+
+function getImperialRepairSystems(playerNumber) {
+    // Where a Regent can repair a damaged Imperial ship: with its own pieces there (the Presence Law,
+    // campaign rulebook p.10). Imperial Officers ignores that (campaign/fatebots.js)
+    if (!isRegentNumber(playerNumber)) { return []; }
+    const anywhere = typeof ignoresPresenceLaw == "function" && ignoresPresenceLaw(playerNumber);
+    return getSystemIds().filter(id => getSystem(id).imperial != null && getImperial(id).damaged > 0 && (anywhere || hasLoyalPiece(id, playerNumber)));
+}
+
+function repairImperial(id) {
+    const imperial = getImperial(id);
+    if (imperial.damaged > 0) { setImperial(id, imperial.fresh + 1, imperial.damaged - 1); }
+}
+
+function moveImperial(from, to, fresh, damaged) {
+    const there = getImperial(from), here = getImperial(to);
+    setImperial(from, there.fresh - fresh, there.damaged - damaged);
+    setImperial(to, here.fresh + fresh, here.damaged + damaged);
 }
 
 function getMoveStop(from, to, playerNumber) {
@@ -562,8 +605,8 @@ function getMoveStop(from, to, playerNumber) {
     return route.find(id => id == to || (isGate(id) && isControlledByOther(id, playerNumber))) || null;
 }
 
-function canMove(from, to, playerNumber, movingFresh = null) {
-    return getMoveDestinations(from, playerNumber, movingFresh).includes(to);
+function canMove(from, to, playerNumber, movingFresh = null, withImperial = false) {
+    return getMoveDestinations(from, playerNumber, movingFresh, false, withImperial).includes(to);
 }
 
 // Totals, for the panels and the bots

@@ -179,9 +179,10 @@ function showBattleCampaignNote() {
         lines.push("<b>The Blight:</b> all the Blight in the system defends. Enter it as the defender's ships, fresh and damaged. It's Tough: 2 hits damage or destroy it, and 1 hit does nothing. Only hits count against it (not building hits), and it doesn't intercept. Blight destroyed becomes a Trophy.");
     } else if (defender.campaignDefender == null) {
         if (isRegent(attacker) && isRegent(defender)) { lines.push("<b>Truce Law:</b> Regents can't battle each other in a system with Imperial ships."); }
-        if (isRegent(defender)) { lines.push("Player " + defender.number + " is a Regent: the Imperial ships in this system defend with them. Count them as their ships."); }
+        // The purple Imperial boxes count them (battle.js, #238)
+        if (isRegent(defender)) { lines.push("Player " + defender.number + " is a Regent: the Imperial ships in the battle system defend with them."); }
     }
-    if (isRegent(attacker) && defender.campaignDefender != "empire") { lines.push("Player " + attacker.number + " is a Regent: it may add the Imperial ships in this system to its attacking ships."); }
+    if (isRegent(attacker) && defender.campaignDefender != "empire") { lines.push("Player " + attacker.number + " is a Regent: it may add the Imperial ships in the battle system to its attacking ships" + (attacker.isHuman ? "." : ", and does.")); }
     note.innerHTML = tagPlayerNames(lines.join(" "));
     note.classList.toggle("d-none", lines.length == 0);
 }

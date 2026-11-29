@@ -194,6 +194,8 @@ function undoBoardAction(index) {
             take(place.fresh, false);
             take(place.damaged, true);
         });
+        // The Imperial ships that went with them (#238)
+        (action.imperial || []).forEach(place => { const there = getImperial(place.to); moveImperial(place.to, action.from, Math.min(place.fresh, there.fresh), Math.min(place.damaged, there.damaged)); });
         // Its Witnesses go back too (campaign/fateboard.js)
         if ((action.witnesses || 0) > 0 && typeof returnFateTokens == "function") { returnFateTokens(player, action.from, action.to, action.witnesses); }
         if (action.slipstream) { player.slipstreamUsed = false; }
@@ -211,6 +213,7 @@ function undoBoardAction(index) {
         else { removeBuilding(action.system, number, action.kind); }
     } else if (action.action == "repair") {
         if (action.kind == "ship") { removeShips(action.system, number, 1); addShips(action.system, number, 1, true); }
+        else if (action.kind == "imperial") { const imperial = getImperial(action.system); if (imperial.fresh > 0) { setImperial(action.system, imperial.fresh - 1, imperial.damaged + 1); } }
         else { setBuildingDamaged(action.system, number, action.kind, true); }
     } else if (action.action == "tax") {
         if (action.gained !== false) { setPlayerResource(player, action.resource, Math.max(player[action.resource + "Value"] - 1, 0)); }
@@ -305,7 +308,8 @@ function getHumanRepairOptions(player) {
     const number = player.number;
     const ships = getSystemIds().filter(id => getShips(id, number).damaged > 0).map(id => ({ system: id, kind: "ship" }));
     const buildings = getBoardBuildings(number).filter(building => building.damaged).map(building => ({ system: building.system, kind: building.kind }));
-    return ships.concat(buildings.filter((item, index) => buildings.findIndex(other => other.system == item.system && other.kind == item.kind) == index));
+    return ships.concat(buildings.filter((item, index) => buildings.findIndex(other => other.system == item.system && other.kind == item.kind) == index))
+        .concat(getImperialRepairSystems(number).map(id => ({ system: id, kind: "imperial" })));
 }
 
 function getHumanTaxOptions(player) {
@@ -339,7 +343,7 @@ function showHumanBoardAction(type) {
     document.getElementById("boardActionTitle").innerHTML = humanBoardActionNames[type];
     if (type == "move") {
         const from = getSystemsWithShips(player.number)[0];
-        humanMove = { from: null, to: null, fresh: 0, damaged: 0, route: null, routes: [], drops: {}, choosing: false };
+        humanMove = { from: null, to: null, fresh: 0, damaged: 0, impFresh: 0, impDamaged: 0, route: null, routes: [], drops: {}, choosing: false };
         if (from != null) { chooseMoveFrom(from, false); }
         renderHumanMove();
     } else {
@@ -379,7 +383,8 @@ function renderHumanOptions(type) {
                 : option.cloud ? "Cloud Cities: costs 1 " + preludeResourceNames[getPlanetResource(option.system)] : isGate(option.system) ? (option.kind == "city" ? "Gate Stations" : "Gate Ports") + ": 1 per gate" : getEmptySlotCount(option.system) + " empty slot" + (getEmptySlotCount(option.system) == 1 ? "" : "s")) + (option.damaged ? " &middot; damaged: a Rival controls it" : ""),
             "humanBuild(" + index + ")", "humanOption" + index, option.system));
     } else if (type == "repair") {
-        options = getHumanRepairOptions(player).map((option, index) => getOptionButton("A damaged " + option.kind + " at " + getSystemName(option.system), "Turn it fresh side up", "humanRepair(" + index + ")", "humanOption" + index, option.system));
+        options = getHumanRepairOptions(player).map((option, index) => getOptionButton("A damaged " + (option.kind == "imperial" ? "Imperial ship" : option.kind) + " at " + getSystemName(option.system),
+            option.kind == "imperial" ? "Turn it fresh side up: you're a Regent with pieces here" : "Turn it fresh side up", "humanRepair(" + index + ")", "humanOption" + index, option.system));
     } else if (type == "tax") {
         options = getHumanTaxOptions(player).map((option, index) => {
             const mine = option.owner == player.number;
@@ -425,8 +430,9 @@ function humanRepair(index) {
     const option = getHumanRepairOptions(player)[index];
     if (option == null) { return; }
     if (option.kind == "ship") { removeShips(option.system, player.number, 1, true); addShips(option.system, player.number, 1); }
+    else if (option.kind == "imperial") { repairImperial(option.system); }
     else { setBuildingDamaged(option.system, player.number, option.kind, false); }
-    recordBoardAction(player, { action: "repair", system: option.system, kind: option.kind, text: "A " + option.kind + " at " + getSystemName(option.system) });
+    recordBoardAction(player, { action: "repair", system: option.system, kind: option.kind, text: "A" + (option.kind == "imperial" ? "n Imperial ship" : " " + option.kind) + " at " + getSystemName(option.system) });
     closeHumanBoardAction();
 }
 
@@ -457,10 +463,10 @@ function hasFlagshipAt(id, playerNumber) {
     return (getSystem(id).flagships || []).some(flagship => flagship.owner == playerNumber);
 }
 
-function getMoveRoutes(from, to, playerNumber, movingFresh = null) {
+function getMoveRoutes(from, to, playerNumber, movingFresh = null, withImperial = false) {
     // The shortest routes, through gates its ships can keep going through (a Catapult): those no
-    // one else controls once the moving ships are there (#184)
-    const moving = movingFresh != null ? movingFresh : getShips(from, playerNumber).fresh;
+    // one else controls once the moving ships are there (#184). withImperial: Imperial ships go
+    // too, so a Rival Regent's gate doesn't stop them (#238)
     if (areAdjacent(from, to)) { return [[from, to]]; }
     const routes = [];
     let paths = [[from]];
@@ -472,7 +478,7 @@ function getMoveRoutes(from, to, playerNumber, movingFresh = null) {
             const at = path[path.length - 1];
             // Only the start, or a gate no one else controls, leads on
             // Control is checked before the ships move in (rulebook p.13)
-            if (at != from && !(isGate(at) && !isCatapultStop(at, playerNumber))) { return; }
+            if (at != from && !(isGate(at) && !isCatapultStop(at, playerNumber, withImperial))) { return; }
             getAdjacent(at).filter(id => !seen.has(id)).forEach(id => {
                 if (id == to) { routes.push(path.concat(id)); return; }
                 next.push(path.concat(id));
@@ -493,6 +499,9 @@ function chooseMoveFrom(from, render = true) {
     // 2026-11-27). The steppers stop at what's there, and at a Leader's limit (Rebel, Disorganized)
     humanMove.fresh = 0;
     humanMove.damaged = 0;
+    // Imperial ships going with them (#238)
+    humanMove.impFresh = 0;
+    humanMove.impDamaged = 0;
     // Its Flagship there moves too, unless untoggled (#85 stage 7d)
     humanMove.flagship = hasFlagshipAt(from, getTurnPlayer().number);
     humanMove.routes = [];
@@ -502,16 +511,24 @@ function chooseMoveFrom(from, render = true) {
     if (render) { renderHumanMove(); }
 }
 
+function isMovingImperial() {
+    // Imperial ships going with its ships (#238)
+    return humanMove != null && (humanMove.impFresh || 0) + (humanMove.impDamaged || 0) > 0;
+}
+
 function chooseMoveTo(to) {
     const player = getTurnPlayer();
+    const imperial = isMovingImperial();
     humanMove.to = to;
-    humanMove.routes = getMoveRoutes(humanMove.from, to, player.number, humanMove.fresh);
-    // Sprinter Drives: one more step for fresh ships only, so no damaged ones that far
-    const once = getMoveDestinations(humanMove.from, player.number, humanMove.fresh, true);
-    if (isSprinterStep(humanMove.from, to, player.number, humanMove.fresh)) {
+    humanMove.routes = getMoveRoutes(humanMove.from, to, player.number, humanMove.fresh, imperial);
+    // Sprinter Drives: one more step for its own fresh ships only, so no damaged or Imperial ones that far
+    const once = getMoveDestinations(humanMove.from, player.number, humanMove.fresh, true, imperial);
+    if (isSprinterStep(humanMove.from, to, player.number, humanMove.fresh, imperial)) {
         humanMove.damaged = 0;
+        humanMove.impFresh = 0;
+        humanMove.impDamaged = 0;
         const via = getAdjacent(to).find(id => once.includes(id));
-        if (humanMove.routes.length == 0 && via != null) { humanMove.routes = getMoveRoutes(humanMove.from, via, player.number, humanMove.fresh).map(route => route.concat(to)); }
+        if (humanMove.routes.length == 0 && via != null) { humanMove.routes = getMoveRoutes(humanMove.from, via, player.number, humanMove.fresh, imperial).map(route => route.concat(to)); }
     }
     humanMove.route = humanMove.routes[0] || [humanMove.from, to];
     humanMove.drops = {};
@@ -519,9 +536,9 @@ function chooseMoveTo(to) {
     renderHumanMove();
 }
 
-function isSprinterStep(from, to, playerNumber, fresh) {
+function isSprinterStep(from, to, playerNumber, fresh, withImperial = false) {
     // Sprinter Drives: only reached with the fresh ships' one more step (damaged ships move once)
-    return !getMoveDestinations(from, playerNumber, fresh, true).includes(to);
+    return !getMoveDestinations(from, playerNumber, fresh, true, withImperial).includes(to);
 }
 
 function chooseMoveRoute(index) {
@@ -536,40 +553,118 @@ function toggleMoveRoutes() {
     renderHumanMove();
 }
 
+// Ships left on the way: its own and Imperial ones, fresh and damaged said apart (#238)
+const moveFields = ["fresh", "damaged", "impFresh", "impDamaged"];
+
+function getMoveDrop(id) {
+    return { fresh: 0, damaged: 0, impFresh: 0, impDamaged: 0, ...(humanMove.drops[id] || {}) };
+}
+
 function getMoveDropped() {
-    return Object.values(humanMove.drops).reduce((total, count) => total + count, 0);
+    // Its own ships left on the way
+    return Object.keys(humanMove.drops).reduce((total, id) => total + getMoveDrop(id).fresh + getMoveDrop(id).damaged, 0);
+}
+
+function getMoveStops() {
+    // The systems on the way, in order
+    return humanMove.route != null ? humanMove.route.slice(1, -1) : [];
+}
+
+function getMoveLeftAfter() {
+    // What carries on after each stop: [{ id, entering, left }], entering before any are left there
+    let left = { fresh: humanMove.fresh, damaged: humanMove.damaged, impFresh: humanMove.impFresh || 0, impDamaged: humanMove.impDamaged || 0 };
+    return getMoveStops().map(id => {
+        const entering = { ...left };
+        const drop = getMoveDrop(id);
+        left = Object.fromEntries(moveFields.map(field => [field, left[field] - drop[field]]));
+        return { id: id, entering: entering, left: { ...left } };
+    });
+}
+
+function areMoveDropsValid() {
+    // Never more left than are moving, at least 1 of its own ships arrives, and no more Imperial
+    // ships carry on than its own ships with them (the Movement Law)
+    // Imperial Officers ignores the Movement Law: Imperial ships can carry on alone
+    const officers = hasImperialOfficers(getTurnPlayer().number);
+    const steps = getMoveLeftAfter();
+    if (steps.some(step => moveFields.some(field => step.left[field] < 0) || (!officers && step.left.impFresh + step.left.impDamaged > step.left.fresh + step.left.damaged))) { return false; }
+    if (steps.length == 0) { return true; }
+    const last = steps[steps.length - 1].left;
+    const dropped = steps.some(step => moveFields.some(field => getMoveDrop(step.id)[field] > 0));
+    return !dropped || last.fresh + last.damaged + (officers ? last.impFresh + last.impDamaged : 0) > 0;
+}
+
+function getMoveImperialProblem(number) {
+    // A Rival Regent's gate stops its ships unless Imperial ships go into it with them (#238)
+    const step = getMoveLeftAfter().find(step => isGate(step.id) && step.entering.impFresh + step.entering.impDamaged == 0
+        && isCatapultStop(step.id, number) && !isCatapultStop(step.id, number, true));
+    return step == null ? null : "Keep at least 1 Imperial ship with them into " + getSystemName(step.id) + ": a Rival Regent controls it";
+}
+
+function fixMoveDrops() {
+    // Fewer moving: take ships off the last stops until it adds up
+    const stops = getMoveStops();
+    Object.keys(humanMove.drops).filter(id => !stops.includes(id)).forEach(id => delete humanMove.drops[id]);
+    while (!areMoveDropsValid()) {
+        const id = stops.slice().reverse().find(stop => moveFields.some(field => getMoveDrop(stop)[field] > 0));
+        if (id == null) { break; }
+        const drop = getMoveDrop(id);
+        const field = moveFields.slice().reverse().find(name => drop[name] > 0);
+        drop[field]--;
+        humanMove.drops[id] = drop;
+    }
 }
 
 function stepMoveShips(field, change) {
-    const ships = getShips(humanMove.from, getTurnPlayer().number);
-    humanMove[field] = Math.min(Math.max(humanMove[field] + change, 0), ships[field]);
-    // Slipstream Drive: ships, so not the Flagship
-    if (humanMove.slipstream && humanMove.fresh + humanMove.damaged > 0) { humanMove.flagship = false; }
-    // Rebel (Disorganized): no more than 2 ships at a time
-    const most = getLeaderMoveLimit(getTurnPlayer());
-    if (humanMove.fresh + humanMove.damaged > most) { humanMove[field] -= humanMove.fresh + humanMove.damaged - most; }
-    // Fewer fresh ships may not take control of a gate on the way, so check where it can go (#184)
+    const number = getTurnPlayer().number;
+    const imperialField = field == "impFresh" || field == "impDamaged";
+    const ships = imperialField ? getImperial(humanMove.from) : getShips(humanMove.from, number);
+    const have = imperialField ? (canTakeImperial(humanMove.from, number) ? ships[field == "impFresh" ? "fresh" : "damaged"] : 0) : ships[field];
+    humanMove[field] = Math.min(Math.max((humanMove[field] || 0) + change, 0), have);
+    if (!imperialField) {
+        // Slipstream Drive: ships, so not the Flagship
+        if (humanMove.slipstream && humanMove.fresh + humanMove.damaged > 0) { humanMove.flagship = false; }
+        // Rebel (Disorganized): no more than 2 ships at a time
+        const most = getLeaderMoveLimit(getTurnPlayer());
+        if (humanMove.fresh + humanMove.damaged > most) { humanMove[field] -= humanMove.fresh + humanMove.damaged - most; }
+    }
+    // The Movement Law: 1 Imperial ship for each of its own ships moving with them (#238), unless it
+    // holds Imperial Officers
+    const own = hasImperialOfficers(number) ? Infinity : humanMove.fresh + humanMove.damaged;
+    while (humanMove.impFresh + humanMove.impDamaged > own) {
+        const less = imperialField && humanMove[field] > 0 ? field : (humanMove.impDamaged > 0 ? "impDamaged" : "impFresh");
+        humanMove[less]--;
+    }
+    // Fewer fresh ships may not take control of a gate on the way, and Imperial ships let them
+    // through a Rival Regent's gate, so check where it can go (#184, #238)
     if (humanMove.to != null) {
-        const number = getTurnPlayer().number;
-        if (!getMoveDestinations(humanMove.from, number, humanMove.fresh).includes(humanMove.to)) { humanMove.to = null; humanMove.route = null; humanMove.routes = []; humanMove.drops = {}; }
-        else if (field == "fresh") { humanMove.routes = getMoveRoutes(humanMove.from, humanMove.to, number, humanMove.fresh); const same = humanMove.routes.find(route => humanMove.route != null && route.join() == humanMove.route.join()); if (same != null) { humanMove.route = same; } else if (humanMove.routes.length > 0) { humanMove.route = humanMove.routes[0]; humanMove.drops = {}; } }
-        // Sprinter Drives: damaged ships only move once, so none on the extra step
-        if (humanMove.to != null && isSprinterStep(humanMove.from, humanMove.to, number, humanMove.fresh)) { humanMove.damaged = 0; }
+        const imperial = isMovingImperial();
+        if (!getMoveDestinations(humanMove.from, number, humanMove.fresh, false, imperial).includes(humanMove.to)) { humanMove.to = null; humanMove.route = null; humanMove.routes = []; humanMove.drops = {}; }
+        else {
+            const routes = getMoveRoutes(humanMove.from, humanMove.to, number, humanMove.fresh, imperial);
+            if (routes.length > 0) {
+                humanMove.routes = routes;
+                const same = routes.find(route => humanMove.route != null && route.join() == humanMove.route.join());
+                if (same != null) { humanMove.route = same; } else { humanMove.route = routes[0]; humanMove.drops = {}; }
+            }
+        }
+        // Sprinter Drives: damaged ships only move once, so none on the extra step, nor Imperial ships
+        if (humanMove.to != null && isSprinterStep(humanMove.from, humanMove.to, number, humanMove.fresh, imperial)) { humanMove.damaged = 0; humanMove.impFresh = 0; humanMove.impDamaged = 0; }
     }
-    // At least one ship arrives
-    while (getMoveDropped() > 0 && getMoveDropped() >= humanMove.fresh + humanMove.damaged) {
-        const last = Object.keys(humanMove.drops).filter(id => humanMove.drops[id] > 0).pop();
-        humanMove.drops[last]--;
-    }
+    fixMoveDrops();
     renderHumanMove();
 }
 
-function stepMoveDrop(id, change) {
-    const total = humanMove.fresh + humanMove.damaged;
-    const now = humanMove.drops[id] || 0;
-    const next = Math.max(now + change, 0);
-    if (change > 0 && getMoveDropped() + change >= total) { return; }
-    humanMove.drops[id] = next;
+function stepMoveDrop(id, change, field = "fresh") {
+    // field: fresh or damaged, its own or Imperial (impFresh, impDamaged)
+    const before = humanMove.drops[id];
+    const drop = getMoveDrop(id);
+    drop[field] = Math.max(drop[field] + change, 0);
+    humanMove.drops[id] = drop;
+    if (change > 0 && !areMoveDropsValid()) {
+        if (before == null) { delete humanMove.drops[id]; } else { humanMove.drops[id] = before; }
+        return;
+    }
     renderHumanMove();
 }
 
@@ -604,12 +699,33 @@ function getMoveSystemNote(id, playerNumber) {
     return kind + (others.length > 0 ? " &middot; " + others.join(", ") : "");
 }
 
+function getMoveShipsText(fresh, damaged, imperial, split) {
+    // e.g. "2 ships", "1 fresh ship and 1 damaged Imperial ship"
+    const noun = count => (imperial ? "Imperial ship" : "ship") + (count == 1 ? "" : "s");
+    if (!split) { return fresh + damaged > 0 ? (fresh + damaged) + " " + noun(fresh + damaged) : ""; }
+    return [[fresh, "fresh"], [damaged, "damaged"]].filter(([count]) => count > 0).map(([count, word]) => count + " " + word + " " + noun(count)).join(" and ");
+}
+
 function getMoveText() {
     const total = humanMove.fresh + humanMove.damaged;
-    const drops = Object.entries(humanMove.drops).filter(([, count]) => count > 0);
-    return "Move " + (humanMove.flagship ? "the Flagship" + (total > 0 ? " and " : "") : "") + (total > 0 || !humanMove.flagship ? total + " ship" + (total == 1 ? "" : "s") : "") + " " + getSystemName(humanMove.from) + " &rarr; " + getSystemName(humanMove.to)
-        + (drops.length > 0 ? ", leaving " + drops.map(([id, count]) => count + " at " + getSystemName(id)).join(" and ") : "")
+    const imperial = (humanMove.impFresh || 0) + (humanMove.impDamaged || 0);
+    // Fresh and damaged said apart only when damaged ships are moving
+    const split = humanMove.damaged + (humanMove.impDamaged || 0) > 0;
+    const drops = getMoveStops().map(id => ({ id: id, drop: getMoveDrop(id) })).filter(({ drop }) => moveFields.some(field => drop[field] > 0));
+    // Imperial Officers can move Imperial ships on their own
+    const own = total > 0 || (!humanMove.flagship && imperial == 0);
+    return "Move " + (humanMove.flagship ? "the Flagship" + (total + imperial > 0 ? " and " : "") : "") + (own ? total + " ship" + (total == 1 ? "" : "s") : "")
+        + (imperial > 0 ? (own ? " and " : "") + imperial + " Imperial ship" + (imperial == 1 ? "" : "s") : "") + " " + getSystemName(humanMove.from) + " &rarr; " + getSystemName(humanMove.to)
+        + (drops.length > 0 ? ", leaving " + drops.map(({ id, drop }) => [getMoveShipsText(drop.fresh, drop.damaged, false, split), getMoveShipsText(drop.impFresh, drop.impDamaged, true, split)].filter(text => text != "").join(" and ") + " at " + getSystemName(id)).join(", ") : "")
         + (humanMove.breakGate ? " and break it" : "");
+}
+
+function getMoveGrid(rows, damagedColumn, heading = false) {
+    // Its own ships and Imperial ones in rows, fresh and damaged in columns (#238). rows:
+    // [{ label, imperial, fresh, damaged }], each cell some html
+    const head = heading ? "<div class=\"movegrid movegridhead" + (damagedColumn ? "" : " nodamaged") + "\"><span></span><span>Fresh</span>" + (damagedColumn ? "<span>Damaged</span>" : "") + "</div>" : "";
+    return head + rows.map(row => "<div class=\"movegrid" + (row.imperial ? " imperialbar" : "") + (damagedColumn ? "" : " nodamaged") + "\"><span class=\"movegridlabel\">" + row.label + "</span>"
+        + "<span>" + row.fresh + "</span>" + (damagedColumn ? "<span>" + row.damaged + "</span>" : "") + "</div>").join("");
 }
 
 function renderHumanMove() {
@@ -619,7 +735,9 @@ function renderHumanMove() {
     // Systems with its ships, and its Flagship's (#85 stage 7d)
     const flagshipSystem = typeof getFlagshipSystem == "function" && player.flagship != null ? getFlagshipSystem(player) : null;
     // Slipstream Drive: from its Flagship only (campaign/flagships.js)
-    const sources = humanMove.slipstream ? [flagshipSystem] : sortSystemsInMapOrder(getSystemsWithShips(number).concat(flagshipSystem != null && !getSystemsWithShips(number).includes(flagshipSystem) ? [flagshipSystem] : []));
+    // Imperial Officers: any system with Imperial ships too (#238)
+    const imperialSources = !humanMove.slipstream && hasImperialOfficers(number) ? getSystemIds().filter(id => getSystem(id).imperial != null && hasImperialShips(id)) : [];
+    const sources = humanMove.slipstream ? [flagshipSystem] : sortSystemsInMapOrder([...new Set(getSystemsWithShips(number).concat(flagshipSystem != null ? [flagshipSystem] : [], imperialSources))]);
     if (sources.length == 0) {
         body.innerHTML = "<p class=\"text-muted mb-0\">You have no ships on the app's board. If the table is different, fix it with Check the board in Options.</p>";
         return;
@@ -629,12 +747,16 @@ function renderHumanMove() {
         + sources.map(id => {
             const ships = getShips(id, number);
             const starport = getBuildings(id, number, "starport").length > 0;
-            return getMoveChip(id, (ships.fresh + ships.damaged) + " ship" + (ships.fresh + ships.damaged == 1 ? "" : "s") + (starport ? ", starport" : ""), id == humanMove.from, "chooseMoveFrom('" + id + "')");
+            const imperial = imperialSources.includes(id) ? getImperial(id).fresh + getImperial(id).damaged : 0;
+            const own = ships.fresh + ships.damaged;
+            const sub = (own > 0 || imperial == 0 ? own + " ship" + (own == 1 ? "" : "s") : "") + (imperial > 0 ? (own > 0 ? ", " : "") + imperial + " Imperial" : "") + (starport ? ", starport" : "");
+            return getMoveChip(id, sub, id == humanMove.from, "chooseMoveFrom('" + id + "')");
         }).join("") + "</div>";
     if (humanMove.from != null) {
         const catapult = canCatapultFrom(humanMove.from, number);
         // Where all its fresh ships there could go until it sets how many (#184: fewer may reach less far)
-        const destinations = getMoveDestinations(humanMove.from, number, humanMove.fresh > 0 ? humanMove.fresh : null);
+        // Imperial ships going too: a Rival Regent's gate doesn't stop them (#238)
+        const destinations = getMoveDestinations(humanMove.from, number, humanMove.fresh > 0 ? humanMove.fresh : null, false, isMovingImperial());
         // The system it's moving from shows in its place, greyed out, so no gap is left there
         const here = id => "<button type=\"button\" class=\"btn btn-sm btn-outline-secondary text-start movechip " + getSystemBarClass(id) + "\" disabled>" + getSystemShortName(id) + "<small class=\"d-block opacity-75\">you're here</small></button>";
         const catapultWhy = humanMove.slipstream ? " has your Flagship: Slipstream Drive Catapult, your Flagship alone or other ships" : isGate(humanMove.from) ? ": Catapult (Shaper, Ancient)" : " has your starport: Catapult";
@@ -643,19 +765,34 @@ function renderHumanMove() {
         const ships = getShips(humanMove.from, number);
         // None to start with: a reminder to set how many (the user, 2026-11-27)
         const none = humanMove.fresh + humanMove.damaged == 0;
-        html += "<div class=\"d-flex align-items-center flex-wrap gap-2 mb-2\"><span class=\"small\">Ships</span>"
-            + getMoveStepper(humanMove.fresh, "stepMoveShips('fresh', -1)", "stepMoveShips('fresh', 1)") + "<span class=\"small text-secondary\">fresh of " + ships.fresh + "</span>"
-            + (ships.damaged > 0 ? getMoveStepper(humanMove.damaged, "stepMoveShips('damaged', -1)", "stepMoveShips('damaged', 1)") + "<span class=\"small text-secondary\">damaged of " + ships.damaged + "</span>" : "") + "</div>"
-            + (none && ships.fresh + ships.damaged > 0 ? "<div class=\"small text-danger mb-2\" id=\"moveShipsReminder\"><i class=\"bi bi-exclamation-circle\"></i> Set how many ships you're moving</div>" : "");
+        // Its ships and any Imperial ships it can take, in a grid: fresh and damaged in columns (#238)
+        const imperialThere = canTakeImperial(humanMove.from, number) ? getImperial(humanMove.from) : null;
+        const damagedColumn = ships.damaged > 0 || (imperialThere != null && imperialThere.damaged > 0);
+        const cell = (field, have) => getMoveStepper(humanMove[field] || 0, "stepMoveShips('" + field + "', -1)", "stepMoveShips('" + field + "', 1)") + "<small class=\"movegridof\">of " + have + "</small>";
+        const rows = [{ label: "Yours", fresh: cell("fresh", ships.fresh), damaged: ships.damaged > 0 ? cell("damaged", ships.damaged) : "" }];
+        if (imperialThere != null) { rows.push({ label: "Imperial", imperial: true, fresh: imperialThere.fresh > 0 ? cell("impFresh", imperialThere.fresh) : "", damaged: imperialThere.damaged > 0 ? cell("impDamaged", imperialThere.damaged) : "" }); }
+        html += "<div class=\"small text-secondary mb-1\">Ships</div><div class=\"mb-2\">" + getMoveGrid(rows, damagedColumn, true)
+            + (imperialThere != null ? "<div class=\"small text-secondary mt-1\" id=\"moveImperialNote\">" + (hasImperialOfficers(number) ? "Imperial Officers: any of them, with or without your ships." : "Up to 1 Imperial ship for each of your ships moving with it.")
+                + " With Imperial ships, a Rival Regent's gate doesn't stop your Catapult (an Outlaw's still does)</div>" : "") + "</div>"
+            + (none && !isMovingImperial() && ships.fresh + ships.damaged + (imperialThere != null && hasImperialOfficers(number) ? 1 : 0) > 0 ?"<div class=\"small text-danger mb-2\" id=\"moveShipsReminder\"><i class=\"bi bi-exclamation-circle\"></i> Set how many ships you're moving</div>" : "");
     }
     if (humanMove.to != null && humanMove.route != null) {
         const between = humanMove.route.slice(1, -1);
         if (between.length > 0) {
+            // Each stop: its own ships left there, and Imperial ones, fresh and damaged (#238)
+            const imperial = isMovingImperial();
+            const damagedColumn = humanMove.damaged + (humanMove.impDamaged || 0) > 0;
+            const dropCell = (id, field) => getMoveStepper(getMoveDrop(id)[field], "stepMoveDrop('" + id + "', -1, '" + field + "')", "stepMoveDrop('" + id + "', 1, '" + field + "')");
             html += "<div class=\"small text-secondary mb-1\">Leave any on the way? <span class=\"text-body\">" + humanMove.route.map(getSystemShortName).join(" &rarr; ") + "</span></div>"
-                + "<div class=\"mb-1\">" + between.map(id => "<div class=\"d-flex align-items-center gap-2 py-1 border-bottom\"><b style=\"min-width:48px\">" + getSystemShortName(id) + "</b>"
-                    + "<span class=\"small text-secondary flex-fill\">" + getMoveSystemNote(id, number) + "</span>"
-                    + getMoveStepper(humanMove.drops[id] || 0, "stepMoveDrop('" + id + "', -1)", "stepMoveDrop('" + id + "', 1)") + "</div>").join("") + "</div>";
+                + "<div class=\"mb-1\">" + getMoveGrid([], damagedColumn, true) + between.map(id => "<div class=\"py-1 border-bottom\" id=\"moveStop_" + id + "\"><div class=\"d-flex align-items-baseline gap-2 mb-1\"><b>" + getSystemShortName(id) + "</b>"
+                    + "<span class=\"small text-secondary\">" + getMoveSystemNote(id, number) + "</span></div>"
+                    + getMoveGrid([{ label: "Yours", fresh: humanMove.fresh > 0 ? dropCell(id, "fresh") : "", damaged: humanMove.damaged > 0 ? dropCell(id, "damaged") : "" }]
+                        .concat(imperial ? [{ label: "Imperial", imperial: true, fresh: humanMove.impFresh > 0 ? dropCell(id, "impFresh") : "", damaged: humanMove.impDamaged > 0 ? dropCell(id, "impDamaged") : "" }] : []), damagedColumn)
+                    + "</div>").join("") + "</div>";
         }
+        // A Rival Regent's gate on the way needs Imperial ships going into it (#238)
+        const problem = getMoveImperialProblem(number);
+        if (problem != null) { html += "<div class=\"small text-danger mb-2\" id=\"moveImperialProblem\"><i class=\"bi bi-exclamation-circle\"></i> " + problem + "</div>"; }
         if (humanMove.routes.length > 1) {
             html += "<div class=\"small text-secondary mb-2\">Went another way? <a href=\"#\" id=\"moveRoutes\" onclick=\"toggleMoveRoutes(); return false;\">Choose the route</a></div>";
             if (humanMove.choosing) {
@@ -666,7 +803,7 @@ function renderHumanMove() {
     // The Gate Wraith: a Catapult into its cluster's gate may collapse it (campaign/gatewraith.js)
     if (typeof getMoveBreakHtml == "function") { html += getMoveBreakHtml(player, humanMove.from, humanMove.to); }
     if (humanMove.from != null && hasFlagshipAt(humanMove.from, number)) {
-        html += "<div class=\"form-check form-switch mb-2\"><input class=\"form-check-input\" type=\"checkbox\" id=\"moveFlagship\"" + (humanMove.flagship ? " checked" : "") + " onchange=\"humanMove.flagship = this.checked; if (humanMove.slipstream && this.checked) { humanMove.fresh = 0; humanMove.damaged = 0; } renderHumanMove()\"><label class=\"form-check-label\" for=\"moveFlagship\">"
+        html += "<div class=\"form-check form-switch mb-2\"><input class=\"form-check-input\" type=\"checkbox\" id=\"moveFlagship\"" + (humanMove.flagship ? " checked" : "") + " onchange=\"humanMove.flagship = this.checked; if (humanMove.slipstream && this.checked) { humanMove.fresh = 0; humanMove.damaged = 0; humanMove.impFresh = 0; humanMove.impDamaged = 0; } renderHumanMove()\"><label class=\"form-check-label\" for=\"moveFlagship\">"
             // Slipstream Drive: the Flagship alone, or other ships (campaign/flagships.js)
             + (humanMove.slipstream ? "Move your Flagship alone (no other ships)" : "Flagship moves too") + "</label></div>";
     }
@@ -680,9 +817,13 @@ function isHumanMoveReady(number) {
     // Somewhere to go, and at least 1 ship moving (the user, 2026-11-27). Its Flagship on its own only
     // where it has no other ships
     if (humanMove == null || humanMove.from == null || humanMove.to == null) { return false; }
+    // What's left on the way adds up, and Imperial ships go through a Rival Regent's gate (#238)
+    if (!areMoveDropsValid() || getMoveImperialProblem(number) != null) { return false; }
     // Slipstream Drive: either the Flagship alone or other ships, not both
     if (humanMove.slipstream) { return humanMove.flagship ? humanMove.fresh + humanMove.damaged == 0 : humanMove.fresh + humanMove.damaged > 0; }
     if (humanMove.fresh + humanMove.damaged > 0) { return true; }
+    // Imperial Officers: Imperial ships on their own (#238)
+    if (hasImperialOfficers(number) && isMovingImperial() && !humanMove.flagship) { return true; }
     const ships = getShips(humanMove.from, number);
     return humanMove.flagship && ships.fresh + ships.damaged == 0;
 }
@@ -691,17 +832,17 @@ function confirmHumanMove() {
     const player = getTurnPlayer();
     const number = player.number;
     if (!isHumanMoveReady(number)) { return; }
-    // Fresh ships are left first, then damaged ones
-    let fresh = humanMove.fresh, damaged = humanMove.damaged;
-    const placed = [];
-    Object.entries(humanMove.drops).filter(([, count]) => count > 0).forEach(([id, count]) => {
-        const leftFresh = Math.min(count, fresh);
-        const leftDamaged = count - leftFresh;
-        fresh -= leftFresh;
-        damaged -= leftDamaged;
-        placed.push({ to: id, fresh: leftFresh, damaged: leftDamaged });
+    // What's left at each stop, fresh and damaged as the player says, its own and Imperial (#238)
+    const placed = [], imperial = [];
+    getMoveLeftAfter().forEach(step => {
+        const drop = getMoveDrop(step.id);
+        if (drop.fresh + drop.damaged > 0) { placed.push({ to: step.id, fresh: drop.fresh, damaged: drop.damaged }); }
+        if (drop.impFresh + drop.impDamaged > 0) { imperial.push({ to: step.id, fresh: drop.impFresh, damaged: drop.impDamaged }); }
     });
-    placed.push({ to: humanMove.to, fresh: fresh, damaged: damaged });
+    const steps = getMoveLeftAfter();
+    const arriving = steps.length > 0 ? steps[steps.length - 1].left : { fresh: humanMove.fresh, damaged: humanMove.damaged, impFresh: humanMove.impFresh || 0, impDamaged: humanMove.impDamaged || 0 };
+    placed.push({ to: humanMove.to, fresh: arriving.fresh, damaged: arriving.damaged });
+    if (arriving.impFresh + arriving.impDamaged > 0) { imperial.push({ to: humanMove.to, fresh: arriving.impFresh, damaged: arriving.impDamaged }); }
     // Gate Ports: a Rival captures an agent for each of its gates the move goes into, checked
     // before the ships move in (leaderrules.js)
     applyGatePortsCapture(player, humanMove.route || [humanMove.from, humanMove.to]);
@@ -709,6 +850,7 @@ function confirmHumanMove() {
     // (campaign/fateboard.js)
     const controlledFrom = typeof controlsForTokens == "function" && controlsForTokens(player, humanMove.from);
     placed.forEach(place => moveShips(humanMove.from, place.to, number, place.fresh, place.damaged));
+    imperial.forEach(place => moveImperial(humanMove.from, place.to, place.fresh, place.damaged));
     if (humanMove.flagship) { moveFlagship(player, humanMove.from, humanMove.to); }
     const witnesses = typeof carryFateTokens == "function" ? carryFateTokens(player, humanMove.from, humanMove.to, controlledFrom) : 0;
     // The Gate Wraith collapsed the gate (campaign/gatewraith.js): that can't be undone here
@@ -722,7 +864,7 @@ function confirmHumanMove() {
     // Slipstream Drive: in the prelude, once a turn, using none of its actions (campaign/flagships.js)
     const slipstream = !!humanMove.slipstream;
     if (slipstream) { player.slipstreamUsed = true; }
-    recordBoardAction(player, { action: "move", from: humanMove.from, to: humanMove.to, placed: placed, flagship: !!humanMove.flagship, witnesses: witnesses, slipstream: slipstream, free: slipstream,
+    recordBoardAction(player, { action: "move", from: humanMove.from, to: humanMove.to, placed: placed, imperial: imperial, flagship: !!humanMove.flagship, witnesses: witnesses, slipstream: slipstream, free: slipstream,
         text: (slipstream ? "Slipstream Drive: " : "") + text + (witnesses > 0 ? " (and " + witnesses + " Witness" + (witnesses == 1 ? "" : "es") + ")" : ""), undo: broken ? false : undefined });
     humanMove = null;
     closeHumanBoardAction();
@@ -735,8 +877,10 @@ function getBattlePlacesFor(attacker, defender) {
     // The Free States, the Blight or the Empire in a campaign (#85 stage 7b)
     if (defender.campaignDefender != null) { return getSystemsWithShips(attacker.number).filter(id => isSpecialTargetIn(id, { kind: defender.campaignDefender })); }
     if (typeof defender.number != "number") { return []; }
+    // Imperial Officers: where Imperial ships are, even with none of its own ships (#238)
+    const imperialOnly = typeof attacker.number == "number" && hasImperialOfficers(attacker.number) ? getSystemIds().filter(id => getSystem(id).imperial != null && hasImperialShips(id)) : [];
     // Not where the Truce Law shields a Rival Regent
-    return getSystemsWithShips(attacker.number).filter(id => hasLoyalPiece(id, defender.number) && canHarmIn(id, attacker.number, defender.number));
+    return [...new Set(getSystemsWithShips(attacker.number).concat(imperialOnly))].filter(id => hasLoyalPiece(id, defender.number) && canHarmIn(id, attacker.number, defender.number));
 }
 
 function showBattleSystems() {
@@ -780,9 +924,20 @@ function fillBattleFromSystem(system) {
     battle.attackerDamaged = mine.damaged;
     // Fresh and damaged, for a human player's window too (#194)
     // Fresh and damaged attacking ships both roll dice (rulebook p.14): no phantom fresh ship
-    battle.ships = mine.fresh + mine.damaged > 0 ? mine.fresh : 1;
+    // Imperial Officers attacking with Imperial ships alone: none of its own (#238)
+    const imperialAlone = mine.fresh + mine.damaged == 0 && getImperialSides().attack && hasImperialOfficers(attacker.number);
+    battle.ships = mine.fresh + mine.damaged > 0 || imperialAlone ? mine.fresh : 1;
     battle.fresh = ships.fresh;
     battle.damaged = ships.damaged;
+    // Imperial ships there join a Regent (#238): a defender must use them all, and an attacker
+    // may, so they start counted in (fewer can be set). Hits it takes can go to them, and it
+    // can't harm them otherwise, so a bot always adds them
+    const sides = getImperialSides();
+    const imperial = sides.attack || sides.defend ? getImperial(system) : { fresh: 0, damaged: 0 };
+    battle.impAttFresh = sides.attack ? imperial.fresh : 0;
+    battle.impAttDamaged = sides.attack ? imperial.damaged : 0;
+    battle.impDefFresh = sides.defend ? imperial.fresh : 0;
+    battle.impDefDamaged = sides.defend ? imperial.damaged : 0;
     battle.freshBuildings = buildings.filter(building => !building.damaged).length;
     battle.damagedBuildings = buildings.filter(building => building.damaged).length;
     // What they are, fresh first, so the window needn't ask (#160)

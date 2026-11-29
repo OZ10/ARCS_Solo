@@ -16,7 +16,26 @@ let battle = { attacker: null, defender: null, ships: 1, attackerDamaged: 0, fre
     raidPlan: null, keysRolled: null, noBuildings: false, raidRolled: false, planet: null, buildingKinds: [], destroyed: null };
 
 // The counts compared before and after the battle
-const battleCounts = ["ships", "attackerDamaged", "fresh", "damaged", "freshBuildings", "damagedBuildings"];
+// In a campaign, Imperial ships attacking or defending with a Regent are counted apart (#238)
+const battleCounts = ["ships", "attackerDamaged", "fresh", "damaged", "freshBuildings", "damagedBuildings", "impAttFresh", "impAttDamaged", "impDefFresh", "impDefDamaged"];
+
+function getImperialSides() {
+    // Which side Imperial ships in the battle system join: a Regent attacker may add them, and a
+    // Regent defender must (campaign rulebook p.11, #238). The Empire defending on its own is
+    // a campaign defender instead (campaign/empire.js)
+    const none = { attack: false, defend: false };
+    const system = battle.boardSystem;
+    if (system == null || battle.attacker == null || battle.defender == null || typeof battle.defender.number != "number") { return none; }
+    if (getSystem(system).imperial == null || !hasImperialShips(system)) { return none; }
+    return { attack: isRegentNumber(battle.attacker.number), defend: isRegentNumber(battle.defender.number) };
+}
+
+function getImperialAttacking() { return (battle.impAttFresh || 0) + (battle.impAttDamaged || 0); }
+
+function getAttackingShipsLeft() {
+    // Its own attacking ships and any Imperial ones with them, fresh and damaged
+    return battle.ships + (battle.attackerDamaged || 0) + getImperialAttacking();
+}
 
 function getHitsToDestroy(fresh, damaged) {
     // Ships and buildings both take one hit to damage a fresh one and another to destroy it
@@ -414,6 +433,23 @@ function getDefenderPieces() {
 }
 
 function getHitAdvice(canAttackAgain) {
+    // How the bot assigns the hits, with Imperial ships in the battle (#238): its Rival's own ships
+    // before the Imperial ones defending with them (Trophies count the same, and it weakens its
+    // Rival), and the hits it takes on the Imperial ships with it before its own
+    const imperial = (getImperialHitAdvice() + " ").trimStart();
+    return imperial + getShipHitAdvice(canAttackAgain);
+}
+
+function getImperialHitAdvice() {
+    const lines = [];
+    if ((battle.impDefFresh || 0) + (battle.impDefDamaged || 0) > 0 && battle.defender != null && typeof battle.defender.number == "number") {
+        lines.push("Hit Player " + battle.defender.number + "'s own ships before the Imperial ships with them: Trophies count the same, and it weakens its Rival.");
+    }
+    if (getImperialAttacking() > 0) { lines.push("Hits it takes go to the Imperial ships with it first, to save its own ships."); }
+    return lines.join(" ");
+}
+
+function getShipHitAdvice(canAttackAgain) {
     // How the bot assigns the hits it rolls. The attacker chooses, for both sides' ships
     const pieces = getDefenderPieces();
     if (declaredAmbitions.includes("warlord")) {
@@ -441,6 +477,10 @@ function showBattleModal(button) {
     battle.damaged = 0;
     battle.freshBuildings = 0;
     battle.damagedBuildings = 0;
+    battle.impAttFresh = 0;
+    battle.impAttDamaged = 0;
+    battle.impDefFresh = 0;
+    battle.impDefDamaged = 0;
     battle.start = null;
     resetBattleRaid();
 
@@ -507,9 +547,10 @@ function battleStep(field, change) {
     // The -/+ buttons (and the keys for a raid). The attacker needs a ship to start, but can
     // lose them all once it has rolled
     // Before the battle it needs at least one attacking ship, fresh or damaged
-    const minimum = (field == "ships" && battle.start == null && !(battle.attackerDamaged > 0)) ? 1 : 0;
+    // Imperial ships attacking can be the only ships (Imperial Officers, #238)
+    const minimum = (field == "ships" && battle.start == null && !(battle.attackerDamaged > 0) && getImperialAttacking() == 0) ? 1 : 0;
     // Each fresh count and its damaged one (#195)
-    const pairs = { ships: "attackerDamaged", fresh: "damaged", freshBuildings: "damagedBuildings" };
+    const pairs = { ships: "attackerDamaged", fresh: "damaged", freshBuildings: "damagedBuildings", impAttFresh: "impAttDamaged", impDefFresh: "impDefDamaged" };
     const damagedOf = pairs[field];
     const freshOf = Object.keys(pairs).find(key => pairs[key] == field);
     // Once the battle has started, a fresh ship or building lost is damaged, and a damaged one lost is destroyed
@@ -541,7 +582,11 @@ function getBattleCaps() {
     const buildings = kind == "free" ? getBuildings(system, freeOwner) : kind != null ? [] : getBuildings(system, battle.defender.number);
     // Counted when the window opened, so the caps don't shrink as the board changes after it
     if (battle.capsAt == null || battle.capsAt.system != system || battle.capsAt.defender != battle.defender.number) {
-        battle.capsAt = { system: system, defender: battle.defender.number, ships: mine.fresh + mine.damaged, fresh: theirs.fresh + theirs.damaged, freshBuildings: buildings.length };
+        // The Imperial ships there, on the side they join (#238)
+        const sides = getImperialSides();
+        const imperial = getSystem(system).imperial != null ? getImperial(system) : { fresh: 0, damaged: 0 };
+        battle.capsAt = { system: system, defender: battle.defender.number, ships: mine.fresh + mine.damaged, fresh: theirs.fresh + theirs.damaged, freshBuildings: buildings.length,
+            impAttFresh: sides.attack ? imperial.fresh + imperial.damaged : 0, impDefFresh: sides.defend ? imperial.fresh + imperial.damaged : 0 };
     }
     return battle.capsAt;
 }
@@ -553,6 +598,8 @@ function updateBattleCounts() {
     document.getElementById("battleDamaged").innerHTML = battle.damaged;
     document.getElementById("battleFreshBuildings").innerHTML = battle.freshBuildings;
     document.getElementById("battleDamagedBuildings").innerHTML = battle.damagedBuildings;
+    // Imperial ships with a Regent, on the side they join (#238)
+    showImperialBattleCounts();
     // "Defender Blight" or "Defender Imperial ships" in a campaign (#164)
     const label = document.getElementById("battleDefenderShipsLabel");
     if (label != null && battle.defender != null) { label.innerHTML = "Defender " + getDefenderPieces(); }
@@ -579,6 +626,28 @@ function resetBattleRaid() {
     battle.buildingKinds = [];
 }
 
+function showImperialBattleCounts() {
+    // The purple Imperial boxes (#238): only on the side the Imperial ships there join
+    const attack = document.getElementById("battleImpAttack");
+    const defend = document.getElementById("battleImpDefend");
+    if (attack == null || defend == null) { return; }
+    const sides = getImperialSides();
+    const there = battle.boardSystem != null && getSystem(battle.boardSystem).imperial != null ? getImperial(battle.boardSystem) : { fresh: 0, damaged: 0 };
+    const count = there.fresh + there.damaged;
+    attack.classList.toggle("d-none", !sides.attack);
+    defend.classList.toggle("d-none", !sides.defend);
+    document.getElementById("battleImpAttFresh").innerHTML = battle.impAttFresh || 0;
+    document.getElementById("battleImpAttDamaged").innerHTML = battle.impAttDamaged || 0;
+    document.getElementById("battleImpDefFresh").innerHTML = battle.impDefFresh || 0;
+    document.getElementById("battleImpDefDamaged").innerHTML = battle.impDefDamaged || 0;
+    if (sides.attack) {
+        document.getElementById("battleImpAttackNote").innerHTML = tagPlayerNames("Player " + battle.attacker.number + " is a Regent, so may add them (" + count + " there). They roll dice and can take its hits as attackers");
+    }
+    if (sides.defend) {
+        document.getElementById("battleImpDefendNote").innerHTML = tagPlayerNames("Player " + battle.defender.number + " is a Regent: the Imperial ships here must defend with them. Hits on them are counted apart");
+    }
+}
+
 function setInGate(inGate) {
     // Gatekeepers: 2 more dice when battling in a gate
     battle.inGate = inGate;
@@ -587,7 +656,8 @@ function setInGate(inGate) {
 
 function getBattleDiceLimit() {
     // One die per attacking ship, fresh or damaged (rulebook p.14), and 2 more with Gatekeepers in a gate
-    return battle.ships + (battle.attackerDamaged || 0) + (battle.inGate && holdsGuildCard(battle.attacker, 8) ? 2 : 0) + getLeaderExtraDice(battle.attacker);
+    // Imperial ships attacking with a Regent roll too (#238)
+    return getAttackingShipsLeft() + (battle.inGate && holdsGuildCard(battle.attacker, 8) ? 2 : 0) + getLeaderExtraDice(battle.attacker);
 }
 
 function getBattleRerolls() {
@@ -819,19 +889,22 @@ function clearBattleDecision() {
         : (battle.start == null
             ? "Set up the battle, then choose the dice."
             // Damaged ships roll dice too (rulebook p.14)
-            : (battle.ships + (battle.attackerDamaged || 0) == 0
+            : (getAttackingShipsLeft() == 0
                 ? "It has no ships left. Done battling updates the values."
                 : "To attack again, choose the dice. Otherwise, Done battling updates the values."));
     document.getElementById("battleAdvice").innerHTML = "<div class=\"text-muted\">" + advice + "</div>";
     document.getElementById("chooseBattleDice").innerHTML = isHuman ? "Start battle" : "Choose dice";
-    showHideElement([document.getElementById("chooseBattleDice")], !(battle.start != null && (isHuman || battle.ships + (battle.attackerDamaged || 0) == 0)));
+    showHideElement([document.getElementById("chooseBattleDice")], !(battle.start != null && (isHuman || getAttackingShipsLeft() == 0)));
     showHideElement([document.getElementById("battleDone")], battle.start != null);
 }
 
 function chooseBattleDice() {
     const advice = document.getElementById("battleAdvice");
 
-    const hasShips = battle.fresh + battle.damaged > 0;
+    // Imperial ships defending with a Regent are defending ships too (#238)
+    const defendingFresh = battle.fresh + (battle.impDefFresh || 0);
+    const defendingDamaged = battle.damaged + (battle.impDefDamaged || 0);
+    const hasShips = defendingFresh + defendingDamaged > 0;
     const buildingHits = getHitsToDestroy(battle.freshBuildings, battle.damagedBuildings);
     if (!hasShips && buildingHits == 0) {
         advice.innerHTML = "<div class=\"text-muted\">" + getPlayerTag(battle.defender) + " has nothing to attack.</div>";
@@ -865,7 +938,7 @@ function chooseBattleDice() {
     // With no ships to hit and no building it wants destroyed, only raid dice are any use (#113)
     const raidOnly = !hasShips && !onPurpose && raid != null && Math.max(...buildingScores) <= 0;
     // In a campaign the Blight takes 2 hits to damage or destroy, and doesn't intercept (campaignhooks.js)
-    const targets = runCampaignHook("battleTargets") || { fresh: battle.fresh, damaged: battle.damaged, limits: {} };
+    const targets = runCampaignHook("battleTargets") || { fresh: defendingFresh, damaged: defendingDamaged, limits: {} };
     const limits = { ...getBattleLimits(), ...targets.limits, raidOnly: raidOnly };
     const options = onPurpose
         ? getDiceOptions(getBattleDiceLimit(), 0, buildingHits, 0, mood, raid, getBattleRerolls(), [], limits)
@@ -878,7 +951,7 @@ function chooseBattleDice() {
             + buildings.map(building => getBuildingName(building.type)).join(" or ") + ", which would cost it more than it would steal.</div>";
         return;
     }
-    const interceptHits = (limits.interceptHits != null) ? limits.interceptHits : battle.fresh;
+    const interceptHits = (limits.interceptHits != null) ? limits.interceptHits : defendingFresh;
     const choice = pickDiceOption(options);
     // From its plan: another Battle after this one (#205). No switch to set any more
     const canAttackAgain = !battle.attacker.isHuman && (battle.attacker.turnPlan || []).filter(step => step.action == "battle" && !step.applied).length >= 2;
@@ -996,7 +1069,10 @@ function getBattleLosses() {
         // A fresh ship turned damaged isn't lost (#189)
         attackerShips: lost(battle.start.ships + (battle.start.attackerDamaged || 0), battle.ships + (battle.attackerDamaged || 0)),
         defenderShips: lost(battle.start.fresh + battle.start.damaged, battle.fresh + battle.damaged),
-        defenderBuildings: lost(battle.start.freshBuildings + battle.start.damagedBuildings, battle.freshBuildings + battle.damagedBuildings)
+        defenderBuildings: lost(battle.start.freshBuildings + battle.start.damagedBuildings, battle.freshBuildings + battle.damagedBuildings),
+        // Imperial ships destroyed on each side (#238): Trophies for the other side
+        attackerImperial: lost((battle.start.impAttFresh || 0) + (battle.start.impAttDamaged || 0), getImperialAttacking()),
+        defenderImperial: lost((battle.start.impDefFresh || 0) + (battle.start.impDefDamaged || 0), (battle.impDefFresh || 0) + (battle.impDefDamaged || 0))
     };
 }
 
@@ -1013,6 +1089,9 @@ function showBattleResults() {
     if (losses.attackerShips > 0) {
         lines.push(attacker + ": " + plural(losses.attackerShips, "ship") + " destroyed, taken by " + defender + " as trophies");
     }
+    // Imperial ships (#238)
+    if (losses.defenderImperial > 0) { lines.push(plural(losses.defenderImperial, "Imperial ship") + " defending with " + defender + " destroyed, taken by " + attacker + " as trophies"); }
+    if (losses.attackerImperial > 0) { lines.push(plural(losses.attackerImperial, "Imperial ship") + " attacking with " + attacker + " destroyed, taken by " + defender + " as trophies"); }
 
     let html = "<div class=\"fw-bold mb-1\">The battle</div>"
         + (lines.length > 0 ? lines.map(line => "<div>" + line + "</div>").join("") : (losses.defenderBuildings == 0 ? "<div class=\"text-muted\">Nothing was destroyed.</div>" : ""));
@@ -1068,7 +1147,7 @@ function showBattleResults() {
     // one can spend the keys (rulebook p.16)
     const startBuildings = (battle.start != null) ? battle.start.freshBuildings + battle.start.damagedBuildings : 0;
     // Raiding needs any attacking ship left, damaged ones too (rulebook: "if any attacking ships remain", #199)
-    if (battle.attacker.isHuman && battle.ships + (battle.attackerDamaged || 0) > 0 && isLeaderRaidAllowed(startBuildings > 0 || battle.noBuildings)) {
+    if (battle.attacker.isHuman && getAttackingShipsLeft() > 0 && isLeaderRaidAllowed(startBuildings > 0 || battle.noBuildings)) {
         const wants = getRaidWants(battle.attacker, battle.defender);
         if (wants.length > 0) {
             // A resource can be stolen more than once, up to how many they hold (#144). A Guild card is ticked
@@ -1088,7 +1167,7 @@ function showBattleResults() {
     }
 
     // If the bot rolled raid dice: the keys rolled, and what that takes (#159)
-    if (!battle.attacker.isHuman && battle.raidRolled && getBattleRaidItems().length > 0 && battle.ships + (battle.attackerDamaged || 0) > 0) {
+    if (!battle.attacker.isHuman && battle.raidRolled && getBattleRaidItems().length > 0 && getAttackingShipsLeft() > 0) {
         html += "<div id=\"battleRaidResult\">" + getRaidResultHtml() + "</div>";
     }
 
@@ -1194,6 +1273,9 @@ function applyBattleResults() {
     // Whose ships they are, so a bot knows how many it has left to build (#160)
     defender.shipsTrophy = (defender.shipsTrophy || 0) + losses.defenderShips;
     attacker.shipsTrophy = (attacker.shipsTrophy || 0) + losses.attackerShips;
+    // Imperial ships destroyed are the other side's Trophies too (#238)
+    adjustCounter(attacker, "trophies", losses.defenderImperial || 0);
+    adjustCounter(defender, "trophies", losses.attackerImperial || 0);
 
     // Destroyed buildings are the attacker's Trophies (starports aren't otherwise counted). A city
     // leaves the map, but its slot stays open until the Trophies are returned. The attacker
@@ -1276,6 +1358,7 @@ function applyBattleResults() {
     refreshTurnSummary();
     showMessageToast("Player " + attacker.number + " attacked Player " + defender.number,
         "Ships destroyed: " + losses.defenderShips + " (Player " + defender.number + "), " + losses.attackerShips + " (Player " + attacker.number + ")"
+        + (losses.defenderImperial + losses.attackerImperial > 0 ? "<br>Imperial ships destroyed: " + (losses.defenderImperial + losses.attackerImperial) + " (Trophies for Player " + (losses.defenderImperial > 0 ? attacker.number : defender.number) + ")" : "")
         + (losses.defenderBuildings > 0 ? "<br>Buildings destroyed: " + losses.defenderBuildings + (cities.length > 0 ? " (cities: " + cities.join(", ") + ")" : "") : "")
         + (cities.length > 0 ? "<br>Player " + attacker.number + " Provokes Outrage: " + cities.join(", ") : "")
         + (ransacked != null ? "<br>Ransacked " + ransacked.name + ". Add its replacement to the market." : (cities.length > 0 && canRansackAgainst(defender) ? "<br>Ransack the Court." : ""))

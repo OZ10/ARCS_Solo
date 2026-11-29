@@ -5,10 +5,12 @@
 // Part of the ARCS bot. Every file in resources/js shares the same global names, so
 // they are loaded as plain scripts, in order, by index.html
 
-// Who controls a system at the end of a chapter: the Empire where it has a fresh ship, otherwise
+// Who controls a system for ambitions, objectives and events: where the Empire controls it (a
+// fresh Imperial ship), the First Regent, or "empire" with none (campaign rulebook p.10); otherwise
 // the player with the most fresh ships (and Flagships)
 function getChapterController(id) {
-    return isEmpireControlled(id) ? "empire" : getController(id);
+    if (isEmpireControlled(id)) { return campaign != null && campaign.firstRegent != null ? Number(campaign.firstRegent) : "empire"; }
+    return getController(id);
 }
 
 function getSystemsControlledBy(playerNumber) {

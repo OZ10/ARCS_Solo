@@ -106,6 +106,12 @@ function applyFateSetups(act) {
     });
 }
 
+function ignoresPresenceLaw(playerNumber) {
+    // Imperial Officers (201): its holder acts with any Imperial ships (board.js)
+    const player = typeof playerNumber == "number" ? getPlayer(playerNumber) : null;
+    return player != null && (player.guildCards || []).includes(201) && isRegent(player);
+}
+
 function buryOutlawCards(player) {
     // Some Fate cards are buried when their holder becomes an Outlaw (Imperial Officers, and the
     // Steward's Imperial Authority)
@@ -283,7 +289,9 @@ registerCampaignHook("modeChanged", () => {
 registerCampaignHook("afterBattle", losses => {
     const box = document.getElementById("battleWithImperials");
     const attacker = battle.attacker;
-    if (box == null || !box.checked || campaign.act != 1 || !hasFate(attacker, 7) || !isRegent(attacker)) { return undefined; }
+    // Imperial ships counted as attacking in the window count too (battle.js, #238)
+    const withImperials = (box != null && box.checked) || (battle.start != null && (battle.start.impAttFresh || 0) + (battle.start.impAttDamaged || 0) > 0);
+    if (!withImperials || campaign.act != 1 || !hasFate(attacker, 7) || !isRegent(attacker)) { return undefined; }
     const trophies = losses.defenderShips + losses.defenderBuildings;
     advanceObjective(attacker, trophies, trophies + " Troph" + (trophies == 1 ? "y" : "ies") + " taken in battle with attacking Imperial ships");
     return undefined;

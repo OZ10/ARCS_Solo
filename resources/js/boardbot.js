@@ -256,7 +256,7 @@ function getRivalReach(player) {
     const reach = {};
     getRivalNumbers(player).forEach(number => getSystemsWithShips(number).forEach(from => {
         const fresh = getShips(from, number).fresh;
-        if (fresh > 0) { getMoveDestinations(from, number).forEach(id => { reach[id] = Math.max(reach[id] || 0, fresh); }); }
+        if (fresh > 0) { getMoveDestinationsWithImperial(from, number).forEach(id => { reach[id] = Math.max(reach[id] || 0, fresh); }); }
     }));
     return reach;
 }
@@ -304,7 +304,7 @@ function canReachRival(player, rival) {
     const canMoveFirst = getBotPlay(player) != null ? canBotTakeAction(player, "move")
         : getFleetMove(player) != null || getBotCards(player).some(card => card.actions.includes("move"));
     return getSystemsWithShips(player.number).some(from => getShips(from, player.number).fresh > 0
-        && (hasPieces(from) || (canMoveFirst && getMoveDestinations(from, player.number).some(hasPieces))));
+        && (hasPieces(from) || (canMoveFirst && getMoveDestinationsWithImperial(from, player.number).some(hasPieces))));
 }
 
 // Fleets: the biggest group of fresh ships already with a Rival's pieces, or (when it can Move
@@ -317,7 +317,7 @@ function getBoardFleet(player, canMoveFirst) {
         if (fresh <= best.size) { return; }
         if (hasRivalPieces(from, player)) { best = { size: fresh, from: from, to: from }; return; }
         if (canMoveFirst) {
-            const to = getMoveDestinations(from, player.number).find(id => hasRivalPieces(id, player));
+            const to = getMoveDestinationsWithImperial(from, player.number).find(id => hasRivalPieces(id, player));
             if (to != null) { best = { size: fresh, from: from, to: to }; }
         }
     });
@@ -485,12 +485,31 @@ function addDamagedShips(player, where) {
     // Otherwise they stay with the fresh ships left behind. Not on a Sprinter Drives step (fresh only)
     if (where == null || where.from == null) { return where; }
     const ships = getShips(where.from, player.number);
-    if (ships.damaged == 0 || !getMoveDestinations(where.from, player.number, where.count, true).includes(where.to)) { return { ...where, damaged: 0 }; }
+    if (ships.damaged == 0 || !getMoveDestinationsWithImperial(where.from, player.number, where.count, true).includes(where.to)) { return { ...where, damaged: 0 }; }
     const leavingAll = where.count >= ships.fresh;
     const toBattle = /battle/.test(where.why || "");
     if (!leavingAll && !toBattle) { return { ...where, damaged: 0 }; }
     const damaged = Math.min(ships.damaged, Math.max(getLeaderMoveLimit(player) - where.count, 0));
     return { ...where, damaged: damaged };
+}
+
+function getImperialEscort(player, where, to = where.to) {
+    // Imperial ships a Regent bot takes with a Move (campaign rulebook p.10, #238): 1 for each of
+    // its own ships moving, fresh first, when it's heading for an Outlaw's pieces (they can join its
+    // attack) or through a Rival Regent's gate (only Imperial ships get it through). Otherwise they
+    // stay, holding the Empire's systems. null: none
+    if (where == null || where.from == null || to == null || where.slipstream || !canTakeImperial(where.from, player.number)) { return null; }
+    const own = (where.count || 0) + (where.damaged || 0);
+    if (own == 0) { return null; }
+    const outlawThere = players.some(other => other !== player && isOutlawNumber(other.number) && hasLoyalPiece(to, other.number));
+    const throughGate = !canMove(where.from, to, player.number) && canMove(where.from, to, player.number, null, true);
+    if (!outlawThere && !throughGate) { return null; }
+    const there = getImperial(where.from);
+    // Imperial Officers ignores the Movement Law: all of them
+    const most = hasImperialOfficers(player.number) ? Infinity : own;
+    const fresh = Math.min(there.fresh, most);
+    const damaged = Math.min(there.damaged, most - fresh);
+    return fresh + damaged > 0 ? { fresh: fresh, damaged: damaged } : null;
 }
 
 function getBotMoveText(player, where, to = where.to) {
@@ -499,7 +518,12 @@ function getBotMoveText(player, where, to = where.to) {
     const damaged = where.damaged || 0;
     const ships = where.count == 0 && damaged == 0 ? "" : (where.count > 0 ? where.count + " fresh" : "") + (where.count > 0 && damaged > 0 ? " and " : "") + (damaged > 0 ? damaged + " damaged" : "")
         + " ship" + (where.count + damaged == 1 ? "" : "s");
-    return "Move " + (flagship ? "its Flagship" + (ships != "" ? " and " : "") : "") + ships + " " + getSystemName(where.from) + " &rarr; " + getSystemName(to);
+    // Imperial ships with them (#238): noted on the Move, so its board step takes the same ones
+    const escort = getImperialEscort(player, where, to);
+    where.imperial = escort;
+    const imperial = escort == null ? "" : " and " + (escort.fresh > 0 ? escort.fresh + " fresh" : "") + (escort.fresh > 0 && escort.damaged > 0 ? " and " : "") + (escort.damaged > 0 ? escort.damaged + " damaged" : "")
+        + " Imperial ship" + (escort.fresh + escort.damaged == 1 ? "" : "s");
+    return "Move " + (flagship ? "its Flagship" + (ships != "" ? " and " : "") : "") + ships + imperial + " " + getSystemName(where.from) + " &rarr; " + getSystemName(to);
 }
 
 function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
@@ -513,7 +537,7 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
         const theirs = id => getShips(id, battleTarget).fresh + getShips(id, battleTarget).damaged > 0 || getBuildings(id, battleTarget).length > 0;
         if (getBattleSystem(player, battleTarget) == null) {
             const options = getSystemsWithShips(player.number).filter(from => getShips(from, player.number).fresh > 0 && !isSettledSpot(player, from))
-                .flatMap(from => getMoveDestinations(from, player.number).filter(id => theirs(id) && ok(id)).map(to => ({ from: from, to: to, count: getShips(from, player.number).fresh })))
+                .flatMap(from => getMoveDestinationsWithImperial(from, player.number).filter(id => theirs(id) && ok(id)).map(to => ({ from: from, to: to, count: getShips(from, player.number).fresh })))
                 .sort((a, b) => b.count - a.count);
             if (options.length > 0) { return { ...options[0], why: "to battle" }; }
         }
@@ -564,11 +588,11 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
     const fateMove = typeof getFateMoveTarget == "function" ? getFateMoveTarget(player) : null;
     if (fateMove != null && fateMove.flagship) {
         const from = typeof getFlagshipSystem == "function" ? getFlagshipSystem(player) : null;
-        const to = from == null ? null : getMoveDestinations(from, player.number).find(id => ok(id) && fateMove.test(id));
+        const to = from == null ? null : getMoveDestinationsWithImperial(from, player.number).find(id => ok(id) && fateMove.test(id));
         if (to != null) { return { from: from, to: to, count: Math.min(getShips(from, player.number).fresh, 1), why: fateMove.why }; }
     } else if (fateMove != null && fateMove.from != null) {
         // From where its Fate's token is, such as a Witness
-        const to = getMoveDestinations(fateMove.from, player.number).find(id => ok(id) && fateMove.test(id));
+        const to = getMoveDestinationsWithImperial(fateMove.from, player.number).find(id => ok(id) && fateMove.test(id));
         // The Gate Wraith collapses the gate it Catapults into, with all its fresh ships there (campaign/gatewraith.js)
         if (to != null && fateMove.breakGate) { return { from: fateMove.from, to: to, count: getShips(fateMove.from, player.number).fresh, why: fateMove.why, breakGate: to }; }
         if (to != null) { return { from: fateMove.from, to: to, count: canTake(fateMove.from) > 0 ? canTake(fateMove.from) : getShips(fateMove.from, player.number).fresh, why: fateMove.why }; }
@@ -673,7 +697,9 @@ function chooseBoardBuild(player) {
     // { system, kind, resource }: what the Build window would choose, at a place on the board
     const choice = getBuildChoice(player, getBoardSlotResources(player));
     const buildable = getBuildableSystems(player.number);
-    const mine = id => (getController(id) == player.number ? 2 : 0) + (isControlledByOther(id, player.number) ? -2 : 0);
+    // Where it controls the system, the Empire's too for a Regent with pieces there (the Presence
+    // Law, campaign rulebook p.10), its building comes in fresh
+    const mine = id => (getControllerFor(id, player.number) == player.number ? 2 : 0) + (isControlledByOther(id, player.number) ? -2 : 0);
     if (choice.build == "city") {
         // A gate city (Gate Stations) counts as every city type in its cluster: better the more
         // types it doesn't have a city of yet
@@ -707,6 +733,11 @@ function applyBoardStep(player, where) {
         // Whether it controls where its ships leave from, before they go (Witnesses, campaign/fateboard.js)
         const controlledFrom = typeof controlsForTokens == "function" && controlsForTokens(player, where.from);
         moveShips(where.from, where.to, player.number, where.count, Math.min(where.damaged || 0, getShips(where.from, player.number).damaged));
+        // Imperial ships going with them (#238), as many of those noted as are there
+        if (where.imperial != null && getSystem(where.from).imperial != null) {
+            const there = getImperial(where.from);
+            moveImperial(where.from, where.to, Math.min(where.imperial.fresh, there.fresh), Math.min(where.imperial.damaged, there.damaged));
+        }
         // Its campaign Flagship goes with its fleet (campaign/flagships.js)
         // Not with a Slipstream Drive move of other ships (campaign/flagships.js)
         if (player.flagship != null && hasFlagshipAt(where.from, player.number) && !where.noFlagship) { moveFlagship(player, where.from, where.to); }
@@ -727,7 +758,9 @@ function applyBoardStep(player, where) {
     if (where.kind == "gateShips") { getSystemIds().filter(isGate).forEach(id => addShips(id, player.number, 1)); }
     if (where.kind == "placeShips") { addShips(where.system, player.number, where.count); }
     if (where.kind == "repair") {
-        if (getShips(where.system, player.number).damaged > 0) { removeShips(where.system, player.number, 1, true); addShips(where.system, player.number, 1); }
+        // A Regent's Imperial ship (campaign rulebook p.10)
+        if (where.imperial === true) { repairImperial(where.system); }
+        else if (getShips(where.system, player.number).damaged > 0) { removeShips(where.system, player.number, 1, true); addShips(where.system, player.number, 1); }
         else { setBuildingDamaged(where.system, player.number, where.building, false); }
     }
 }
@@ -737,16 +770,21 @@ function getDamagedPieceCount(player) {
     // are any use (#211)
     return withBoardCopy(() => {
         getBotPreludeSpent(player).filter(offer => offer.where != null && !offer.applied).forEach(offer => applyBoardStep(player, offer.where));
-        return getSystemIds().reduce((total, id) => total + getShips(id, player.number).damaged, 0) + getBoardBuildings(player.number).filter(building => building.damaged).length;
+        return getSystemIds().reduce((total, id) => total + getShips(id, player.number).damaged, 0) + getBoardBuildings(player.number).filter(building => building.damaged).length
+            // A Regent's damaged Imperial ships where it has pieces (campaign rulebook p.10)
+            + getImperialRepairSystems(player.number).reduce((total, id) => total + getImperial(id).damaged, 0);
     });
 }
 
 function getDamagedPiece(player) {
-    // Something of its to repair: a damaged ship first, then a building
+    // Something of its to repair: a damaged ship first, then a building, then (a Regent) an
+    // Imperial ship where it has pieces, which then holds the system for the Empire again
     const ship = getSystemIds().find(id => getShips(id, player.number).damaged > 0);
     if (ship != null) { return { system: ship, kind: "repair", piece: "a damaged ship" }; }
     const building = getBoardBuildings(player.number).find(item => item.damaged);
-    return building != null ? { system: building.system, kind: "repair", building: building.kind, piece: "its damaged " + building.kind } : null;
+    if (building != null) { return { system: building.system, kind: "repair", building: building.kind, piece: "its damaged " + building.kind }; }
+    const imperial = getImperialRepairSystems(player.number)[0];
+    return imperial != null ? { system: imperial, kind: "repair", imperial: true, piece: "a damaged Imperial ship" } : null;
 }
 
 function placeBoardPlan(player, plan) {
@@ -859,7 +897,7 @@ function getFallbackMove(player, used = []) {
     // unguarded building or a gate to hold (#235, the user's save)
     const guard = from => getBuildings(from, n).length > 0 ? 1 : 0;
     const options = getSystemsWithShips(n).filter(from => getShips(from, n).fresh > 0 && !used.includes(from)).flatMap(from =>
-        getMoveDestinations(from, n).map(to => {
+        getMoveDestinationsWithImperial(from, n).map(to => {
             const rival = distance(to, rivalPieces), port = distance(to, ownPorts);
             const kind = unguarded(to) ? 3 : openGate(to) ? 2 : Math.min(distance(from, rivalPieces) - rival, 99) > 0 ? 1 : (port == 0 && !ownPorts.includes(from) ? 0 : -1);
             return { from: from, to: to, count: getShips(from, n).fresh - (kind >= 2 ? 0 : guard(from)), kind: kind, rival: rival };
@@ -874,7 +912,7 @@ function getFallbackMove(player, used = []) {
     // Damaged ships on their own: to its own starport, or to its fleet, so they aren't easy Trophies
     const fleet = getSystemsWithShips(n).filter(id => getShips(id, n).fresh > 0);
     const damaged = getSystemsWithShips(n).filter(from => getShips(from, n).fresh == 0 && getShips(from, n).damaged > 0 && !used.includes(from)).flatMap(from =>
-        getMoveDestinations(from, n, 0).filter(to => ownPorts.includes(to) || fleet.includes(to)).map(to => ({ from: from, to: to, count: 0, damaged: getShips(from, n).damaged, why: ownPorts.includes(to) ? "damaged ships to its own starport, to repair" : "damaged ships to join its fleet" })));
+        getMoveDestinationsWithImperial(from, n, 0).filter(to => ownPorts.includes(to) || fleet.includes(to)).map(to => ({ from: from, to: to, count: 0, damaged: getShips(from, n).damaged, why: ownPorts.includes(to) ? "damaged ships to its own starport, to repair" : "damaged ships to join its fleet" })));
     return damaged[0] || null;
 }
 
@@ -984,6 +1022,13 @@ function refreshBotMoveStops(player) {
         const where = step.where;
         // A Slipstream Drive Catapult was checked when it was chosen (campaign/flagships.js)
         if (where == null || where.from == null || where.slipstream || canMove(where.from, where.to, player.number)) { return; }
+        // A Regent gets through a Rival Regent's gate with Imperial ships (#238)
+        if (getImperialEscort(player, where) != null && canMove(where.from, where.to, player.number, null, true)) {
+            const rest = step.text != null && step.text.indexOf(" (") >= 0 ? step.text.slice(step.text.indexOf(" (")) : "";
+            const text = getBotMoveText(player, where) + rest;
+            if (text != step.text) { step.text = text; changed = true; }
+            return;
+        }
         const stop = getMoveStop(where.from, where.to, player.number);
         const planned = getSystemName(where.to);
         changed = true;
@@ -997,7 +1042,7 @@ function refreshBotMoveStops(player) {
         }
         const by = getController(stop);
         step.where = { ...where, to: stop, why: "stopped" };
-        step.text = getBotMoveText(player, where, stop)
+        step.text = getBotMoveText(player, step.where)
             + " (it can't go on to " + planned + " as " + (by != null ? "Player " + by + " controls " : "someone else controls ") + getSystemName(stop) + ", so its Catapult stops there)";
     };
     withBoardCopy(() => {
@@ -1117,6 +1162,11 @@ function prefillBattleFromBoard() {
     // they can choose another (boardhuman.js)
     battle.boardSystem = null;
     battle.boardBuildingKinds = null;
+    // Imperial ships are counted again for the system chosen (#238)
+    battle.impAttFresh = 0;
+    battle.impAttDamaged = 0;
+    battle.impDefFresh = 0;
+    battle.impDefDamaged = 0;
     // Predictive Sensors moves from a battle that didn't happen go back (leaderrules.js)
     undoPredictiveSensors();
     const { attacker, defender } = battle;
@@ -1219,6 +1269,19 @@ function applyBattleToBoard(losses) {
     // Each side's destroyed ships are the other's Trophies
     noteDead(attacker, attackerBefore, getShips(system, attacker), defender);
     noteDead(defender, defenderBefore, getShips(system, defender), attacker);
+    // Imperial ships with a Regent (#238): those that took part, as the window says now; any
+    // the attacker didn't add are as they were
+    if (battle.start != null && getSystem(system).imperial != null) {
+        const start = battle.start;
+        const sides = [["impAttFresh", "impAttDamaged", defender], ["impDefFresh", "impDefDamaged", attacker]];
+        sides.forEach(([freshKey, damagedKey, holder]) => {
+            const fresh = start[freshKey] || 0, damaged = start[damagedKey] || 0;
+            if (fresh + damaged == 0) { return; }
+            const was = { ...getImperial(system) };
+            setImperial(system, was.fresh - fresh + (battle[freshKey] || 0), was.damaged - damaged + (battle[damagedKey] || 0));
+            noteDead("imperial", was, getImperial(system), holder);
+        });
+    }
     let damaged = battle.damagedBuildings;
     getBuildings(system, defender).forEach(building => { building.damaged = damaged > 0; damaged--; });
     // A Ceasefire at Peace flips to War, for a Weapon (campaign/fateboard.js)
