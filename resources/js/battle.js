@@ -657,7 +657,8 @@ function setInGate(inGate) {
 function getBattleDiceLimit() {
     // One die per attacking ship, fresh or damaged (rulebook p.14), and 2 more with Gatekeepers in a gate
     // Imperial ships attacking with a Regent roll too (#238)
-    return getAttackingShipsLeft() + (battle.inGate && holdsGuildCard(battle.attacker, 8) ? 2 : 0) + getLeaderExtraDice(battle.attacker);
+    // An attacking Flagship: a die for each fresh starport on its board (campaign)
+    return getAttackingShipsLeft() + getFlagshipDice() + (battle.inGate && holdsGuildCard(battle.attacker, 8) ? 2 : 0) + getLeaderExtraDice(battle.attacker);
 }
 
 function getBattleRerolls() {
@@ -669,7 +670,37 @@ function getBattleRerolls() {
 function isRaidAllowed() {
     // A defending building here, or the defender has no buildings on the board at all
     // (starports aren't counted, so the player says so)
-    return isLeaderRaidAllowed(battle.freshBuildings + battle.damagedBuildings > 0 || battle.noBuildings);
+    return isLeaderRaidAllowed(isRaidAllowedHere(battle.freshBuildings + battle.damagedBuildings > 0));
+}
+
+// Campaign Flagships in battle (campaign rulebook pp.23-25): an attacking Flagship collects a die
+// for each fresh starport on its board; a defending one intercepts only with a Defense Array (as
+// many hits as fresh starports); against a Flagship's owner raid dice need defending buildings or the
+// Flagship there, and none with a Tractor Beam
+
+function getBattleFlagship(player) {
+    // Its Flagship board if its Flagship is in the battle system, or null
+    if (player == null || typeof player.number != "number" || typeof hasFlagship != "function" || !hasFlagship(player)) { return null; }
+    return battle.boardSystem != null && hasFlagshipAt(battle.boardSystem, player.number) ? player.flagship : null;
+}
+
+function isRaidAllowedHere(hasBuildings) {
+    const defender = battle.defender;
+    if (defender != null && typeof defender.number == "number" && typeof hasFlagship == "function" && hasFlagship(defender)) {
+        const flagship = getBattleFlagship(defender);
+        if (flagship != null && flagship.slots.tractor.upgrade != null) { return false; }
+        return hasBuildings || flagship != null;
+    }
+    return hasBuildings || battle.noBuildings;
+}
+
+function getFlagshipDice() {
+    return getBattleFlagship(battle.attacker) != null ? getFlagshipFreshStarports(battle.attacker) : 0;
+}
+
+function getFlagshipIntercepts() {
+    const flagship = getBattleFlagship(battle.defender);
+    return flagship != null && flagship.slots.defense.upgrade != null ? getFlagshipFreshStarports(battle.defender) : 0;
 }
 
 function getRaidWants(attacker, defender) {
@@ -844,7 +875,15 @@ function showBattleRaid() {
             index => (index < battle.freshBuildings ? "Fresh" : "Damaged") + " building", "setBattlePlanet", "setBuildingKind");
     }
     // The app knows from its counters when the defender has no buildings, so it says so (#137)
-    if (battle.freshBuildings + battle.damagedBuildings == 0 && battle.noBuildings) {
+    // A Flagship's owner (campaign): raid dice only with its Flagship here, and none with a Tractor Beam
+    const flagshipOwner = battle.defender != null && typeof battle.defender.number == "number" && typeof hasFlagship == "function" && hasFlagship(battle.defender);
+    if (flagshipOwner && battle.freshBuildings + battle.damagedBuildings == 0) {
+        const flagship = getBattleFlagship(battle.defender);
+        html += "<div class=\"nobuildingsnote\" id=\"battleNoBuildingsNote\"><i class=\"bi bi-info-circle\"></i> " + defender + " has a Flagship: "
+            + (flagship == null ? "with no defending buildings or Flagship here, no raid dice." : flagship.slots.tractor.upgrade != null ? "its Tractor Beam stops raid dice." : "it's defending here, so raid dice are available.") + "</div>";
+    } else if (flagshipOwner && getBattleFlagship(battle.defender) != null && battle.defender.flagship.slots.tractor.upgrade != null) {
+        html += "<div class=\"nobuildingsnote\" id=\"battleNoBuildingsNote\"><i class=\"bi bi-info-circle\"></i> " + defender + "'s Flagship is defending with a Tractor Beam: no raid dice.</div>";
+    } else if (battle.freshBuildings + battle.damagedBuildings == 0 && battle.noBuildings) {
         html += "<div class=\"nobuildingsnote\" id=\"battleNoBuildingsNote\"><i class=\"bi bi-info-circle\"></i> " + defender + " has no buildings on the board, so raid dice are available.</div>";
     }
 
@@ -951,7 +990,8 @@ function chooseBattleDice() {
             + buildings.map(building => getBuildingName(building.type)).join(" or ") + ", which would cost it more than it would steal.</div>";
         return;
     }
-    const interceptHits = (limits.interceptHits != null) ? limits.interceptHits : defendingFresh;
+    // A defending Flagship with a Defense Array intercepts too (campaign)
+    const interceptHits = (limits.interceptHits != null) ? limits.interceptHits : defendingFresh + getFlagshipIntercepts();
     const choice = pickDiceOption(options);
     // From its plan: another Battle after this one (#205). No switch to set any more
     const canAttackAgain = !battle.attacker.isHuman && (battle.attacker.turnPlan || []).filter(step => step.action == "battle" && !step.applied).length >= 2;
@@ -1147,7 +1187,7 @@ function showBattleResults() {
     // one can spend the keys (rulebook p.16)
     const startBuildings = (battle.start != null) ? battle.start.freshBuildings + battle.start.damagedBuildings : 0;
     // Raiding needs any attacking ship left, damaged ones too (rulebook: "if any attacking ships remain", #199)
-    if (battle.attacker.isHuman && getAttackingShipsLeft() > 0 && isLeaderRaidAllowed(startBuildings > 0 || battle.noBuildings)) {
+    if (battle.attacker.isHuman && getAttackingShipsLeft() > 0 && isLeaderRaidAllowed(isRaidAllowedHere(startBuildings > 0))) {
         const wants = getRaidWants(battle.attacker, battle.defender);
         if (wants.length > 0) {
             // A resource can be stolen more than once, up to how many they hold (#144). A Guild card is ticked

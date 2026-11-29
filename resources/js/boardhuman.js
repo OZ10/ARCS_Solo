@@ -202,6 +202,8 @@ function undoBoardAction(index) {
         if (action.flagship) { moveFlagship(player, action.to, action.from); }
     } else if (action.action == "build") {
         if (action.kind == "ship") { removeShips(action.system, number, 1, action.damaged); }
+        // Off its Flagship board (campaign/flagships.js)
+        else if (action.kind == "flagshipPiece") { player.flagship.slots[action.slot][action.part] = null; renderFlagshipSection(player); }
         else if (action.cloud) {
             // Cloud Cities: that city outside the slots, and the resource it cost back
             const buildings = getSystem(action.system).buildings;
@@ -214,6 +216,8 @@ function undoBoardAction(index) {
     } else if (action.action == "repair") {
         if (action.kind == "ship") { removeShips(action.system, number, 1); addShips(action.system, number, 1, true); }
         else if (action.kind == "imperial") { const imperial = getImperial(action.system); if (imperial.fresh > 0) { setImperial(action.system, imperial.fresh - 1, imperial.damaged + 1); } }
+        else if (action.kind == "flagshipPiece") { repairFlagshipPiece(player, action.slot, action.part, true); }
+        else if (action.kind == "free") { repairFreeBuilding(action.system, action.building, true); }
         else { setBuildingDamaged(action.system, number, action.kind, true); }
     } else if (action.action == "tax") {
         if (action.gained !== false) { setPlayerResource(player, action.resource, Math.max(player[action.resource + "Value"] - 1, 0)); }
@@ -237,7 +241,8 @@ function getHumanBuildOptions(player) {
     // Cities and starports on planets with an empty slot and its piece; a ship at each starport
     // not yet used this turn. A system a Rival controls gets a damaged piece (rulebook p.12)
     const number = player.number;
-    const shipsBuilt = getBoardActions(player).filter(action => action.action == "build" && action.kind == "ship").map(action => action.system);
+    // Ships built at its starports (one each a turn), not at its Flagship
+    const shipsBuilt = getBoardActions(player).filter(action => action.action == "build" && action.kind == "ship" && action.at != "flagship").map(action => action.system);
     const options = [];
     // On a gate, only what Gate Ports or Gate Stations allow
     getBuildableSystems(number).forEach(id => (isGate(id) ? getGateBuildKinds(id, number) : ["city", "starport"]).forEach(kind => options.push({ system: id, kind: kind, damaged: isBuiltDamaged(id, number, kind) })));
@@ -251,7 +256,58 @@ function getHumanBuildOptions(player) {
         [...new Set(shipsBuilt)].filter(id => getShipStarports(player).includes(id))
             .forEach(id => options.push({ system: id, kind: "ship", ruthless: true, damaged: isBuiltDamaged(id, number, "ship") }));
     }
+    // A campaign Flagship (campaign rulebook p.22): cities and starports as Upgrades and Armor, and
+    // 1 ship a turn at it (2 with a Ship Crane)
+    if (typeof hasFlagship == "function" && hasFlagship(player)) {
+        const system = getFlagshipSystem(player);
+        getFlagshipBuildRows(player).filter(row => row.state.ok).forEach(row => ["city", "starport"].forEach(kind =>
+            options.push({ system: system, kind: "flagshipPiece", slot: row.slot, part: row.part, build: kind, damaged: row.state.damaged })));
+        const atFlagship = getBoardActions(player).filter(action => action.action == "build" && action.at == "flagship").length;
+        if (system != null && atFlagship < getFlagshipShipLimit(player) && getShipSupply(player) > 0) {
+            options.push({ system: system, kind: "ship", flagship: true, damaged: isBuiltDamaged(system, number, "ship") });
+        }
+    }
     return options;
+}
+
+function getHumanBuildHtml(player) {
+    // The Build window: with a Flagship, its board first, every empty slot (those it can't build in
+    // greyed out, with why); then Free starports it controls; then anything else (the user's mock-up)
+    const options = getHumanBuildOptions(player).map((option, index) => ({ ...option, index: index }));
+    const number = player.number;
+    const free = option => option.kind == "ship" && !option.flagship && !option.ruthless && getBuildings(option.system, number, "starport").length == 0 && getBuildings(option.system, freeOwner, "starport").length > 0;
+    const head = text => "<div class=\"small text-secondary mt-1\">" + text + "</div>";
+    const button = option => option.ruthless
+        ? getOptionButton("<b>Ship</b> at " + (getBuildings(option.system, number, "starport").length > 0 ? "your starport" : "the starport") + " at " + getSystemName(option.system) + ruthlessBadge,
+            getRuthlessNote(player, option.system, getRuthlessStarportOwner(player, option.system), "starport", "Build another ship here"), "humanBuild(" + option.index + ")", "humanOption" + option.index, option.system)
+        : free(option) ? getOptionButton("<b>Ship</b> at the Free starport at " + getSystemName(option.system), "One per starport each turn &middot; you control " + getSystemShortName(option.system) + (option.damaged ? " &middot; damaged: a Rival controls it" : ""), "humanBuild(" + option.index + ")", "humanOption" + option.index, option.system)
+        : getOptionButton(
+            option.kind == "ship" ? "<b>Ship</b> at " + (getBuildings(option.system, number, "starport").length > 0 ? "your starport" : "the starport") + " at " + getSystemName(option.system)
+                : option.cloud ? "<b>City</b> outside the slots at " + getSystemName(option.system) : "<b>" + capitalise(option.kind) + "</b> at " + getSystemName(option.system),
+            (option.kind == "ship" ? "One per starport each turn" + (getBuildings(option.system, number, "starport").length > 0 ? "" : " (Empath's Bond)")
+                : option.cloud ? "Cloud Cities: costs 1 " + preludeResourceNames[getPlanetResource(option.system)] : isGate(option.system) ? (option.kind == "city" ? "Gate Stations" : "Gate Ports") + ": 1 per gate" : getEmptySlotCount(option.system) + " empty slot" + (getEmptySlotCount(option.system) == 1 ? "" : "s")) + (option.damaged ? " &middot; damaged: a Rival controls it" : ""),
+            "humanBuild(" + option.index + ")", "humanOption" + option.index, option.system);
+    const grid = items => items.length > 0 ? "<div class=\"d-grid gap-2\">" + items.join("") + "</div>" : "";
+    const others = options.filter(option => option.kind != "flagshipPiece" && !option.flagship && !free(option)).map(button);
+    const frees = options.filter(free).map(button);
+    let html = "";
+    if (typeof hasFlagship == "function" && hasFlagship(player)) {
+        const system = getFlagshipSystem(player);
+        const slotRow = row => {
+            const picks = options.filter(option => option.kind == "flagshipPiece" && option.slot == row.slot && option.part == row.part);
+            const title = "<b>" + row.name + "</b> " + (row.part == "armor" ? "Armor" : "Upgrade");
+            return "<div class=\"btn btn-outline-secondary text-start d-flex align-items-center gap-2 flagshipslot" + (system != null ? " " + getSystemBarClass(system) : "") + (row.state.ok ? "" : " opacity-50") + "\" style=\"cursor:default\" id=\"flagshipSlot_" + row.slot + "_" + row.part + "\">"
+                + "<div class=\"flex-fill\">" + title + "<small class=\"d-block text-secondary\">" + row.state.why + "</small></div>"
+                + picks.map(option => "<button type=\"button\" class=\"btn btn-sm btn-outline-secondary\" id=\"humanOption" + option.index + "\" onclick=\"humanBuild(" + option.index + ")\">" + capitalise(option.build) + "</button>").join("") + "</div>";
+        };
+        const ship = options.find(option => option.flagship);
+        html += "<div class=\"small mb-2\"><i class=\"bi bi-star-fill\"></i> Your <b>Flagship</b> is " + (system != null ? "at " + getSystemName(system) : "not on the board") + ". You build cities and starports on its board, not on the map.</div>"
+            + head("On your Flagship board") + grid(getFlagshipBuildRows(player).map(slotRow)
+                .concat(ship != null ? [getOptionButton("<b>Ship</b> at your Flagship at " + getSystemName(ship.system), (getFlagshipShipLimit(player) == 2 ? "2 a turn (Ship Crane)" : "1 a turn") + (ship.damaged ? " &middot; damaged: a Rival controls it" : ""), "humanBuild(" + ship.index + ")", "humanOption" + ship.index, ship.system)] : []));
+    }
+    if (frees.length > 0) { html += head("Free starports you control") + grid(frees); }
+    if (others.length > 0) { html += (html != "" ? head("On the map") : "") + grid(others); }
+    return html;
 }
 
 // Overseer (Ruthless): once a turn, when you tax a city or build a ship at a starport, you may hit the
@@ -308,8 +364,11 @@ function getHumanRepairOptions(player) {
     const number = player.number;
     const ships = getSystemIds().filter(id => getShips(id, number).damaged > 0).map(id => ({ system: id, kind: "ship" }));
     const buildings = getBoardBuildings(number).filter(building => building.damaged).map(building => ({ system: building.system, kind: building.kind }));
+    // Its Flagship's damaged Upgrades and Armor, and damaged Free buildings it controls (campaign)
+    const flagship = typeof hasFlagship == "function" && hasFlagship(player) ? getFlagshipDamagedPieces(player).map(piece => ({ system: getFlagshipSystem(player), kind: "flagshipPiece", slot: piece.slot, part: piece.part, build: piece.kind, name: piece.name })) : [];
+    const free = getFreeRepairOptions(number).map(item => ({ system: item.system, kind: "free", building: item.kind }));
     return ships.concat(buildings.filter((item, index) => buildings.findIndex(other => other.system == item.system && other.kind == item.kind) == index))
-        .concat(getImperialRepairSystems(number).map(id => ({ system: id, kind: "imperial" })));
+        .concat(flagship, free, getImperialRepairSystems(number).map(id => ({ system: id, kind: "imperial" })));
 }
 
 function getHumanTaxOptions(player) {
@@ -373,18 +432,17 @@ function renderHumanOptions(type) {
     const body = document.getElementById("boardActionBody");
     let options = [];
     if (type == "build") {
-        options = getHumanBuildOptions(player).map((option, index) => option.ruthless
-            ? getOptionButton("<b>Ship</b> at " + (getBuildings(option.system, player.number, "starport").length > 0 ? "your starport" : "the starport") + " at " + getSystemName(option.system) + ruthlessBadge,
-                getRuthlessNote(player, option.system, getRuthlessStarportOwner(player, option.system), "starport", "Build another ship here"), "humanBuild(" + index + ")", "humanOption" + index, option.system)
-            : getOptionButton(
-            option.kind == "ship" ? "<b>Ship</b> at " + (getBuildings(option.system, player.number, "starport").length > 0 ? "your starport" : "the starport") + " at " + getSystemName(option.system)
-                : option.cloud ? "<b>City</b> outside the slots at " + getSystemName(option.system) : "<b>" + capitalise(option.kind) + "</b> at " + getSystemName(option.system),
-            (option.kind == "ship" ? "One per starport each turn" + (getBuildings(option.system, player.number, "starport").length > 0 ? "" : " (Empath's Bond)")
-                : option.cloud ? "Cloud Cities: costs 1 " + preludeResourceNames[getPlanetResource(option.system)] : isGate(option.system) ? (option.kind == "city" ? "Gate Stations" : "Gate Ports") + ": 1 per gate" : getEmptySlotCount(option.system) + " empty slot" + (getEmptySlotCount(option.system) == 1 ? "" : "s")) + (option.damaged ? " &middot; damaged: a Rival controls it" : ""),
-            "humanBuild(" + index + ")", "humanOption" + index, option.system));
+        // Its own layout: the Flagship board and Free starports in sections (campaign)
+        const html = getHumanBuildHtml(player);
+        body.innerHTML = tagPlayerNames(html != "" ? html : "<p class=\"text-muted mb-0\">Nothing on the app's board. If the table is different, fix it with Check the board in Options.</p>");
+        return;
     } else if (type == "repair") {
-        options = getHumanRepairOptions(player).map((option, index) => getOptionButton("A damaged " + (option.kind == "imperial" ? "Imperial ship" : option.kind) + " at " + getSystemName(option.system),
-            option.kind == "imperial" ? "Turn it fresh side up: you're a Regent with pieces here" : "Turn it fresh side up", "humanRepair(" + index + ")", "humanOption" + index, option.system));
+        options = getHumanRepairOptions(player).map((option, index) => getOptionButton(
+            option.kind == "flagshipPiece" ? "A damaged <b>" + option.name + "</b> " + (option.part == "armor" ? "Armor" : "Upgrade") + " on your Flagship"
+                : option.kind == "free" ? "A damaged <b>Free " + option.building + "</b> at " + getSystemName(option.system)
+                : "A damaged " + (option.kind == "imperial" ? "Imperial ship" : option.kind) + " at " + getSystemName(option.system),
+            option.kind == "imperial" ? "Turn it fresh side up: you're a Regent with pieces here" : option.kind == "flagshipPiece" ? "Turn it fresh side up: your Flagship board"
+                : option.kind == "free" ? "Turn it fresh side up: you control " + getSystemShortName(option.system) : "Turn it fresh side up", "humanRepair(" + index + ")", "humanOption" + index, option.system));
     } else if (type == "tax") {
         options = getHumanTaxOptions(player).map((option, index) => {
             const mine = option.owner == player.number;
@@ -402,7 +460,7 @@ function renderHumanOptions(type) {
             const where = option.lord != null ? (free || mine ? " (Feudal Law: any city in your Fief)" : ". You're Lord of Cluster " + option.lord + "; Player " + option.owner + " is your Vassal (Feudal Law)")
                 : free ? " (you control " + getSystemShortName(option.system) + ")" : " (you control " + getSystemShortName(option.system) + ")";
             return getOptionButton((mine ? "Your " : free ? "A Free " : "Player " + option.owner + "'s ") + (option.gate ? "gate city at " + getSystemName(option.system) + ", for <b>" + preludeResourceNames[option.resource] + "</b>" : "<b>" + preludeResourceNames[option.resource] + "</b> city at " + getSystemName(option.system)) + lordBadge,
-                (getResourceSupply(option.resource) > 0 ? "Gain 1 " + preludeResourceNames[option.resource] : "No " + preludeResourceNames[option.resource] + " left to gain") + (mine && option.lord == null ? "" : free ? where : option.noCapture ? " (Empath's Bond: no Captive)" : mine ? where : " and capture 1 of their agents" + where), "humanTax(" + index + ")", "humanOption" + index, option.system);
+                (getResourceSupply(option.resource) > 0 ? "Gain 1 " + preludeResourceNames[option.resource] : "No " + preludeResourceNames[option.resource] + " left to gain") + (mine && option.lord == null ? "" : option.controlArray ? " (Control Array: your Flagship is in " + getSystemShortName(getFlagshipSystem(player)) + ", no Captive)" : free ? where : option.noCapture ? " (Empath's Bond: no Captive)" : mine ? where : " and capture 1 of their agents" + where), "humanTax(" + index + ")", "humanOption" + index, option.system);
         });
     }
     body.innerHTML = options.length > 0 ? "<div class=\"d-grid gap-2\">" + options.join("") + "</div>"
@@ -414,15 +472,34 @@ function humanBuild(index) {
     const player = getTurnPlayer();
     const option = getHumanBuildOptions(player)[index];
     if (option == null) { return; }
+    // On its Flagship board (campaign/flagships.js)
+    if (option.kind == "flagshipPiece") {
+        buildOnFlagship(player, option.slot, option.part, option.build, option.damaged);
+        const name = flagshipSlots.find(slot => slot.key == option.slot).name + " " + (option.part == "armor" ? "Armor" : "Upgrade");
+        recordBoardAction(player, { action: "build", system: option.system, kind: "flagshipPiece", slot: option.slot, part: option.part, build: option.build,
+            text: "A " + (option.damaged ? "damaged " : "") + option.build + " as your " + name });
+        closeHumanBoardAction();
+        return;
+    }
     // Overseer (Ruthless): hit the starport, then the ship (no Undo)
     const hit = option.ruthless ? applyRuthlessHit(player, option.system, getRuthlessStarportOwner(player, option.system), "starport") : "";
     if (option.kind == "ship") { addShips(option.system, player.number, 1, option.damaged); }
     else if (!placeBuilding(option.system, player.number, option.kind, option.damaged, option.cloud === true)) { return; }
     // Cloud Cities: 1 resource of the planet's type
     if (option.cloud) { const resource = getPlanetResource(option.system); setPlayerResource(player, resource, player[resource + "Value"] - 1); }
-    recordBoardAction(player, { action: "build", system: option.system, kind: option.kind, damaged: option.damaged, cloud: option.cloud === true, undo: option.ruthless ? false : undefined,
-        text: "A " + (option.damaged ? "damaged " : "") + option.kind + " at " + getSystemName(option.system) + (option.ruthless ? " (Ruthless, " + hit + ")" : "") });
+    // Where the ship was built: its Flagship (its own limit) or a starport, a Free one too
+    const at = option.flagship ? "flagship" : undefined;
+    const where = option.flagship ? "your Flagship at " : getBuildings(option.system, player.number, "starport").length == 0 && getBuildings(option.system, freeOwner, "starport").length > 0 && option.kind == "ship" ? "the Free starport at " : "";
+    recordBoardAction(player, { action: "build", system: option.system, kind: option.kind, damaged: option.damaged, cloud: option.cloud === true, at: at, undo: option.ruthless ? false : undefined,
+        text: "A " + (option.damaged ? "damaged " : "") + option.kind + " at " + where + getSystemName(option.system) + (option.ruthless ? " (Ruthless, " + hit + ")" : "") });
     closeHumanBoardAction();
+}
+
+function getRepairText(option) {
+    if (option.kind == "imperial") { return "An Imperial ship at " + getSystemName(option.system); }
+    if (option.kind == "flagshipPiece") { return "Your " + option.name + " " + (option.part == "armor" ? "Armor" : "Upgrade") + " (" + option.build + ")"; }
+    if (option.kind == "free") { return "A Free " + option.building + " at " + getSystemName(option.system); }
+    return "A " + option.kind + " at " + getSystemName(option.system);
 }
 
 function humanRepair(index) {
@@ -431,8 +508,11 @@ function humanRepair(index) {
     if (option == null) { return; }
     if (option.kind == "ship") { removeShips(option.system, player.number, 1, true); addShips(option.system, player.number, 1); }
     else if (option.kind == "imperial") { repairImperial(option.system); }
+    // Its Flagship's Upgrades and Armor, and Free buildings it controls (campaign rulebook pp.15, 22)
+    else if (option.kind == "flagshipPiece") { repairFlagshipPiece(player, option.slot, option.part); }
+    else if (option.kind == "free") { repairFreeBuilding(option.system, option.building); }
     else { setBuildingDamaged(option.system, player.number, option.kind, false); }
-    recordBoardAction(player, { action: "repair", system: option.system, kind: option.kind, text: "A" + (option.kind == "imperial" ? "n Imperial ship" : " " + option.kind) + " at " + getSystemName(option.system) });
+    recordBoardAction(player, { action: "repair", system: option.system, kind: option.kind, slot: option.slot, part: option.part, building: option.building, text: getRepairText(option) });
     closeHumanBoardAction();
 }
 
@@ -759,7 +839,10 @@ function renderHumanMove() {
         const destinations = getMoveDestinations(humanMove.from, number, humanMove.fresh > 0 ? humanMove.fresh : null, false, isMovingImperial());
         // The system it's moving from shows in its place, greyed out, so no gap is left there
         const here = id => "<button type=\"button\" class=\"btn btn-sm btn-outline-secondary text-start movechip " + getSystemBarClass(id) + "\" disabled>" + getSystemShortName(id) + "<small class=\"d-block opacity-75\">you're here</small></button>";
-        const catapultWhy = humanMove.slipstream ? " has your Flagship: Slipstream Drive Catapult, your Flagship alone or other ships" : isGate(humanMove.from) ? ": Catapult (Shaper, Ancient)" : " has your starport: Catapult";
+        // A Free starport it controls Catapults too (campaign rulebook p.15)
+        const freePort = getBuildings(humanMove.from, number, "starport").length == 0 && getBuildings(humanMove.from, freeOwner, "starport").length > 0 && getControllerFor(humanMove.from, number) == number;
+        const catapultWhy = humanMove.slipstream ? " has your Flagship: Slipstream Drive Catapult, your Flagship alone or other ships" : freePort ? " has a Free starport you control: Catapult"
+            : isGate(humanMove.from) ? ": Catapult (Shaper, Ancient)" : " has your starport: Catapult";
         html += "<div class=\"small text-secondary mb-1\">To" + (catapult ? " <span class=\"text-body\">(" + getSystemShortName(humanMove.from) + catapultWhy + ")</span>" : "") + "</div>"
             + getMoveChipRows(destinations.concat(humanMove.from), id => id == humanMove.from ? here(id) : getMoveChip(id, getMoveSystemNote(id, number), id == humanMove.to, "chooseMoveTo('" + id + "')"));
         const ships = getShips(humanMove.from, number);

@@ -901,8 +901,9 @@ function getLoreExtraMoves(from, playerNumber, reached) {
 }
 
 function getShipStarports(player) {
-    // Where it can build ships: its starports, or any starport while Empath's Bond works
-    const own = getBoardBuildings(player.number, "starport").map(port => port.system);
+    // Where it can build ships: its starports, or any starport while Empath's Bond works. Free
+    // starports it controls too (campaign rulebook p.15)
+    const own = getBoardBuildings(player.number, "starport").map(port => port.system).concat(getControlledFreeStarports(player.number));
     if (!isLoreActive(player, 20, "empath")) { return [...new Set(own)]; }
     return [...new Set(own.concat(getSystemIds().filter(id => getBuildings(id, null, "starport").length > 0)))];
 }

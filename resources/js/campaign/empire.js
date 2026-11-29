@@ -216,7 +216,12 @@ registerCampaignHook("applyBattle", losses => {
         }
     } else if (defender.campaignDefender == "free") {
         adjustCounter(attacker, "trophies", losses.defenderBuildings);
-        if (losses.defenderBuildings > 0) { lines.push(losses.defenderBuildings + " Free building" + (losses.defenderBuildings == 1 ? "" : "s") + " destroyed, taken as Trophies. A Free city destroyed Provokes Outrage of its type: tap it on the panel"); }
+        // A Free city destroyed Provokes Outrage of its type: the board does it (boardbot.js
+        // applyBattleToBoard), damaged buildings going first, as here
+        const system = battle.boardSystem;
+        const going = system != null ? getBuildings(system, freeOwner).sort((a, b) => b.damaged - a.damaged).slice(0, losses.defenderBuildings) : [];
+        const outrage = going.some(building => building.kind == "city") && isPlanet(system) ? " Destroying the Free city Provokes " + preludeResourceNames[getPlanetResource(system)] + " Outrage." : "";
+        if (losses.defenderBuildings > 0) { lines.push(losses.defenderBuildings + " Free building" + (losses.defenderBuildings == 1 ? "" : "s") + " destroyed, taken as Trophies." + outrage); }
         if (losses.attackerShips > 0) { lines.push(losses.attackerShips + " of its ships destroyed"); }
         const stolenList = document.getElementById("battleStolenItems");
         if (getRaidTakenItems().length > 0 || (stolenList != null && stolenList.querySelector("input:checked") != null)) { lines.push("Add the resource it stole on its panel"); }

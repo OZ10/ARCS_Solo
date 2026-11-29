@@ -50,6 +50,88 @@ function getFlagshipCities(player) {
     return getFlagshipPieces(player).filter(piece => piece.kind == "city").length;
 }
 
+// Building on the Flagship board (campaign rulebook p.22): Upgrades and Armor, not buildings on the
+// map. An Upgrade needs the Flagship at a planet of its slot's type (the Hull any planet); Armor its
+// own type, over a fresh Upgrade. Placed damaged where a Rival controls the system
+
+function getFlagshipSlotState(player, slotKey, part) {
+    // { ok, why, damaged }: whether it can build there now, and why (or why not)
+    const slot = flagshipSlots.find(item => item.key == slotKey);
+    const slots = player.flagship.slots[slotKey];
+    const system = getFlagshipSystem(player);
+    if (slots[part] != null) { return { ok: false, built: true, why: "Built" }; }
+    if (system == null) { return { ok: false, why: "Your Flagship isn't on the board" }; }
+    if (!isPlanet(system)) { return { ok: false, why: "Needs a planet: your Flagship is in a gate" }; }
+    const need = slot[part];
+    const here = getPlanetResource(system);
+    if (need != null && here != need) { return { ok: false, why: "Needs a " + preludeResourceNames[need] + " planet: your Flagship is at a " + preludeResourceNames[here] + " planet" }; }
+    if (part == "armor" && slots.upgrade == null) { return { ok: false, why: "Needs its Upgrade first" }; }
+    if (part == "armor" && slots.upgrade.damaged) { return { ok: false, why: "Needs its Upgrade fresh (repair it first)" }; }
+    const damaged = isBuiltDamaged(system, player.number, "city");
+    return { ok: true, damaged: damaged, why: (need != null ? preludeResourceNames[need] + " planet" : "Any planet") + (part == "armor" ? ", over a fresh Upgrade" : "") + (damaged ? " &middot; damaged: a Rival controls it" : "") };
+}
+
+function getFlagshipBuildRows(player) {
+    // Every empty slot: [{ slot, part, name, state }], those it can build in first
+    if (!hasFlagship(player)) { return []; }
+    const rows = flagshipSlots.flatMap(slot => ["upgrade", "armor"].map(part => ({ slot: slot.key, part: part, name: slot.name, state: getFlagshipSlotState(player, slot.key, part) })))
+        .filter(row => !row.state.built);
+    return rows.filter(row => row.state.ok).concat(rows.filter(row => !row.state.ok));
+}
+
+function buildOnFlagship(player, slotKey, part, kind, damaged) {
+    player.flagship.slots[slotKey][part] = { kind: kind, damaged: damaged };
+    renderFlagshipSection(player);
+}
+
+function getFlagshipShipLimit(player) {
+    // Ships it may build at its Flagship each turn: 1, or 2 with a Ship Crane, damaged or not
+    // (rulebook pp.22, 25). No starport needed on the board (the user, 2026-11-29)
+    return player.flagship.slots.crane.upgrade != null ? 2 : 1;
+}
+
+function getFlagshipDamagedPieces(player) {
+    // Upgrades and Armor it can repair: [{ slot, part, kind, name }]
+    return getFlagshipPieces(player).filter(piece => piece.damaged).map(piece => ({ ...piece, name: flagshipSlots.find(slot => slot.key == piece.slot).name }));
+}
+
+function repairFlagshipPiece(player, slotKey, part, damaged = false) {
+    const piece = player.flagship.slots[slotKey][part];
+    if (piece != null) { piece.damaged = damaged; }
+    renderFlagshipSection(player);
+}
+
+function addControlArrayCities(playerNumber, cities) {
+    // Control Array (rulebook p.25): while its Flagship is in a gate, it may tax any city in that
+    // cluster like they are Loyal, taking no Captives. Damaged or not, an Upgrade works
+    const player = typeof playerNumber == "number" ? getPlayer(playerNumber) : null;
+    if (player == null || !hasFlagship(player) || player.flagship.slots.control.upgrade == null) { return cities; }
+    const system = getFlagshipSystem(player);
+    if (system == null || !isGate(system) || system == twistedPassageId) { return cities; }
+    const cluster = getCluster(system);
+    const listed = new Set(cities.map(city => city.system + ":" + city.owner));
+    const more = getSystemIds().filter(id => getCluster(id) == cluster).flatMap(id => getBuildings(id, null, "city").filter(city => !listed.has(id + ":" + city.owner))
+        .flatMap(city => getCityTypes(id).map(resource => ({ system: id, owner: city.owner, resource: resource, gate: isGate(id), noCapture: true, controlArray: true }))));
+    return cities.concat(more);
+}
+
+// A bot's choice (boardbot.js chooseBoardBuild): the Upgrades it gets use from first, then Armor
+// over them, then the rest and the Hull. A starport while it has fewer than 2 fresh ones (dice in
+// battle), otherwise a city (a resource slot)
+const flagshipBuildOrder = [["crane", "upgrade"], ["defense", "upgrade"], ["slipstream", "upgrade"], ["crane", "armor"], ["defense", "armor"], ["slipstream", "armor"],
+    ["control", "upgrade"], ["tractor", "upgrade"], ["control", "armor"], ["tractor", "armor"], ["hull", "upgrade"], ["hull", "armor"]];
+
+function chooseBotFlagshipBuild(player) {
+    if (!hasFlagship(player)) { return null; }
+    const pick = flagshipBuildOrder.find(([slot, part]) => getFlagshipSlotState(player, slot, part).ok);
+    if (pick == null) { return null; }
+    const [slot, part] = pick;
+    const kind = getFlagshipFreshStarports(player) < 2 ? "starport" : "city";
+    const name = flagshipSlots.find(item => item.key == slot).name;
+    return { system: getFlagshipSystem(player), kind: "flagshipPiece", slot: slot, part: part, build: kind, damaged: getFlagshipSlotState(player, slot, part).damaged,
+        text: "a " + kind + " as its " + name + " " + (part == "armor" ? "Armor" : "Upgrade") };
+}
+
 // Gaining one (rulebook p.22): Loyal buildings on the map become Free buildings of the same type
 
 function gainFlagship(player, system, pieces) {

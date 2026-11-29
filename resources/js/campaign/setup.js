@@ -340,7 +340,9 @@ function nextActOnePlacement() {
     finishActOnePlacements();
 }
 
-function showActOnePlacement(player, chosen = null, kind = "city") {
+function showActOnePlacement(player, chosen = null, kind = null) {
+    // kind: none chosen to start with, so a starport isn't missed for the city (the user, 2026-11-29)
+    const kindArg = kind == null ? "null" : "'" + kind + "'";
     const places = getActOnePlaces();
     if (places.length == 0) { campaign.placeIndex++; SaveAllSettings(); nextActOnePlacement(); return; }
     const id = chosen != null && places.includes(chosen) ? chosen : places[0];
@@ -348,7 +350,7 @@ function showActOnePlacement(player, chosen = null, kind = "city") {
     const imperial = getImperialClusters(campaign.setupRolls);
     const option = place => {
         const others = getPiecesText(place).split(". ").filter(text => /^Player /.test(text)).join(", ");
-        return "<button type=\"button\" class=\"btn " + (place == id ? "btn-secondary" : "btn-outline-secondary") + " text-start\" id=\"actOnePlace_" + place + "\" onclick=\"showActOnePlacement(getPlayer(" + player.number + "), '" + place + "', '" + kind + "')\">"
+        return "<button type=\"button\" class=\"btn " + (place == id ? "btn-secondary" : "btn-outline-secondary") + " text-start\" id=\"actOnePlace_" + place + "\" onclick=\"showActOnePlacement(getPlayer(" + player.number + "), '" + place + "', " + kindArg + ")\">"
             + getSystemName(place) + "<small class=\"d-block " + (place == id ? "" : "text-secondary") + "\">" + getEmptySlotCount(place) + " empty slot" + (getEmptySlotCount(place) == 1 ? "" : "s") + " &middot; 1 Imperial ship"
             + (others ? " &middot; " + tagPlayerNames(others) : "") + "</small></button>";
     };
@@ -358,7 +360,7 @@ function showActOnePlacement(player, chosen = null, kind = "city") {
         + "<div class=\"small text-secondary mb-1\">Clusters " + imperial.join(" and ") + " are Imperial. Planets with an empty slot:</div>"
         + "<div class=\"d-grid gap-2 mb-3\">" + places.map(option).join("") + "</div>"
         + "<div class=\"d-flex align-items-center gap-2 mb-3\"><span class=\"small\">Building</span><div class=\"btn-group btn-group-sm\">" + kindButton("city") + kindButton("starport") + "</div></div>"
-        + "<button type=\"button\" class=\"btn btn-primary w-100\" id=\"actOnePlaceDone\" onclick=\"confirmActOnePlacement(" + player.number + ", '" + id + "', '" + kind + "')\">Place 3 ships and a " + kind + " at " + getSystemName(id) + "</button>"
+        + "<button type=\"button\" class=\"btn btn-primary w-100\" id=\"actOnePlaceDone\"" + (kind == null ? " disabled>Choose a city or starport" : " onclick=\"confirmActOnePlacement(" + player.number + ", '" + id + "', '" + kind + "')\">Place 3 ships and a " + kind + " at " + getSystemName(id)) + "</button>"
         + (next != null ? "<div class=\"small text-secondary mt-2\">Next: " + getPlayerTag(next) + (next.isHuman ? "" : " (bot)") + ".</div>" : "");
     document.getElementById("guildTitle").innerHTML = actNames[1] + " setup &middot; " + (isYou(player) ? "Your placement" : "Player " + player.number + "'s placement");
     const header = document.querySelector("#guildModal .modal-header");

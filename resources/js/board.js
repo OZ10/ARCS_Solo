@@ -507,7 +507,9 @@ function canCatapultFrom(from, playerNumber) {
     // A Catapult starts from a system with a Loyal starport. A Leader can change that (leaderrules.js)
     // Catapult Overdrive: the Gate Wraith Catapults with Rival starports it controls too (campaign/gatewraith.js)
     // Slipstream Drive: from its Flagship, in its prelude (campaign/flagships.js)
-    const base = getBuildings(from, playerNumber, "starport").length > 0 || (typeof canOverdriveFrom == "function" && canOverdriveFrom(from, playerNumber))
+    // A Free starport it controls too (campaign rulebook p.15)
+    const base = getBuildings(from, playerNumber, "starport").length > 0 || (typeof playerNumber == "number" && getBuildings(from, freeOwner, "starport").length > 0 && getControllerFor(from, playerNumber) == playerNumber)
+        || (typeof canOverdriveFrom == "function" && canOverdriveFrom(from, playerNumber))
         || (typeof isSlipstreamFrom == "function" && isSlipstreamFrom(from, playerNumber));
     return typeof getLeaderCatapult == "function" ? getLeaderCatapult(from, playerNumber, base) : base;
 }
@@ -650,8 +652,29 @@ function getControlledSystems(playerNumber) {
 
 function getBuildableSystems(playerNumber) {
     // Planets with an empty slot and a Loyal piece (rulebook p.12), and gates it may build on with
-    // Gate Ports or Gate Stations
-    return getSystemIds().filter(id => (isPlanet(id) ? getEmptySlotCount(id) > 0 : getGateBuildKinds(id, playerNumber).length > 0) && hasLoyalPiece(id, playerNumber));
+    // Gate Ports or Gate Stations. With a campaign Flagship, no cities or starports in the map's slots:
+    // they go on its Flagship board (campaign rulebook p.22); Gate Ports and Cloud Cities still can (p.25)
+    const player = typeof playerNumber == "number" ? getPlayer(playerNumber) : null;
+    const flagship = player != null && typeof hasFlagship == "function" && hasFlagship(player);
+    return getSystemIds().filter(id => (isPlanet(id) ? !flagship && getEmptySlotCount(id) > 0 : getGateBuildKinds(id, playerNumber).length > 0) && hasLoyalPiece(id, playerNumber));
+}
+
+// The Free States (campaign rulebook p.15): a player may build ships at Free starports it controls and
+// Catapult from them, and repair Free cities and starports it controls
+
+function getControlledFreeStarports(playerNumber) {
+    return getSystemIds().filter(id => getBuildings(id, freeOwner, "starport").length > 0 && getControllerFor(id, playerNumber) == playerNumber);
+}
+
+function getFreeRepairOptions(playerNumber) {
+    // Damaged Free buildings in systems it controls: [{ system, kind }], one of each kind per system
+    return getSystemIds().filter(id => getControllerFor(id, playerNumber) == playerNumber)
+        .flatMap(id => [...new Set(getBuildings(id, freeOwner).filter(building => building.damaged).map(building => building.kind))].map(kind => ({ system: id, kind: kind })));
+}
+
+function repairFreeBuilding(id, kind, damaged = false) {
+    const building = getBuildings(id, freeOwner, kind).find(item => item.damaged != damaged);
+    if (building != null) { building.damaged = damaged; }
 }
 
 function getTaxableCities(playerNumber) {
@@ -665,7 +688,9 @@ function getTaxableCities(playerNumber) {
     // Leaders that change what can be taxed (leaderrules.js)
     const withLeaders = typeof getLeaderTaxableCities == "function" ? getLeaderTaxableCities(playerNumber, cities) : cities;
     // A campaign Lord taxes any city in its Fiefs (campaign/fiefs.js)
-    return typeof addFiefCities == "function" ? addFiefCities(playerNumber, withLeaders) : withLeaders;
+    const withFiefs = typeof addFiefCities == "function" ? addFiefCities(playerNumber, withLeaders) : withLeaders;
+    // A Flagship's Control Array in a gate: any city in its cluster (campaign/flagships.js)
+    return typeof addControlArrayCities == "function" ? addControlArrayCities(playerNumber, withFiefs) : withFiefs;
 }
 
 // The setup cards (rulebook p.4-5): the clusters out of play, and each seat's A, B and C systems.

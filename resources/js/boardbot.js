@@ -134,6 +134,13 @@ function canRaidIn(id, rival) {
     // Raid dice need a building of theirs in the battle system, unless they have none on the board
     // (rulebook p.14; #228)
     if (rival == null || typeof rival.number != "number") { return false; }
+    // A Flagship's owner (campaign rulebook p.24): its buildings or its Flagship there, and none
+    // where its Flagship has a Tractor Beam (p.25)
+    if (typeof hasFlagship == "function" && hasFlagship(rival)) {
+        const flagshipHere = hasFlagshipAt(id, rival.number);
+        if (flagshipHere && rival.flagship.slots.tractor.upgrade != null) { return false; }
+        return getBuildings(id, rival.number).length > 0 || flagshipHere;
+    }
     return getBuildings(id, rival.number).length > 0 || getBoardBuildings(rival.number).length == 0;
 }
 
@@ -452,9 +459,14 @@ function getNextBoardMove(player) {
 
 function withBoardCopy(work) {
     // Runs work on a copy of the board, then puts the real one back
+    // Flagship boards (campaign/flagships.js) are on the players, so they're copied too
     const real = board;
+    const flagships = players.map(player => player.flagship != null ? JSON.stringify(player.flagship) : null);
     board = JSON.parse(JSON.stringify(real));
-    try { return work(); } finally { board = real; }
+    try { return work(); } finally {
+        board = real;
+        players.forEach((player, index) => { if (flagships[index] != null) { player.flagship = JSON.parse(flagships[index]); } });
+    }
 }
 
 function getBattleSystem(player, targetNumber) {
@@ -693,9 +705,39 @@ function getFreeShipStarports(player) {
     return getShipStarports(player).filter(id => !getShipsBuiltAt(player).includes(id));
 }
 
+function getBotBuildText(where) {
+    // e.g. "Build a starport as its Ship Crane Upgrade", "Build a ship at its Flagship at 2 ⬢",
+    // "Build a ship at the Free starport at 4 ▲"
+    if (where.kind == "flagshipPiece") { return "Build " + where.text; }
+    if (where.kind == "ship") {
+        const free = !where.atFlagship && getBoardBuildings(where.player != null ? where.player : -1, "starport").length == 0 && getBuildings(where.system, freeOwner, "starport").length > 0;
+        return "Build a ship at " + (where.atFlagship ? "its Flagship at " : free ? "the Free starport at " : "") + getSystemName(where.system);
+    }
+    return "Build a " + where.kind + " at " + getSystemName(where.system);
+}
+
+function getBotFlagshipShipPlace(player) {
+    // A ship at its Flagship (1 a turn, 2 with a Ship Crane), else at a starport, a Free one it
+    // controls too (campaign rulebook pp.15, 22)
+    const system = getFlagshipSystem(player);
+    const atFlagship = getShipsBuiltAt(player).filter(id => id == "flagship").length;
+    if (system != null && atFlagship < getFlagshipShipLimit(player)) { return { system: system, kind: "ship", atFlagship: true, reason: "" }; }
+    const port = getFreeShipStarports(player)[0];
+    return port != null ? { system: port, kind: "ship", player: player.number, reason: "" } : null;
+}
+
 function chooseBoardBuild(player) {
     // { system, kind, resource }: what the Build window would choose, at a place on the board
     const choice = getBuildChoice(player, getBoardSlotResources(player));
+    // A campaign Flagship (campaign/flagships.js, rulebook p.22): cities and starports go on its board,
+    // an Upgrade or Armor wherever its Flagship's planet allows one (its only way to add buildings: the
+    // map's slots don't count for it), otherwise a ship at its Flagship or a starport
+    if (typeof hasFlagship == "function" && hasFlagship(player)) {
+        const piece = chooseBotFlagshipBuild(player);
+        if (piece != null) { return { ...piece, reason: "" }; }
+        const ship = getShipSupply(player) > 0 ? getBotFlagshipShipPlace(player) : null;
+        if (ship != null) { return ship; }
+    }
     const buildable = getBuildableSystems(player.number);
     // Where it controls the system, the Empire's too for a Regent with pieces there (the Presence
     // Law, campaign rulebook p.10), its building comes in fresh
@@ -753,13 +795,21 @@ function applyBoardStep(player, where) {
             setPlayerResource(player, resource, Math.max(player[resource + "Value"] - 1, 0));
         }
     }
-    if (where.kind == "ship") { addShips(where.system, player.number, 1, isBuiltDamaged(where.system, player.number, "ship")); noteShipBuiltAt(player, where.system); }
+    if (where.kind == "ship") { addShips(where.system, player.number, 1, isBuiltDamaged(where.system, player.number, "ship")); noteShipBuiltAt(player, where.atFlagship ? "flagship" : where.system); }
+    // On its Flagship board (campaign/flagships.js)
+    // (The panel follows when the step is completed: syncPanelFromBoard)
+    if (where.kind == "flagshipPiece" && player.flagship != null && player.flagship.slots[where.slot][where.part] == null) {
+        player.flagship.slots[where.slot][where.part] = { kind: where.build, damaged: where.damaged === true };
+    }
     // Guild cards that place ships (#197): 1 in each gate in play, or some in one system
     if (where.kind == "gateShips") { getSystemIds().filter(isGate).forEach(id => addShips(id, player.number, 1)); }
     if (where.kind == "placeShips") { addShips(where.system, player.number, where.count); }
     if (where.kind == "repair") {
         // A Regent's Imperial ship (campaign rulebook p.10)
         if (where.imperial === true) { repairImperial(where.system); }
+        // Its Flagship's Upgrade or Armor, or a Free building it controls (campaign rulebook pp.15, 22)
+        else if (where.flagshipSlot != null) { const piece = player.flagship != null ? player.flagship.slots[where.flagshipSlot][where.flagshipPart] : null; if (piece != null) { piece.damaged = false; } }
+        else if (where.freeBuilding != null) { repairFreeBuilding(where.system, where.freeBuilding); }
         else if (getShips(where.system, player.number).damaged > 0) { removeShips(where.system, player.number, 1, true); addShips(where.system, player.number, 1); }
         else { setBuildingDamaged(where.system, player.number, where.building, false); }
     }
@@ -772,7 +822,10 @@ function getDamagedPieceCount(player) {
         getBotPreludeSpent(player).filter(offer => offer.where != null && !offer.applied).forEach(offer => applyBoardStep(player, offer.where));
         return getSystemIds().reduce((total, id) => total + getShips(id, player.number).damaged, 0) + getBoardBuildings(player.number).filter(building => building.damaged).length
             // A Regent's damaged Imperial ships where it has pieces (campaign rulebook p.10)
-            + getImperialRepairSystems(player.number).reduce((total, id) => total + getImperial(id).damaged, 0);
+            + getImperialRepairSystems(player.number).reduce((total, id) => total + getImperial(id).damaged, 0)
+            // Its Flagship's damaged pieces, and damaged Free buildings it controls
+            + (typeof hasFlagship == "function" && hasFlagship(player) ? getFlagshipDamagedPieces(player).length : 0)
+            + getFreeRepairOptions(player.number).reduce((total, item) => total + getBuildings(item.system, freeOwner, item.kind).filter(building => building.damaged).length, 0);
     });
 }
 
@@ -783,6 +836,11 @@ function getDamagedPiece(player) {
     if (ship != null) { return { system: ship, kind: "repair", piece: "a damaged ship" }; }
     const building = getBoardBuildings(player.number).find(item => item.damaged);
     if (building != null) { return { system: building.system, kind: "repair", building: building.kind, piece: "its damaged " + building.kind }; }
+    // Its Flagship's Upgrade or Armor (its dice, slots and benefits), then a Free building it controls
+    const flagshipPiece = typeof hasFlagship == "function" && hasFlagship(player) ? getFlagshipDamagedPieces(player)[0] : null;
+    if (flagshipPiece != null) { return { system: getFlagshipSystem(player), kind: "repair", flagshipSlot: flagshipPiece.slot, flagshipPart: flagshipPiece.part, piece: "its Flagship's " + flagshipPiece.name + " " + (flagshipPiece.part == "armor" ? "Armor" : "Upgrade") }; }
+    const free = getFreeRepairOptions(player.number)[0];
+    if (free != null) { return { system: free.system, kind: "repair", freeBuilding: free.kind, piece: "a damaged Free " + free.kind }; }
     const imperial = getImperialRepairSystems(player.number)[0];
     return imperial != null ? { system: imperial, kind: "repair", imperial: true, piece: "a damaged Imperial ship" } : null;
 }
@@ -816,7 +874,7 @@ function placeBoardPlan(player, plan) {
                 else { step.text = "No Move: the board has nowhere useful to go, so skip this action"; }
             } else if (step.action == "build") {
                 where = chooseBoardBuild(player);
-                if (where != null) { step.text = step.text.replace(/^Build/, where.kind == "ship" ? "Build a ship at " + getSystemName(where.system) : "Build a " + where.kind + " at " + getSystemName(where.system)); }
+                if (where != null) { step.text = step.text.replace(/^Build/, getBotBuildText(where)); }
                 // Nowhere left: say so (#227: each starport builds one ship a turn)
                 else { step.text = "No Build: the board has nowhere left to build this turn (each starport builds one ship a turn), so skip this action"; }
             } else if (step.action == "battle" && targetNumber != null) {
@@ -1242,6 +1300,8 @@ function applyBattleToBoard(losses) {
             for (let lost = 0; lost < losses.defenderBuildings; lost++) {
                 const building = getBuildings(system, freeOwner).sort((a, b) => b.damaged - a.damaged)[0];
                 if (building != null) { removeBuilding(system, freeOwner, building.kind); }
+                // Destroying a Free city Provokes Outrage of its type (campaign rulebook p.15)
+                if (building != null && building.kind == "city") { getCityTypes(system).concat(isPlanet(system) ? [getPlanetResource(system)] : []).filter((resource, index, all) => resource != null && all.indexOf(resource) == index).forEach(resource => provokeOutrage(battle.attacker, resource)); }
             }
             let damaged = battle.damagedBuildings;
             getBuildings(system, freeOwner).forEach(building => { building.damaged = damaged > 0; damaged--; });
