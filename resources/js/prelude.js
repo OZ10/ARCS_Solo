@@ -888,12 +888,23 @@ function getPreludeSpent(player) {
     return player.preludeSpent || [];
 }
 
+function getLoyalCardFor(player, resource) {
+    return getPlayerGuildCards(player).find(card => card.spendAnyAs == resource) || null;
+}
+
+function getPreludePayOptions(player, resource) {
+    // What you can pay with for this resource's prelude action: one of it, unless you're Outraged in
+    // it (your Loyal card for it ignores that); with that Loyal card, any other resource you hold,
+    // Outraged or not (#237)
+    const loyal = getLoyalCardFor(player, resource) != null;
+    const own = player[resource + "Value"] > 0 && (!(player.outraged || []).includes(resource) || loyal) ? [resource] : [];
+    return own.concat(loyal ? preludeResources.filter(other => other != resource && player[other + "Value"] > 0) : []);
+}
+
 function canSpendForPrelude(player, resource) {
-    // You hold one, it isn't Outraged (unless your Loyal card for it says to ignore that), and it
-    // would do something. One Weapon lets all your card's actions Battle, so one is enough
-    if (player[resource + "Value"] <= 0) { return false; }
-    const loyal = getPlayerGuildCards(player).some(card => card.spendAnyAs == resource);
-    if ((player.outraged || []).includes(resource) && !loyal) { return false; }
+    // You can pay for it (getPreludePayOptions), and it would do something. One Weapon lets all your
+    // card's actions Battle, so one is enough
+    if (getPreludePayOptions(player, resource).length == 0) { return false; }
     const play = getBotPlay(player);
     if (play == null) { return false; }
     if (resource == "weapons") { return play.count > 0 && !play.actions.includes("battle") && !getPreludeSpent(player).some(spent => spent.resource == "weapons"); }
@@ -980,7 +991,9 @@ function getPreludeHtml(player) {
         const undo = (spent.seize || closed) ? "" : button("Undo", "undoPrelude(" + index + ")", "btn-outline-secondary");
         if (spent.resource != null) {
             const offer = humanPreludeActions[spent.resource];
-            return getSpentTurnRow(getGameIcon(spent.resource), "1 " + preludeResourceNames[spent.resource] + ": " + offer.text, "Spent" + (undo ? ". Tap Undo to put it back" : ""), undo);
+            // Paid with another resource through a Loyal card (#237)
+            const paid = spent.paidWith != null ? "1 " + preludeResourceNames[spent.paidWith] + " as " + preludeResourceNames[spent.resource] + " (" + (getLoyalCardFor(player, spent.resource) || { name: "Loyal card" }).name + ")" : "1 " + preludeResourceNames[spent.resource];
+            return getSpentTurnRow(getGameIcon(spent.resource), paid + ": " + offer.text, "Spent" + (undo ? ". Tap Undo to put it back" : ""), undo);
         }
         // A Lore card's prelude (lorehuman.js)
         if (spent.lore != null) { return getSpentTurnRow("<i class=\"bi bi-book\"></i>", getHumanLoreSpentText(spent), "Used" + (undo ? ". Tap Undo to put it back" : ""), undo); }
@@ -988,8 +1001,18 @@ function getPreludeHtml(player) {
     });
     const resourceRows = preludeResources.filter(resource => canSpendForPrelude(player, resource)).map(resource => {
         const offer = humanPreludeActions[resource];
-        return getTurnRow(getGameIcon(resource), "1 " + preludeResourceNames[resource] + ": " + offer.text + (resource == "psionics" ? getLeadActionsText() : ""),
-            "You have " + player[resource + "Value"], button("Spend", "spendPrelude('" + resource + "')", "btn-outline-primary"));
+        const name = preludeResourceNames[resource];
+        // A Loyal card: any resource as this one, and which to pay with when there's a choice (#237)
+        const loyal = getLoyalCardFor(player, resource);
+        const options = getPreludePayOptions(player, resource);
+        const note = "You have " + player[resource + "Value"] + (loyal != null ? ". <b>" + loyal.name + "</b>: spend any resource as " + (/^[AEIOU]/.test(name) ? "an " : "a ") + name + ", Outrage or not" : "");
+        const choosing = preludePayChoosing == resource && options.length > 1;
+        const row = getTurnRow(getGameIcon(resource), "1 " + name + ": " + offer.text + (resource == "psionics" ? getLeadActionsText() : ""), note,
+            choosing ? "" : button("Spend", options.length > 1 ? "choosePreludePay('" + resource + "')" : "spendPrelude('" + resource + "')", "btn-outline-primary"));
+        if (!choosing) { return row; }
+        return row + "<div class=\"d-flex flex-wrap gap-2 align-items-center mb-2\" style=\"margin-left:44px\"><span class=\"small text-secondary\">Pay with</span>"
+            + options.map(pay => button(getGameIcon(pay) + " " + preludeResourceNames[pay] + ((player.outraged || []).includes(pay) ? " <small class=\"opacity-75\">(Outraged)</small>" : ""), "spendPrelude('" + resource + "', '" + pay + "')", "btn-outline-secondary")).join("")
+            + button("Cancel", "choosePreludePay(null)", "btn-link") + "</div>";
     });
     const guildRows = getGuildPreludeOptions(player).map(option => getTurnRow("<i class=\"bi bi-person-vcard\"></i>", option.card.name + ": " + option.text, option.note,
         option.use != null ? button("Use", "useGuildPrelude(" + option.card.number + ")", "btn-outline-primary") : ""));
@@ -1021,12 +1044,24 @@ function getPreludeActionRows(player, offered) {
     }).join("");
 }
 
-function spendPrelude(resource) {
+// The resource whose "Pay with" choice is open (a Loyal card, #237)
+let preludePayChoosing = null;
+
+function choosePreludePay(resource) {
+    preludePayChoosing = resource;
+    renderTurn(getTurnPlayer());
+}
+
+function spendPrelude(resource, payWith = null) {
     const player = getTurnPlayer();
     if (player == null || !canSpendForPrelude(player, resource)) { return; }
     if (player.isHuman && getBoardActions(player).some(action => !action.free)) { return; }
-    setPlayerResource(player, resource, player[resource + "Value"] - 1);
-    player.preludeSpent = getPreludeSpent(player).concat({ resource: resource });
+    // What it's paid with: chosen, or the only option (a Loyal card lets any resource pay, #237)
+    const options = getPreludePayOptions(player, resource);
+    const pay = payWith != null && options.includes(payWith) ? payWith : options[0];
+    setPlayerResource(player, pay, player[pay + "Value"] - 1);
+    player.preludeSpent = getPreludeSpent(player).concat(pay == resource ? { resource: resource } : { resource: resource, paidWith: pay });
+    preludePayChoosing = null;
     SaveAllSettings();
     renderTurn(player);
 }
@@ -1281,7 +1316,9 @@ function undoPrelude(index) {
     if (spent == null || spent.seize) { return; }
 
     if (spent.resource != null) {
-        setPlayerResource(player, spent.resource, player[spent.resource + "Value"] + 1);
+        // What it was paid with comes back (a Loyal card, #237)
+        const paid = spent.paidWith || spent.resource;
+        setPlayerResource(player, paid, player[paid + "Value"] + 1);
     } else if (spent.lore != null) {
         undoHumanLoreSpent(player, spent);
     } else {
