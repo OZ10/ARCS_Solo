@@ -154,9 +154,10 @@ function showActOneSetup() {
 
     let html = "<p class=\"mb-2\">Do each step on the table and tick it. The app has rolled the dice for you, and put the Reach on its board.</p>"
         + "<div class=\"turnsection\"><div class=\"turnlabel\">The Reach</div>"
-        + step("<span class=\"die\">" + rolls.cluster + "</span>Imperial clusters: <b>" + rolls.cluster + " and " + second + "</b>", "Place 1 Imperial ship in each system of clusters " + rolls.cluster + " and " + second + " (8 in all).")
+        + step("<span class=\"die\">" + rolls.cluster + "</span>Imperial clusters: <b>" + rolls.cluster + " and " + second + "</b>", "Place 1 Imperial ship in each system of clusters " + rolls.cluster + " and " + second + ", gates too (8 in all).")
         + step("<span class=\"die\">" + symbol + "</span>A Free city on every <b>" + symbol + "</b> planet", "Outside clusters " + rolls.cluster + " and " + second + ".")
-        + step("1 damaged Blight in every system outside clusters " + rolls.cluster + " and " + second, "Shaded side up.")
+        // Gates are systems too (the user missed them, #238)
+        + step("1 damaged Blight in every system outside clusters " + rolls.cluster + " and " + second, "Each gate and each planet. Shaded side up.")
         + step("The Imperial Council, In Session, as the leftmost Court card", "Then shuffle 1 lore card for each player into the Court deck.")
         + step("The rules booklet: " + (twoPlayers ? "Guild Envoys Depart (02) in the first slot, then " : "") + "the 3 Govern the Imperial Reach edicts (03-05)",
             "Put <b>" + policyNames[campaign.policy] + "</b> on top: it's the Policy to start with.");
