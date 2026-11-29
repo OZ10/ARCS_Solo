@@ -993,7 +993,8 @@ function fillIdleSteps(player, plan) {
     const actions = play.actions.split(",").filter(action => !avoids(action));
     const usedCards = plan.filter(step => step.card != null).map(step => step.card);
     const movedFrom = plan.filter(step => step.where != null && step.where.from != null).map(step => step.where.from);
-    const builtAt = [];
+    // Builds already in its plan count: a starport builds one ship a turn (#240)
+    const builtAt = plan.filter(step => step.action == "build" && step.where != null && step.where.system != null).map(step => step.where.system + step.where.kind);
     const taxed = plan.filter(step => step.where != null && step.where.tax).map(step => step.where.system + ":" + step.where.owner);
     const nothingBetter = "nothing better to do with this action";
     plan.forEach(step => {
@@ -1006,7 +1007,12 @@ function fillIdleSteps(player, plan) {
             if (system != null) { Object.assign(step, { action: "battle", where: { system: system, battle: rival.number }, text: step.action == "battle" && step.text ? step.text : "Battle (" + nothingBetter + ")", skip: false }); return; }
         }
         if (actions.includes("build")) {
-            const where = chooseBoardBuild(player);
+            // With its plan's Builds not yet done on the board first, so it doesn't build at the same
+            // starport again (#240)
+            const where = withBoardCopy(() => {
+                plan.filter(other => other !== step && other.action == "build" && other.where != null && !other.applied).forEach(other => applyBoardStep(player, other.where));
+                return chooseBoardBuild(player);
+            });
             if (where != null && !builtAt.includes(where.system + where.kind)) {
                 builtAt.push(where.system + where.kind);
                 Object.assign(step, { action: "build", where: where, skip: false, text: (where.kind == "ship" ? "Build a ship at " : "Build a " + where.kind + " at ") + getSystemName(where.system) + " (" + nothingBetter + ")" });
