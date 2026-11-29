@@ -220,6 +220,11 @@ function botFarseersSwap(player) {
     }
     swapCards(player, best.rival, worst.card, best.card);
     const theirs = isYou(best.rival) ? "your " : "Player " + best.rival.number + "'s ";
+    // Between two bots the cards stay hidden (#236); a human player swaps on the table, so is told
+    if (!best.rival.isHuman) {
+        player.farseersSwap = { title: "Swapped a card with Player " + best.rival.number + "'s hand", note: "The app swapped them. Both hands stay hidden." };
+        return;
+    }
     player.farseersSwap = {
         title: "Swapped its " + getCardLabel(worst.card) + " for " + theirs + getCardLabel(best.card),
         note: (best.rival.isHuman ? (isYou(best.rival) ? "Give it your " + getCardLabel(best.card) + " and take its " : "Player " + best.rival.number + " gives it their " + getCardLabel(best.card) + " and takes its ") + getCardLabel(worst.card) + ". " : "") + best.reason

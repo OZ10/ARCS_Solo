@@ -340,7 +340,8 @@ function getActionPlanScore(player, action, focus) {
             const lacks = { fuel: "move", materials: "build", weapons: "battle" };
             const hand = getUnplayedCards(player.cards);
             const short = targets.find(resource => lacks[resource] != null && hand.filter(card => card.actions.includes(lacks[resource])).length <= 1 && hand.length >= 2);
-            if (short != null) { score += weights.taxForHand; if (reason == "") { reason = "its hand has few " + capitalise(lacks[short]) + " cards, and a " + preludeResourceNames[short] + " gives one"; } }
+            // Without saying what's in its hand (#236)
+            if (short != null) { score += weights.taxForHand; if (reason == "") { reason = "a " + preludeResourceNames[short] + " gives it an extra " + capitalise(lacks[short]) + " in a later prelude"; } }
             break;
         }
 
@@ -484,7 +485,9 @@ function getTurnPlan(player) {
     }
     // Actions left over with nothing it wants: filled with anything its card can still do (#235,
     // boardbot.js fillIdleSteps), or dropped
-    for (let left = 0; left < actionsLeft; left++) { chosen.push({ action: "none", reason: "" }); }
+    // Counted after the Battles that couldn't be reached were dropped (the user's save, #235)
+    const totalActions = Math.max(play.count - guildSpent.length, 0);
+    while (chosen.length < totalActions) { chosen.push({ action: "none", reason: "" }); }
     // Free actions its Leader gives with a Copy or Pivot (Noble, Feastbringer: leaderrules.js)
     chosen = chosen.concat(getLeaderFreeActions(player, chosen));
 
@@ -528,8 +531,8 @@ function getTurnPlan(player) {
             // (rulebook p.17, #193)
             if ((player.outraged || []).includes(details.resource)) {
                 const ambition = preludeAmbitions[details.resource];
-                const plans = !declaredAmbitions.includes(ambition) ? ": it holds a " + capitalise(ambition) + " card to declare" : "";
-                reason = (reason ? reason + "; " : "") + "it's Outraged in " + getResourceWord(details.resource) + ", so it can't spend it, but it counts for " + capitalise(ambition) + plans;
+                // Not which card it holds to declare it (#236)
+                reason = (reason ? reason + "; " : "") + "it's Outraged in " + getResourceWord(details.resource) + ", so it can't spend it, but it counts for " + capitalise(ambition);
             }
         }
         if (pick.action == "tax" && reason == rivalTaxReason) {

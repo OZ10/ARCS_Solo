@@ -178,7 +178,8 @@ function renderHumanGuild() {
     } else if (state.kind == "spy") {
         const own = getHighestInHand(player);
         html += "<p class=\"mb-2\">Give your highest card, <b>" + getCardFullName(own).replace(/([A-Za-z])(\d)/, "$1 $2") + "</b>, to a Rival. They give you their highest card.</p><div class=\"d-grid gap-2 mb-2\">"
-            + getSpyRivals(player).map(rival => choice("guildRival" + rival.number, getPlayerTag(rival), "You take their <b>" + getCardFullName(getHighestInHand(rival)).replace(/([A-Za-z])(\d)/, "$1 $2") + "</b>", "chooseHumanGuild(" + rival.number + ")", state.choice == rival.number)).join("") + "</div>";
+            // Their card stays hidden until the swap (#236)
+            + getSpyRivals(player).map(rival => choice("guildRival" + rival.number, getPlayerTag(rival), "You take their highest card", "chooseHumanGuild(" + rival.number + ")", state.choice == rival.number)).join("") + "</div>";
         ready = state.choice != null;
         label = ready ? "Swap with Player " + state.choice : "Choose a Rival";
     } else if (state.kind == "recover") {

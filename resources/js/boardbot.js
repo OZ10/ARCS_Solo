@@ -855,19 +855,27 @@ function getFallbackMove(player, used = []) {
     // A Rival's building with no ships guarding it, and a gate no one controls (to hold it): the user, 2026-11-29
     const unguarded = id => players.some(other => other !== player && getBuildings(id, other.number).length > 0 && getShips(id, other.number).fresh + getShips(id, other.number).damaged == 0);
     const openGate = id => isGate(id) && getController(id) == null;
-    // It leaves 1 ship guarding its own buildings
-    const spare = from => getShips(from, n).fresh - (getBuildings(from, n).length > 0 ? 1 : 0);
-    const options = getSystemsWithShips(n).filter(from => spare(from) > 0 && !used.includes(from)).flatMap(from =>
+    // It leaves 1 ship guarding its own buildings, unless it's going somewhere worth more: a Rival's
+    // unguarded building or a gate to hold (#235, the user's save)
+    const guard = from => getBuildings(from, n).length > 0 ? 1 : 0;
+    const options = getSystemsWithShips(n).filter(from => getShips(from, n).fresh > 0 && !used.includes(from)).flatMap(from =>
         getMoveDestinations(from, n).map(to => {
             const rival = distance(to, rivalPieces), port = distance(to, ownPorts);
             const kind = unguarded(to) ? 3 : openGate(to) ? 2 : Math.min(distance(from, rivalPieces) - rival, 99) > 0 ? 1 : (port == 0 && !ownPorts.includes(from) ? 0 : -1);
-            return { from: from, to: to, count: spare(from), kind: kind, rival: rival };
+            return { from: from, to: to, count: getShips(from, n).fresh - (kind >= 2 ? 0 : guard(from)), kind: kind, rival: rival };
         }))
-        .filter(option => option.kind >= 0);
+        .filter(option => option.kind >= 0 && option.count > 0);
     options.sort((a, b) => b.kind - a.kind || a.rival - b.rival || b.count - a.count);
     const best = options[0];
-    const why = best == null ? null : ["to its own starport", "closer to its Rivals, for a battle later", "to hold the gate", "to a Rival's building with no ships guarding it"][best.kind];
-    return best == null ? null : addDamagedShips(player, { from: best.from, to: best.to, count: best.count, why: why });
+    if (best != null) {
+        const why = ["to its own starport", "closer to its Rivals, for a battle later", "to hold the gate", "to a Rival's building with no ships guarding it"][best.kind];
+        return addDamagedShips(player, { from: best.from, to: best.to, count: best.count, why: why });
+    }
+    // Damaged ships on their own: to its own starport, or to its fleet, so they aren't easy Trophies
+    const fleet = getSystemsWithShips(n).filter(id => getShips(id, n).fresh > 0);
+    const damaged = getSystemsWithShips(n).filter(from => getShips(from, n).fresh == 0 && getShips(from, n).damaged > 0 && !used.includes(from)).flatMap(from =>
+        getMoveDestinations(from, n, 0).filter(to => ownPorts.includes(to) || fleet.includes(to)).map(to => ({ from: from, to: to, count: 0, damaged: getShips(from, n).damaged, why: ownPorts.includes(to) ? "damaged ships to its own starport, to repair" : "damaged ships to join its fleet" })));
+    return damaged[0] || null;
 }
 
 function isIdleStep(step) {
@@ -955,7 +963,16 @@ function fillIdleSteps(player, plan) {
         if (step.action == "battle") { Object.assign(step, { where: null, skip: true, text: "No Battle: nowhere its ships can reach a Rival at good odds, so skip this action" }); }
     });
     // A left-over action with nothing to do at all isn't listed
-    return plan.filter(step => !(step.action == "none" && !step.skip && step.text == ""));
+    const kept = plan.filter(step => !(step.action == "none" && !step.skip && step.text == ""));
+    // Never an empty plan: say why there's nothing (#235, the user's save)
+    if (kept.length == 0 && plan.length > 0) {
+        const why = actions.filter((action, index) => actions.indexOf(action) == index).map(action => ({
+            move: "no Move the board allows", battle: "no Rival its ships can reach at good odds", build: "nowhere to build", repair: "nothing damaged to repair",
+            secure: "no Court card it can secure", influence: hasNoAgents(player) ? "no agents left" : "no Court card to influence", tax: "no city to tax"
+        }[action])).filter(text => text != null);
+        return [{ action: "none", text: "Nothing to do with its card: " + (why.length > 0 ? why.join(", ") : "none of its actions is possible") + ". Skip its actions", tag: "", hints: [], skip: true }];
+    }
+    return kept;
 }
 
 function refreshBotMoveStops(player) {

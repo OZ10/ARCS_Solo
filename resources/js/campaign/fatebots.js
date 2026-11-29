@@ -392,8 +392,9 @@ function getSpyOffers(player, wants, can) {
     const low = own.number <= 3;
     if (!low && !wants(guildActionChance.trade)) { return []; }
     const rival = rivals[Math.floor(Math.random() * rivals.length)];
-    return [{ label: "Spy instead of an Influence (Informants)", text: "give its highest card, " + getCardFullName(own) + ", to Player " + rival.number + " and take their highest card. The app swaps them.",
-        spy: rival.number, decided: low, why: low ? "Its highest card is only a " + own.number + "." : null }];
+    // Without naming its cards: its hand is hidden (#236)
+    return [{ label: "Spy instead of an Influence (Informants)", text: "give its highest card to Player " + rival.number + " and take their highest card. The app swaps them.",
+        spy: rival.number, decided: low, why: low ? "Its own highest card is low." : null }];
 }
 
 function getRecoverOffers(player, wants, can) {
@@ -430,7 +431,9 @@ function applySpy(player, offer) {
     player.cards = player.cards.filter(card => card !== own).concat(theirs);
     rival.cards = rival.cards.filter(card => card !== theirs).concat(own);
     createCardButtonsForHumanPlayer();
-    showMessageToast("Spy (Informants)", "Player " + player.number + " gave " + getCardFullName(own) + " to Player " + rival.number + " and took " + getCardFullName(theirs) + ".");
+    // A human player swaps on the table, so they're told the cards; between bots, they stay hidden (#236)
+    showMessageToast("Spy (Informants)", rival.isHuman ? "Player " + player.number + " gives " + getCardFullName(own) + " to Player " + rival.number + " and takes their " + getCardFullName(theirs) + "."
+        : "Player " + player.number + " swapped its highest card with Player " + rival.number + "'s.");
 }
 
 // The Advocate (Fate 4). While it has Guild Overseers: 3 each time it uses the Prelude of a Guild

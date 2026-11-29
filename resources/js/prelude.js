@@ -194,7 +194,7 @@ function getSecureReason(player, entry) {
     if (captured > 0) {
         const captives = players.filter(other => other !== player && other.captivesValue >= preludeDecision.rivalCaptives).sort((a, b) => b.captivesValue - a.captivesValue)[0];
         if (declaredAmbitions.includes("tyrant")) { text += ", and Tyrant is declared"; }
-        else if (holdsAmbitionCard(player, "tyrant")) { text += ", and it holds a card to declare Tyrant"; }
+        // (Not that it holds a card to declare Tyrant: its hand is hidden, #236)
         else if (captives != null) { text += ", and Player " + captives.number + " has " + captives.captivesValue + " Captives"; }
     }
     return text + ".";
@@ -594,7 +594,7 @@ function getPreludeOffers(player) {
         const toDeclare = ["tycoon", "tyrant", "warlord", "keeper", "empath"].find(ambition => holdsAmbitionCard(player, ambition)
             && getAmbitionPlacePoints(player, ambition, ambitionResources[ambition](player)) == 2);
         // Only when it knows it's worth it: no guess left to the player (#197)
-        if (toDeclare != null) { discard(getCourtCard(16), "seize the initiative", { seize: true, decided: true, why: "Leading next turn lets it declare " + capitalise(toDeclare) + " from its hand, where it would come first." }); }
+        if (toDeclare != null) { discard(getCourtCard(16), "seize the initiative", { seize: true, decided: true, why: "Leading next turn suits its plans." }); }
     }
 
     // Ships: a ship in each gate, or 3 ships in the system it controls with most of its ships, when
