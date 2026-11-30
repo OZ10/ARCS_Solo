@@ -671,11 +671,12 @@ function getGolemPanelHtml(player) {
         + "<a href=\"#\" class=\"text-reset text-decoration-none\" onclick=\"cycleGolemType(" + n + ", " + index + "); return false;\" title=\"Tap to set which Golem\">" + getGolemName(golem) + "</a>"
         + " <span class=\"side\">" + (golem.awake ? "Awake" : "Sleeping") + "</span>"
         + "<button type=\"button\" onclick=\"" + (golem.awake ? "showGolemSpend(" + n + ", " + index + ")" : "flipGolem(" + n + ", " + index + ")") + "\">" + (golem.awake ? "Spent" : "Flip") + "</button></span>").join("");
-    const adding = golemAdding == n ? "<div class=\"d-flex flex-wrap gap-1 mt-1\">" + golemTypeOrder.slice(1).map(type => "<button type=\"button\" class=\"btn btn-sm btn-outline-secondary py-0\" onclick=\"addGolem(" + n + ", '" + type + "')\">" + golemTypes[type].name + "</button>").join("")
-        + "<button type=\"button\" class=\"btn btn-sm btn-link py-0\" onclick=\"golemAdding = null; showCampaignPanel(getPlayer(" + n + "))\">Cancel</button></div>" : "";
-    return "<div class=\"favors golemrow\"><span class=\"lbl\">" + (hearth ? "Golems on Golem Hearth" : "Golems") + "</span><span class=\"d-flex flex-wrap gap-1\">" + (chips || "<span class=\"small text-secondary\">none</span>")
-        + "<button type=\"button\" class=\"btn btn-sm btn-outline-secondary py-0\" onclick=\"golemAdding = " + n + "; showCampaignPanel(getPlayer(" + n + "))\">+ Golem</button></span></div>" + adding
-        + "<div class=\"small text-secondary\">" + (hearth ? "On its Golem Hearth card, not in its resource slots (2 raid keys each). Spent ones go Sleeping into a Rival's empty slot." : "Each fills one of its resource slots. A Crisis flips them Awake.") + "</div>";
+    const adding = golemAdding == n ? "<div class=\"favors\">" + golemTypeOrder.slice(1).map(type => "<button type=\"button\" class=\"brchip\" onclick=\"addGolem(" + n + ", '" + type + "')\">" + golemTypes[type].name + "</button>").join("")
+        + "<button type=\"button\" class=\"brchip\" onclick=\"golemAdding = null; showCampaignPanel(getPlayer(" + n + "))\">Cancel</button></div>" : "";
+    // In the panel's own style: chips like the Fate chips, its text colour, centred (the user)
+    return "<div class=\"favors golemrow\"><span class=\"lbl\">" + (hearth ? "Golems on Golem Hearth" : "Golems") + "</span>" + (chips || "<span class=\"golemnone\">none</span>")
+        + "<button type=\"button\" class=\"brchip\" onclick=\"golemAdding = " + n + "; showCampaignPanel(getPlayer(" + n + "))\">+ Golem</button></div>" + adding
+        + "<div class=\"golemnote\">" + (hearth ? "On Golem Hearth, not in its resource slots. Spent ones go Sleeping into a Rival's empty slot." : "Each fills one of its resource slots. A Crisis flips them Awake.") + "</div>";
 }
 
 function addGolem(number, type) {
