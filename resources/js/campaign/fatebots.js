@@ -590,13 +590,16 @@ function getGolems(player) {
     // Golems of unknown type until set on the panel
     const state = campaign != null && player != null ? getCampaignPlayer(player) : null;
     if (state == null) { return []; }
-    if (state.golemList == null) { state.golemList = []; }
+    if (state.golemList == null) { state.golemList = []; state.golemsSeen = 0; }
+    // Only when the count was changed elsewhere (Awaken adds to it) does it change the list; otherwise
+    // the list is what's held, so a Golem added on the panel isn't trimmed away (the user)
     const count = state.golems || 0;
-    if (hasFate(player, 5) || count > 0) {
+    if (count != (state.golemsSeen ?? state.golemList.length)) {
         while (state.golemList.length < count) { state.golemList.push({ type: null, awake: campaign.act > 1 }); }
-        if (state.golemList.length > count && hasFate(player, 5)) { state.golemList.length = count; }
+        if (state.golemList.length > count) { state.golemList.length = count; }
     }
     state.golems = state.golemList.length;
+    state.golemsSeen = state.golems;
     return state.golemList;
 }
 

@@ -2524,8 +2524,14 @@ body.hideresourcenames .resname {
   font-size: inherit;
   font-weight: inherit;
 }
+/* Every item in the Golems row on one line: the label, "none", the chips and + Golem (the user) */
+.golemrow > * {
+  align-self: center;
+  line-height: 1.5;
+}
 .golemnone {
   opacity: 0.8;
+  font-size: 0.8rem;
 }
 .golemnote {
   margin-top: -6px;
