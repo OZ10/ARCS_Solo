@@ -947,8 +947,10 @@ function confirmHumanMove() {
     // Slipstream Drive: in the prelude, once a turn, using none of its actions (campaign/flagships.js)
     const slipstream = !!humanMove.slipstream;
     if (slipstream) { player.slipstreamUsed = true; }
-    recordBoardAction(player, { action: "move", from: humanMove.from, to: humanMove.to, placed: placed, imperial: imperial, flagship: !!humanMove.flagship, witnesses: witnesses, slipstream: slipstream, free: slipstream,
-        text: (slipstream ? "Slipstream Drive: " : "") + text + (witnesses > 0 ? " (and " + witnesses + " Witness" + (witnesses == 1 ? "" : "es") + ")" : ""), undo: broken ? false : undefined });
+    // A Seeker Golem's Catapult uses none of its actions either (campaign/fatebots.js)
+    const seeker = !!humanMove.seeker;
+    recordBoardAction(player, { action: "move", from: humanMove.from, to: humanMove.to, placed: placed, imperial: imperial, flagship: !!humanMove.flagship, witnesses: witnesses, slipstream: slipstream, free: slipstream || seeker,
+        text: (slipstream ? "Slipstream Drive: " : seeker ? "Seeker Golem: " : "") + text + (witnesses > 0 ? " (and " + witnesses + " Witness" + (witnesses == 1 ? "" : "es") + ")" : ""), undo: broken ? false : undefined });
     humanMove = null;
     closeHumanBoardAction();
 }

@@ -404,6 +404,8 @@ function startCrises() {
     const key = campaign.act + ":" + roundNumber + ":" + turnNumber;
     if (campaign.blightCrisis == null || campaign.blightCrisis.key != key) {
         campaign.blightCrisis = { key: key, systems: applyBlightCrises() };
+        // Players' Golems flip Awake (the Golems card, Golem Hearth's Crisis)
+        if (typeof flipGolemsAwake == "function") { flipGolemsAwake(); }
         players.forEach(syncPanelFromBoard);
         SaveAllSettings();
     }

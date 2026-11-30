@@ -11,7 +11,8 @@ function getOpenSlots(player) {
 }
 
 function getUsedSlots(player) {
-    return preludeResources.reduce((total, resource) => total + player[resource + "Value"], 0);
+    // A campaign's Golems fill slots too, except the Caretaker's on Golem Hearth (campaign/fatebots.js)
+    return preludeResources.reduce((total, resource) => total + player[resource + "Value"], 0) + (typeof getSlotGolems == "function" ? getSlotGolems(player) : 0);
 }
 
 function getEmptySlots(player) {

@@ -510,7 +510,10 @@ function canCatapultFrom(from, playerNumber) {
     // A Free starport it controls too (campaign rulebook p.15)
     const base = getBuildings(from, playerNumber, "starport").length > 0 || (typeof playerNumber == "number" && getBuildings(from, freeOwner, "starport").length > 0 && getControllerFor(from, playerNumber) == playerNumber)
         || (typeof canOverdriveFrom == "function" && canOverdriveFrom(from, playerNumber))
-        || (typeof isSlipstreamFrom == "function" && isSlipstreamFrom(from, playerNumber));
+        || (typeof isSlipstreamFrom == "function" && isSlipstreamFrom(from, playerNumber))
+        // A Seeker Golem: a Catapult from any one system (campaign/fatebots.js)
+        || (typeof humanMove != "undefined" && humanMove != null && humanMove.seeker && humanMove.from == from)
+        || (typeof botSeeker != "undefined" && botSeeker != null && botSeeker.player == playerNumber);
     return typeof getLeaderCatapult == "function" ? getLeaderCatapult(from, playerNumber, base) : base;
 }
 

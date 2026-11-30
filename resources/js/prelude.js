@@ -1019,7 +1019,9 @@ function getPreludeHtml(player) {
     // Your Lore cards' preludes (lorehuman.js)
     const loreRows = (typeof getHumanLorePreludeRows == "function" ? getHumanLorePreludeRows(player) : [])
         // Slipstream Drive (campaign/flagships.js)
-        .concat(typeof getSlipstreamPreludeRows == "function" ? getSlipstreamPreludeRows(player) : []);
+        .concat(typeof getSlipstreamPreludeRows == "function" ? getSlipstreamPreludeRows(player) : [])
+        // An Awake Golem to spend (campaign/fatebots.js)
+        .concat(typeof getGolemPreludeRows == "function" ? getGolemPreludeRows(player) : []);
     if (closed) {
         return spentRows.join("") + "<div class=\"small text-muted\">The prelude is over: it comes before your actions.</div>";
     }
