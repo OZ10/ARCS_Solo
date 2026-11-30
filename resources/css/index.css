@@ -2474,6 +2474,29 @@ body.hideresourcenames .resname {
   display: none;
 }
 
+/* The panel header's Draw and Seize, labelled so they're found on a phone (the user) */
+.headertool {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1;
+}
+.headertool small {
+  font-size: 0.62rem;
+  margin-top: 2px;
+  font-style: normal;
+}
+
+/* How Claim works, under the card buttons while it's offered (human.js) */
+.claimhint {
+  margin: 2px 12px 8px;
+  font-size: 0.78rem;
+  text-align: center;
+}
+.btn-group.d-none + .claimhint {
+  display: none;
+}
+
 /* Done once every action is used (#251) */
 #turnDone.turndoneready {
   background: #198754;
@@ -2505,9 +2528,8 @@ body.hideresourcenames .resname {
   opacity: 0.8;
 }
 .golemnote {
-  margin: -6px 12px 10px;
-  font-size: 0.75rem;
-  text-align: center;
+  margin-top: -6px;
+  white-space: normal;
   opacity: 0.8;
 }
 .golemchip .side {

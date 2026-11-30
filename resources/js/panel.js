@@ -89,6 +89,16 @@ function clonePlayerNodeAndSetup(player) {
 
         playerPanel.appendChild(actiondiv);
         playerPanel.appendChild(actionbuttons);
+        // How Claim works, shown with it (the user, from a player who couldn't find how to seize)
+        const claimHint = document.createElement("div");
+        claimHint.classList.add("claimhint", "d-none");
+        claimHint.id = getActionId(player, "claimhint");
+        claimHint.innerHTML = "<b>Claim</b> seizes the initiative: tap it, then play your card, and choose a second card to play face down too (no actions for it). Not if you have the initiative, or someone has seized it this round."
+            + " Cards that seize (such as Lattice Spies): use <b>Seize</b> at the top of your panel.";
+        playerPanel.appendChild(claimHint);
+        // Only while Claim is pressed (the user)
+        const claimButton = actionbuttons.querySelector("[id='" + getActionId(player, "CLAIM") + "']");
+        claimButton.addEventListener("click", () => claimHint.classList.toggle("d-none", !claimButton.classList.contains("active")));
 
         // Frosted glass over the hand when there's more than one human player (humans.js)
         const cover = document.createElement("div");

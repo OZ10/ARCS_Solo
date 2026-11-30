@@ -66,6 +66,8 @@ function showHideActionButtons(isleading, card, player = players[0]) {
         showHideElement(getActionButtonElements('COPY', player), false);
         showHideElement(getActionButtonElements('PIVOT', player), false);
         showHideElement(getActionButtonElements('CLAIM', player), false);
+        const leadHint = document.getElementById(getActionId(player, "claimhint"));
+        if (leadHint != null) { leadHint.classList.add("d-none"); }
         return;
     }
 
@@ -74,12 +76,14 @@ function showHideActionButtons(isleading, card, player = players[0]) {
     // Hide the CLAIM button by default
     showHideElement(getActionButtonElements('CLAIM', player), false);
 
-    // Only show the claim button if:
-    // - the inititive hasn't already been claimed this turn OR
-    // - the active player has two or more cards to play
-    if (hasInitiativeBeenClaimedThisTurn == false && getUnplayedCards(player.cards).length > 2) {
-        showHideElement(getActionButtonElements('CLAIM', player), true);
-    }
+    // Only show the claim button if the initiative hasn't been seized this round, the player doesn't
+    // have it, and they have a second card to play face down: two or more cards (rulebook p.10)
+    const canClaim = hasInitiativeBeenClaimedThisTurn == false && !player.hasInitiative && getUnplayedCards(player.cards).length >= 2;
+    if (canClaim) { showHideElement(getActionButtonElements('CLAIM', player), true); }
+    // Its explanation shows only once Claim is pressed (panel.js)
+    const claimHint = document.getElementById(getActionId(player, "claimhint"));
+    const claimOn = document.getElementById(getActionId(player, "CLAIM"));
+    if (claimHint != null) { claimHint.classList.toggle("d-none", !(canClaim && claimOn != null && claimOn.classList.contains("active"))); }
     //(getUnplayedCards(players[0].cards).length < 2) ? showHideElement(getActionButtonElements('CLAIM', player), false) : showHideElement(getActionButtonElements('CLAIM', player), true)
 
     // Not leading so cannot Lead or Declare

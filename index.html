@@ -87,15 +87,15 @@
                 data-bs-placement="top"
                 data-bs-custom-class="custom-tooltip"
                 data-bs-title="Draw an Action card"><i
-                  class="bi bi-file-plus" data-bs-toggle="modal"
+                  class="bi bi-file-plus headertool" data-bs-toggle="modal"
                   data-bs-target="#drawCardModal" id="drawcard"
-                  onclick="setDrawingPlayer(this)"></i></button>
+                  onclick="setDrawingPlayer(this)"><small>Draw</small></i></button>
               <button class="btn" data-bs-toggle="tooltip"
                 data-bs-placement="top"
                 data-bs-custom-class="custom-tooltip"
                 data-bs-title="Seize the initiative"><i
-                  class="bi bi-exclamation-circle"
-                  onclick="seizeInitiativeQuestion(this)"></i></button>
+                  class="bi bi-exclamation-circle headertool"
+                  onclick="seizeInitiativeQuestion(this)"><small>Seize</small></i></button>
               <!-- Declaring outside a turn: tap the ambition in the top bar (#174) -->
               <!-- Help a bot choose its dice, and keep track of any player's battle (see battle.js) -->
               <button class="btn" data-bs-toggle="tooltip" data-bs-trigger="hover"
@@ -547,7 +547,7 @@
               <!-- Version is DDMMYY.NN, matching the commit message. Add .01 for each
                    group of changes made on the same day, start at .01 on a new day -->
               <span class="d-flex align-items-center gap-2 me-auto">
-                <small class="text-muted" id="appVersion">v301126.04</small>
+                <small class="text-muted" id="appVersion">v301126.05</small>
               </span>
               <button type="button" class="btn btn-primary"
                 data-bs-dismiss="modal">Close</button>

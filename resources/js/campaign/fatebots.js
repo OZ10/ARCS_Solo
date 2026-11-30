@@ -676,7 +676,7 @@ function getGolemPanelHtml(player) {
     // In the panel's own style: chips like the Fate chips, its text colour, centred (the user)
     return "<div class=\"favors golemrow\"><span class=\"lbl\">" + (hearth ? "Golems on Golem Hearth" : "Golems") + "</span>" + (chips || "<span class=\"golemnone\">none</span>")
         + "<button type=\"button\" class=\"brchip\" onclick=\"golemAdding = " + n + "; showCampaignPanel(getPlayer(" + n + "))\">+ Golem</button></div>" + adding
-        + "<div class=\"golemnote\">" + (hearth ? "On Golem Hearth, not in its resource slots. Spent ones go Sleeping into a Rival's empty slot." : "Each fills one of its resource slots. A Crisis flips them Awake.") + "</div>";
+        + "<div class=\"mx-3 mb-2 small text-center golemnote\">" + (hearth ? "On Golem Hearth, not in its resource slots. Spent ones go Sleeping into a Rival's empty slot." : "Each fills one of its resource slots. A Crisis flips them Awake.") + "</div>";
 }
 
 function addGolem(number, type) {
