@@ -603,6 +603,17 @@ function getGolems(player) {
     return state.golemList;
 }
 
+// Only 4 Golems, one of each, each held by one player at a time (the user)
+function getHeldGolems() {
+    return players.filter(player => campaign.players[player.number] != null).flatMap(player => getGolems(player));
+}
+
+function getFreeGolemTypes(except = null) {
+    // The types no one holds; except: a Golem whose own type doesn't count against it
+    const held = getHeldGolems().filter(golem => golem !== except).map(golem => golem.type).filter(type => type != null);
+    return golemTypeOrder.slice(1).filter(type => !held.includes(type));
+}
+
 function getGolemName(golem) {
     return golem.type != null ? golemTypes[golem.type].name : "Golem";
 }
@@ -674,20 +685,28 @@ function getGolemPanelHtml(player) {
         + "<a href=\"#\" class=\"text-reset text-decoration-none\" onclick=\"cycleGolemType(" + n + ", " + index + "); return false;\" title=\"Tap to set which Golem\">" + getGolemName(golem) + "</a>"
         + " <span class=\"side\">" + (golem.awake ? "Awake" : "Sleeping") + "</span>"
         + "<button type=\"button\" onclick=\"" + (golem.awake ? "showGolemSpend(" + n + ", " + index + ")" : "flipGolem(" + n + ", " + index + ")") + "\">" + (golem.awake ? "Spent" : "Flip") + "</button></span>").join("");
-    const adding = golemAdding == n ? "<div class=\"favors\">" + golemTypeOrder.slice(1).map(type => "<button type=\"button\" class=\"brchip\" onclick=\"addGolem(" + n + ", '" + type + "')\">" + golemTypes[type].name + "</button>").join("")
+    // Only Golems no one holds, and none once all 4 are held
+    const canAdd = getHeldGolems().length < golemTypeOrder.length - 1 && getFreeGolemTypes().length > 0;
+    const adding = golemAdding == n && canAdd ? "<div class=\"favors\">" + getFreeGolemTypes().map(type => "<button type=\"button\" class=\"brchip\" onclick=\"addGolem(" + n + ", '" + type + "')\">" + golemTypes[type].name + "</button>").join("")
         + "<button type=\"button\" class=\"brchip\" onclick=\"golemAdding = null; showCampaignPanel(getPlayer(" + n + "))\">Cancel</button></div>" : "";
     // In the panel's own style: chips like the Fate chips, its text colour, centred (the user)
     return "<div class=\"favors golemrow\"><span class=\"lbl\">" + (hearth ? "Golems on Golem Hearth" : "Golems") + "</span>" + (chips || "<span class=\"golemnone\">none</span>")
-        + "<button type=\"button\" class=\"brchip\" onclick=\"golemAdding = " + n + "; showCampaignPanel(getPlayer(" + n + "))\">+ Golem</button></div>" + adding
+        + (canAdd ? "<button type=\"button\" class=\"brchip\" onclick=\"golemAdding = " + n + "; showCampaignPanel(getPlayer(" + n + "))\">+ Golem</button>" : "") + "</div>" + adding
         + "<div class=\"mx-3 mb-2 small text-center golemnote\">" + (hearth ? "On Golem Hearth, not in its resource slots. Spent ones go Sleeping into a Rival's empty slot." : "Each fills one of its resource slots. A Crisis flips them Awake.") + "</div>";
+}
+
+function showAllGolemPanels() {
+    players.filter(player => campaign.players[player.number] != null).forEach(showCampaignPanel);
 }
 
 function addGolem(number, type) {
     const player = getPlayer(number);
+    if (!getFreeGolemTypes().includes(type)) { golemAdding = null; showCampaignPanel(player); return; }
     getGolems(player).push({ type: type, awake: false });
     getCampaignPlayer(player).golems = getGolems(player).length;
     golemAdding = null;
-    showCampaignPanel(player);
+    // Every panel: what's left to add changes for everyone
+    showAllGolemPanels();
     SaveAllSettings();
 }
 
@@ -701,8 +720,10 @@ function flipGolem(number, index) {
 function cycleGolemType(number, index) {
     const golem = getGolems(getPlayer(number))[index];
     if (golem == null) { return; }
-    golem.type = golemTypeOrder[(golemTypeOrder.indexOf(golem.type) + 1) % golemTypeOrder.length];
-    showCampaignPanel(getPlayer(number));
+    // The next type no one else holds (or unknown again)
+    const free = [null].concat(getFreeGolemTypes(golem));
+    golem.type = free[(free.indexOf(golem.type) + 1) % free.length];
+    showAllGolemPanels();
     SaveAllSettings();
 }
 
@@ -736,7 +757,7 @@ function renderGolemSpend() {
         + golems.map((item, at) => item.awake ? button(getGolemName(item), "golemSpend.index = " + at + "; golemSpend.choice = null; renderGolemSpend()", at == golemSpend.index, false, "golemPick_" + at) : "").join("") + "</div>";
     const type = golem.type;
     if (type == null) {
-        html += "<div class=\"small text-secondary mb-2\">Which Golem is it?</div><div class=\"d-flex flex-wrap gap-1 mb-2\">" + golemTypeOrder.slice(1).map(key => button(golemTypes[key].name, "getGolems(getPlayer(" + player.number + "))[" + golemSpend.index + "].type = '" + key + "'; renderGolemSpend()", false)).join("") + "</div>";
+        html += "<div class=\"small text-secondary mb-2\">Which Golem is it?</div><div class=\"d-flex flex-wrap gap-1 mb-2\">" + getFreeGolemTypes(golem).map(key => button(golemTypes[key].name, "getGolems(getPlayer(" + player.number + "))[" + golemSpend.index + "].type = '" + key + "'; renderGolemSpend()", false)).join("") + "</div>";
     } else {
         html += "<div class=\"mb-2\"><b>" + golemTypes[type].name + "</b>: " + golemTypes[type].action + "</div>";
         if (type == "harvester") { html += "<div class=\"d-flex flex-wrap gap-1 mb-2\">" + preludeResources.map(resource => button(getGameIcon(resource) + " " + preludeResourceNames[resource], "golemSpend.choice = '" + resource + "'; renderGolemSpend()", golemSpend.choice == resource, false, "golemRes_" + resource)).join("") + "</div>"; }
