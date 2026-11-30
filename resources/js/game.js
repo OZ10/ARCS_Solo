@@ -214,6 +214,10 @@ function nextTurn() {
     // Union cards placed in a prelude: the turn has ended, so their holders draw the cards
     drawUnionCards();
 
+    // The turn has ended, so whoever surpassed to the initiative has it: the Partisan's Sow Division
+    // (campaign/fatebots.js)
+    if (typeof settleSowDivision == "function") { settleSowDivision(); }
+
     if (haveAllCardsBeenPlayed()) {
         enableDisableButton("nextRound", false);
         return;

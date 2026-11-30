@@ -31,7 +31,8 @@ function getWeaponIcons(player) {
 
 function getTradeCities(player) {
     // Rival cities you control, where that Rival has a resource of the city's type to take
-    return getTaxableCities(player.number).filter(city => typeof city.owner == "number" && city.owner != player.number && !city.slot)
+    // Not the cities only Imperial Authority lets the Steward tax: Trade needs them controlled
+    return getTaxableCities(player.number).filter(city => typeof city.owner == "number" && city.owner != player.number && !city.slot && !city.imperialAuthority)
         .filter(city => { const rival = getPlayer(city.owner); return rival != null && rival[city.resource + "Value"] > 0; })
         .filter((city, index, cities) => cities.findIndex(other => other.owner == city.owner && other.resource == city.resource) == index);
 }
@@ -261,7 +262,7 @@ function bargainForCard(player, entry, rival) {
         }
     }
     player.guildSlots = (player.guildSlots || []).concat(Array.from({ length: agents }, () => ["influence"]), [["secure"]]);
-    showMessageToast("Player " + player.number + ": Bargain", "Player " + rival.number + " secured " + card.name + " without capturing. Add its replacement to the market. You Influence " + agents + " time" + (agents == 1 ? "" : "s") + ", then Secure once.");
+    showMessageToast("Player " + player.number + ": Bargain", "Player " + rival.number + " secured " + card.name + " without capturing. Add its replacement to the market. " + (player.isHuman ? "You Influence " : "It Influences ") + agents + " time" + (agents == 1 ? "" : "s") + ", then Secure" + (player.isHuman ? "" : "s") + " once.");
     return { card: card, agents: agents };
 }
 

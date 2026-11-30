@@ -423,7 +423,8 @@ function getTurnPlan(player) {
     // A Guild action uses up one of the card's actions. A Weapon lets any of them Battle this
     // turn (rulebook p.17), and it spent one because it means to, so at least one does
     let actionsLeft = Math.max(play.count - guildSpent.length, 0);
-    let chosen = [];
+    // A Bargain's own Influences and Secure come first, on top of its card's (campaign/fatebots.js)
+    let chosen = typeof getBargainSteps == "function" ? getBargainSteps(player) : [];
     preludeSpent.filter(offer => offer.converts).forEach(() => {
         if (actionsLeft > 0) { chosen.push({ action: "battle", reason: "with a Weapon" }); actionsLeft -= 1; }
     });

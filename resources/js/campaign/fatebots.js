@@ -308,8 +308,8 @@ const ambitionOutrageResources = { tycoon: ["fuel", "materials"], tyrant: [], wa
 
 registerCampaignHook("initiativeGained", player => {
     // Sow Division: "each time you get the initiative marker in any way". A seize gets it at once; a
-    // Surpass only once the round ends with it still theirs (the app moves the marker as cards are
-    // played, so a Partisan out-surpassed later never really got it)
+    // Surpass only once the turn ends with it still theirs (the app moves the marker as cards are
+    // played, so a Partisan out-surpassed later in the turn never really got it)
     if (campaign == null || campaign.act != 1 || !hasFate(player, 6)) { return undefined; }
     if (hasInitiativeBeenClaimedThisTurn) { advanceObjective(player, 1, "Seized the initiative (Sow Division)"); campaign.sowPending = null; }
     else { campaign.sowPending = player.number; }
@@ -335,7 +335,8 @@ function addImperialAuthorityCities(playerNumber, cities) {
 }
 
 function settleSowDivision() {
-    // At the end of the round: the Partisan that Surpassed to the initiative and still has it
+    // At the end of each turn (game.js nextTurn), and the round's last (beforeScoring): the Partisan
+    // that Surpassed to the initiative and still has it
     if (campaign == null || campaign.sowPending == null) { return; }
     const player = getPlayer(campaign.sowPending);
     campaign.sowPending = null;
@@ -1167,13 +1168,36 @@ function getBargainOffers(player, wants, can) {
     // Bargain (Dealmakers): when a Rival could secure a card in the Court, the Steward takes over
     // their agents' worth of influence and then secures it. The player checks the Court
     if (!(player.guildCards || []).includes(206) || !can("secure")) { return []; }
-    const rivalCanSecure = isMarketKnown() ? courtMarket.filter(entry => !isMarketCardClosed(entry) && players.some(other => other !== player && canSecureEntry(entry, other))) : [];
-    if (isMarketKnown() && rivalCanSecure.length == 0) { return []; }
-    const entry = rivalCanSecure[0];
-    return [{ label: "Bargain instead of a Secure (Dealmakers)", text: entry != null
-        ? "choose " + getCourtCard(entry.number).name + ": the Rival secures it without capturing; it influences once for each of their agents there, then secures once"
-        : "choose a Court card a Rival could secure: they secure it without capturing; it influences once for each of their agents there, then secures once",
-        decided: entry != null, why: entry != null ? "A Rival could secure " + getCourtCard(entry.number).name + "." : null }];
+    // With the Court entered: the card whose Rival has the most agents on it, for the most Influences
+    // (the same choices as a human player's, guildhuman.js)
+    // Never the Imperial Council: a Rival securing it could take the First Regent tile
+    const council = typeof getCouncilEntry == "function" ? getCouncilEntry() : null;
+    const choices = isMarketKnown() ? getBargainChoices(player).filter(choice => choice.entry !== council) : [];
+    if (isMarketKnown() && choices.length == 0) { return []; }
+    const best = choices.sort((a, b) => getMarketAgents(b.entry, b.rival) - getMarketAgents(a.entry, a.rival))[0];
+    if (best == null) {
+        return [{ label: "Bargain instead of a Secure (Dealmakers)", text: "choose a Court card a Rival could secure: they secure it without capturing; it influences once for each of their agents there, then secures once" }];
+    }
+    const agents = getMarketAgents(best.entry, best.rival);
+    const name = getCourtCard(best.entry.number).name;
+    return [{ label: "Bargain instead of a Secure (Dealmakers)", text: "Player " + best.rival.number + " secures " + name + " without capturing; it then Influences " + (agents == 1 ? "once" : agents + " times") + " and Secures once. The app moves the card",
+        bargain: { entry: best.entry.number, rival: best.rival.number, agents: agents }, decided: true, why: "Player " + best.rival.number + " has " + agents + " agent" + (agents == 1 ? "" : "s") + " on " + name + ": an Influence for each." }];
+}
+
+registerCampaignHook("applyOffer", (player, offer) => {
+    // A bot's Bargain: the Rival secures the card in the app's Court; its Influences and Secure join its plan (turnplan.js)
+    if (offer.bargain == null) { return undefined; }
+    const entry = courtMarket.find(item => item.number == offer.bargain.entry);
+    const rival = getPlayer(offer.bargain.rival);
+    if (entry != null && rival != null) { offer.bargain.agents = bargainForCard(player, entry, rival).agents; }
+    return undefined;
+});
+
+function getBargainSteps(player) {
+    // The Influences and Secure a bot's Bargain gives it, first in its plan
+    const spent = (player.guildActions != null && player.guildActions.spent != null) ? player.guildActions.spent : [];
+    return spent.filter(offer => offer.bargain != null).flatMap(offer => Array.from({ length: offer.bargain.agents }, () => ({ action: "influence", reason: "From its Bargain (Dealmakers): an Influence for each of Player " + offer.bargain.rival + "'s agents there." }))
+        .concat({ action: "secure", reason: "From its Bargain (Dealmakers): then it Secures once." }));
 }
 
 function getFateMarketBonus(player, entry) {

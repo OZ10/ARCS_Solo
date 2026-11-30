@@ -60,7 +60,7 @@ function countAmbitionGain(player, ambition) {
     const helps = card => {
         const actions = card.actions || "";
         if (ambition == "warlord") { return actions.includes("battle") && goodBattle; }
-        if (ambition == "tyrant") { return (actions.includes("tax") && getTaxableCities(player.number).some(city => city.owner != player.number)) || actions.includes("secure"); }
+        if (ambition == "tyrant") { return (actions.includes("tax") && getTaxableCities(player.number).some(city => city.owner != player.number && !city.noCapture)) || actions.includes("secure"); }
         return (actions.includes("tax") && canTax) || (actions.includes("battle") && canRaid);
     };
     return cards.filter(helps).length;
