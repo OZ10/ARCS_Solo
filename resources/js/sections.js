@@ -146,5 +146,31 @@ document.addEventListener("DOMContentLoaded", () => {
     showPanelSectionMode();
 });
 
+// Display (#249): the planets' labels (1 ⬢) and the resource names beside icons in systems' names,
+// each on or off, saved on this device. Hidden by a class on the page (index.css)
+const displayOptionClasses = { systemLabels: "hidesystemlabels", resourceNames: "hideresourcenames" };
+
+function getDisplayOptions() {
+    let saved = null;
+    try { saved = getSettingObject("displayOptions"); } catch (error) { saved = null; }
+    return { systemLabels: true, resourceNames: true, ...(saved || {}) };
+}
+
+function setDisplayOption(key, on) {
+    const options = { ...getDisplayOptions(), [key]: on };
+    saveSettingObject("displayOptions", options);
+    applyDisplayOptions();
+}
+
+function applyDisplayOptions() {
+    const options = getDisplayOptions();
+    Object.entries(displayOptionClasses).forEach(([key, className]) => document.body.classList.toggle(className, options[key] === false));
+    const labels = document.getElementById("displaySystemLabels"), names = document.getElementById("displayResourceNames");
+    if (labels != null) { labels.checked = options.systemLabels !== false; }
+    if (names != null) { names.checked = options.resourceNames !== false; }
+}
+
+document.addEventListener("DOMContentLoaded", applyDisplayOptions);
+
 // Windows (a battle, a prelude, scoring...) change the panels: show what changed once they close
 document.addEventListener("hidden.bs.modal", () => refreshAllPanelSections());

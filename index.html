@@ -530,11 +530,24 @@
               </div>
             </div>
 
+            <!-- Display (#249, see sections.js): saved on this device -->
+            <div class="optcard mt-3" id="displayCard">
+              <div class="optcardhead">Display</div>
+              <div class="optrow optswitch">
+                <label class="form-check-label" for="displaySystemLabels"><b>System labels</b><small>Show each planet's cluster number and symbol, like 1 &#11042;, in systems' names</small></label>
+                <div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" id="displaySystemLabels" checked onchange="setDisplayOption('systemLabels', this.checked)"></div>
+              </div>
+              <div class="optrow optswitch">
+                <label class="form-check-label" for="displayResourceNames"><b>Resource names</b><small>Show "Fuel", "Relic" and so on beside their icons in systems' names</small></label>
+                <div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" id="displayResourceNames" checked onchange="setDisplayOption('resourceNames', this.checked)"></div>
+              </div>
+            </div>
+
             <div class="modal-footer mt-2">
               <!-- Version is DDMMYY.NN, matching the commit message. Add .01 for each
                    group of changes made on the same day, start at .01 on a new day -->
               <span class="d-flex align-items-center gap-2 me-auto">
-                <small class="text-muted" id="appVersion">v301126.02</small>
+                <small class="text-muted" id="appVersion">v301126.03</small>
               </span>
               <button type="button" class="btn btn-primary"
                 data-bs-dismiss="modal">Close</button>

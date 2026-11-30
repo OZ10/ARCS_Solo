@@ -126,7 +126,14 @@ function getHumanActionSections(player, offered) {
     const inPrelude = type => preludeLeft.some(slot => slot.types.includes(type));
     const types = humanBoardActionOrder.filter(type => use.slots.some(slot => slot.types.includes(type)))
         .sort((a, b) => Number(inPrelude(b)) - Number(inPrelude(a)));
-    const rows = types.map(type => {
+    // Every action used: the turn is complete, and Done stands out (#251)
+    if (use.left.length == 0) {
+        return html + getTurnSection("All " + use.slots.length + " action" + (use.slots.length == 1 ? "" : "s") + " used", "<div class=\"small\" id=\"turnComplete\">Your turn is complete.</div>");
+    }
+    // Only what's possible on the board now; the rest on one line, saying why (#246). The window is
+    // drawn again after each action, so a Move that brings a Rival in reach brings Battle back
+    const possible = types.filter(type => isHumanActionPossible(player, type));
+    const rows = possible.map(type => {
         const open = preludeLeft.length > 0 ? inPrelude(type) : use.left.some(slot => slot.types.includes(type));
         const tagged = preludeLeft.length > 0 ? inPrelude(type) : false;
         if (type == "battle") { offered.push("battle"); }
@@ -134,8 +141,33 @@ function getHumanActionSections(player, offered) {
         return getTurnRow("<i class=\"bi " + (humanActionIcons[type] || "bi-dot") + "\"></i>", humanBoardActionNames[type] + (tagged ? "<span class=\"preludetag\">Prelude</span>" : ""),
             getHumanActionNote(player, type), getHumanActionButton(type, open));
     }).join("");
+    const impossible = types.filter(type => !possible.includes(type));
+    // Not offered again under Also, as it isn't possible
+    impossible.forEach(type => { if (type == "battle") { offered.push("battle"); } if (type == "secure" || type == "influence") { offered.push("court"); } });
+    const why = type => type == "influence" ? "no agents left" : type == "secure" ? "no Court card you can secure" : getHumanActionNote(player, type).charAt(0).toLowerCase() + getHumanActionNote(player, type).slice(1);
+    const notNow = impossible.length > 0 ? "<div class=\"small text-secondary mt-1\" id=\"turnNotPossible\">Not possible now: " + impossible.map(type => humanBoardActionNames[type] + " (" + why(type) + ")").join(", ") + "</div>" : "";
     const first = preludeLeft.length > 0 ? "<div class=\"small text-secondary mb-1\">Your prelude action" + (preludeLeft.length == 1 ? " comes" : "s come") + " first, then your card's.</div>" : "";
-    return html + getTurnSection(getHumanActionsLeftText(player), first + rows);
+    return html + getTurnSection(getHumanActionsLeftText(player), first + rows + notNow);
+}
+
+function isHumanActionPossible(player, type) {
+    // Whether the board (or the Court) has a place for it now (#246)
+    const n = player.number;
+    switch (type) {
+        case "move": return getSystemsWithShips(n).length > 0 || (typeof hasFlagship == "function" && hasFlagship(player)) || (typeof hasImperialOfficers == "function" && hasImperialOfficers(n));
+        case "battle": {
+            if (getHumanBattlePlaces(player).length > 0) { return true; }
+            // In a campaign: the Blight, the Empire or the Free States where its ships are
+            return typeof isSpecialTargetIn == "function" && typeof campaign != "undefined" && campaign != null
+                && getSystemsWithShips(n).some(id => ["blight", "empire", "free"].some(kind => isSpecialTargetIn(id, { kind: kind })));
+        }
+        case "build": return getHumanBuildOptions(player).length > 0;
+        case "repair": return getHumanRepairOptions(player).length > 0;
+        case "tax": return getHumanTaxOptions(player).length > 0;
+        case "influence": { const agents = getAgentsLeft(player); return agents == null || agents > 0; }
+        case "secure": return !isMarketKnown() || getCardsToSecure(player).length > 0;
+        default: return true;
+    }
 }
 
 // Recording and undoing

@@ -920,7 +920,9 @@ function getFateTurnSection(player) {
     if ((player.guildCards || []).includes(201) && (player.starportsValue || 0) > 0) {
         html += "<div class=\"empirenote\"><b>Use Imperial Foundries:</b> when it moves, it leaves at least 1 of its ships at each of its starports. At the Edicts, 1 ship at each can become an Imperial ship.</div>";
     }
-    return getTurnSection("Fate: " + fate.name, html);
+    // Collapsed, its objective in the header (#242)
+    const chips = state.objective != null ? ["Objective " + state.objective + " to go"] : [];
+    return getCollapsibleTurnSection("fate", "Fate: " + fate.name, chips, html);
 }
 
 // Panels: the objective's progress and the Fate's other cards

@@ -32,7 +32,8 @@ function renderBoardCheck() {
     const cluster = boardCheck.cluster;
     const ids = cluster == 0 ? [twistedPassageId] : [cluster + "g"].concat(planetLetters.map(letter => cluster + letter));
     const pageName = number => number == 0 ? "Twisted Passage" : "Cluster " + number;
-    const step = (onclick, value, label) => "<span class=\"favorstep\"><button type=\"button\" onclick=\"" + onclick.replace("CHANGE", "-1") + "\" aria-label=\"One fewer " + label + "\"><i class=\"bi bi-dash\"></i></button><b>" + value + "</b>"
+    // numberClass: a colour behind the number, the player's, the Empire's or the Blight's (#241)
+    const step = (onclick, value, label, numberClass = "") => "<span class=\"favorstep\"><button type=\"button\" onclick=\"" + onclick.replace("CHANGE", "-1") + "\" aria-label=\"One fewer " + label + "\"><i class=\"bi bi-dash\"></i></button><b" + (numberClass ? " class=\"stepnum " + numberClass + "\"" : "") + ">" + value + "</b>"
         + "<button type=\"button\" onclick=\"" + onclick.replace("CHANGE", "1") + "\" aria-label=\"One more " + label + "\"><i class=\"bi bi-plus\"></i></button></span>";
     const systemHtml = id => {
         const system = getSystem(id);
@@ -41,8 +42,8 @@ function renderBoardCheck() {
         const shipRows = Object.keys(system.ships).map(Number).sort().map(number => {
             const count = getShips(id, number);
             return "<div>" + getPlayerTag(getPlayer(number)) + "</div>"
-                + step("stepBoardShips('" + id + "', " + number + ", false, CHANGE)", count.fresh, "ship")
-                + step("stepBoardShips('" + id + "', " + number + ", true, CHANGE)", count.damaged, "damaged ship");
+                + step("stepBoardShips('" + id + "', " + number + ", false, CHANGE)", count.fresh, "ship", "playertag" + getPlayerColour(getPlayer(number)))
+                + step("stepBoardShips('" + id + "', " + number + ", true, CHANGE)", count.damaged, "damaged ship", "playertag" + getPlayerColour(getPlayer(number)));
         }).join("");
         const button = (label, onclick, extra = "") => "<button type=\"button\" class=\"btn btn-sm btn-outline-secondary py-0" + extra + "\" onclick=\"" + onclick + "\">" + label + "</button>";
         const ownerTag = owner => owner == freeOwner ? "<b>Free</b>" : getPlayerTag(getPlayer(owner));
@@ -52,9 +53,11 @@ function renderBoardCheck() {
             + "<button type=\"button\" class=\"btn btn-sm btn-outline-secondary py-0\" onclick=\"removeBoardBuilding('" + id + "', " + position + ")\" aria-label=\"Remove it\"><i class=\"bi bi-x-lg\"></i></button></div>").join("");
         // The campaign's pieces (#85, stage 7a): Imperial ships, Blight, Flagships and Fate tokens
         const inCampaign = isCampaignBoard();
-        const counted = (label, kind) => { const pieces = system[kind]; return "<div><b>" + label + "</b></div>"
-            + step("stepBoardPieces('" + id + "', '" + kind + "', false, CHANGE)", pieces.fresh, label)
-            + step("stepBoardPieces('" + id + "', '" + kind + "', true, CHANGE)", pieces.damaged, "damaged " + label); };
+        // Imperial ships in the Empire's purple, Blight in light green (#241)
+        const counted = (label, kind) => { const pieces = system[kind];
+            return "<div><span class=\"boardpiecetag " + kind + "tag\">" + label + "</span></div>"
+            + step("stepBoardPieces('" + id + "', '" + kind + "', false, CHANGE)", pieces.fresh, label, kind + "tag")
+            + step("stepBoardPieces('" + id + "', '" + kind + "', true, CHANGE)", pieces.damaged, "damaged " + label, kind + "tag"); };
         const countedRows = !inCampaign ? "" :
             (system.imperial.fresh + system.imperial.damaged > 0 ? counted("Imperial", "imperial") : "")
             + (system.blight.fresh + system.blight.damaged > 0 ? counted("Blight", "blight") : "");
@@ -85,11 +88,12 @@ function renderBoardCheck() {
         } else {
             adding = "<div class=\"d-flex flex-wrap gap-1 mt-1\">" + button("+ Ships", "startBoardAdd('" + id + "', 'ship')")
                 + (getEmptySlotCount(id) > 0 ? button("+ City", "startBoardAdd('" + id + "', 'city')") + button("+ Starport", "startBoardAdd('" + id + "', 'starport')") : "")
-                + (inCampaign ? button("+ Imperial", "stepBoardPieces('" + id + "', 'imperial', false, 1)") + button("+ Blight", "stepBoardPieces('" + id + "', 'blight', false, 1)")
+                + (inCampaign ? button("+ Imperial", "stepBoardPieces('" + id + "', 'imperial', false, 1)", " imperialbtn") + button("+ Blight", "stepBoardPieces('" + id + "', 'blight', false, 1)", " blightbtn")
                     + button("+ Flagship", "startBoardAdd('" + id + "', 'flagship')") + button("+ Token", "startBoardAdd('" + id + "', 'token')") : "") + "</div>";
         }
         // Its name, with the short code in grey (#185)
-        const title = getSystemName(id) + " <small class=\"text-secondary\">" + id + (isGate(id) ? "" : " &middot; " + getPlanetSlots(id) + " slot" + (getPlanetSlots(id) == 1 ? "" : "s")) + "</small>";
+        // No code (1a): the name says it (#249)
+        const title = getSystemName(id) + (isGate(id) ? "" : " <small class=\"text-secondary\">" + getPlanetSlots(id) + " slot" + (getPlanetSlots(id) == 1 ? "" : "s") + "</small>");
         const pieces = ships + buildings + campaignPieces;
         return "<div class=\"turnsection " + getSystemBarClass(id) + "\"><div class=\"turnlabel\" style=\"text-transform:none\">" + title + "</div>"
             + (pieces == "" ? "<div class=\"small text-secondary\">Empty</div>" : pieces) + adding + "</div>";

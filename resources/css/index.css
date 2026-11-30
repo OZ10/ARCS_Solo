@@ -2403,6 +2403,85 @@ header, .footerstyle {
   color: #5b2a86;
 }
 
+/* A bot's Fate and Empire sections, collapsed with a summary (#242, turnwindow.js) */
+.turncollapsehead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  margin-bottom: 0;
+}
+.turnchips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: auto;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.turnchip {
+  background: #fff;
+  border: 1px solid #dfe2e6;
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: #1f2328;
+}
+.turnchevron {
+  transition: transform 0.15s;
+}
+.turncollapsible.open .turnchevron {
+  transform: rotate(180deg);
+}
+.turncollapsebody {
+  display: none;
+  margin-top: 8px;
+}
+.turncollapsible.open .turncollapsebody {
+  display: block;
+}
+
+/* Check the board (#241): Imperial pieces in the Empire's purple, Blight in light green */
+.boardpiecetag {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 1px 10px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.imperialtag,
+.btn.imperialbtn {
+  background: #5b2a86;
+  border-color: #5b2a86;
+  color: #fff;
+}
+.blighttag,
+.btn.blightbtn {
+  background: #e3f4e5;
+  border-color: #b9dfbe;
+  color: #1e5b2a;
+}
+/* The colour behind a stepper's number: the player's, the Empire's or the Blight's */
+.favorstep b.stepnum {
+  border-radius: 6px;
+  padding: 0 6px;
+}
+
+/* Options, Display (#249, sections.js) */
+body.hidesystemlabels .syslabel,
+body.hideresourcenames .resname {
+  display: none;
+}
+
+/* Done once every action is used (#251) */
+#turnDone.turndoneready {
+  background: #198754;
+  border-color: #198754;
+  color: #fff;
+  box-shadow: 0 0 0 4px rgba(25, 135, 84, 0.25);
+}
+
 /* Golems on the panels (campaign, the user's mock-up 2026-11-30) */
 .golemchip {
   display: inline-flex;

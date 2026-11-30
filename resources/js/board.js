@@ -274,7 +274,8 @@ function getSystemName(id) {
     // e.g. "1 Gate" or "3 ⬢ [icon] Weapon" (#185)
     if (isGate(id)) { return "<b class=\"text-nowrap\">" + getSystemShortName(id) + "</b>"; }
     const resource = getPlanetResource(id);
-    return "<span class=\"text-nowrap\"><b>" + getSystemShortName(id) + "</b> " + getGameIcon(resource) + "&nbsp;" + preludeResourceNames[resource] + "</span>";
+    // The label (1 ⬢) and the resource name can each be hidden in Options, Display (#249)
+    return "<span class=\"text-nowrap\"><span class=\"syslabel\"><b>" + getSystemShortName(id) + "</b> </span>" + getGameIcon(resource) + "<span class=\"resname\">&nbsp;" + preludeResourceNames[resource] + "</span></span>";
 }
 
 function sortSystemsInMapOrder(ids) {

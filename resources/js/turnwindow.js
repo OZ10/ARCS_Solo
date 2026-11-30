@@ -127,6 +127,24 @@ function getTurnSection(label, html) {
     return "<div class=\"turnsection\"><div class=\"turnlabel\">" + label + "</div>" + html + "</div>";
 }
 
+// A section that starts collapsed, with a summary in its header (#242): a bot's Fate and Empire
+// sections in a campaign. Opened or closed, it stays so for the session
+const turnSectionsOpen = {};
+
+function getCollapsibleTurnSection(key, label, chips, html) {
+    const open = turnSectionsOpen[key] === true;
+    return "<div class=\"turnsection turncollapsible" + (open ? " open" : "") + "\" id=\"turnSection_" + key + "\">"
+        + "<div class=\"turnlabel turncollapsehead\" role=\"button\" onclick=\"toggleTurnSection('" + key + "')\"><span>" + label + "</span>"
+        + "<span class=\"turnchips\">" + chips.map(chip => "<span class=\"turnchip\">" + chip + "</span>").join("") + "</span><i class=\"bi bi-chevron-down turnchevron\"></i></div>"
+        + "<div class=\"turncollapsebody\">" + html + "</div></div>";
+}
+
+function toggleTurnSection(key) {
+    turnSectionsOpen[key] = !turnSectionsOpen[key];
+    const section = document.getElementById("turnSection_" + key);
+    if (section != null) { section.classList.toggle("open", turnSectionsOpen[key]); }
+}
+
 function getSplitPlanStep(step, player) {
     // "Battle (chasing Warlord)" is the step and its reason. A Battle also says who and where
     const parts = /^(.*?) \((.*)\)$/.exec(step.text);
@@ -222,7 +240,10 @@ function showTurnHtml(player, title, html) {
     document.getElementById("turnBody").innerHTML = html;
 
     const next = getNextPlayerToPlay(player);
-    document.getElementById("turnDone").innerHTML = (next == null) ? "Done: end of turn" : "Done &rarr; Player " + next.number;
+    // Every action used: Done stands out, with a tick (#251)
+    const allUsed = player.isHuman && typeof getHumanActionUse == "function" && getHumanActionUse(player).slots.length > 0 && getHumanActionUse(player).left.length == 0;
+    document.getElementById("turnDone").innerHTML = (allUsed ? "<i class=\"bi bi-check-circle\"></i> " : "") + ((next == null) ? "Done: end of turn" : "Done &rarr; Player " + next.number);
+    document.getElementById("turnDone").classList.toggle("turndoneready", allUsed);
 
     updateTurnDock();
 }

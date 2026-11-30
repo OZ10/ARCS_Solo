@@ -78,7 +78,9 @@ registerCampaignHook("turnSections", (player, plan) => {
         if (actions.includes("move")) { rows.push("<b>Move:</b> a Catapult ends in a gate the Empire or a Regent controls."); }
     }
     // Its Fate first (fatebots.js), then the Empire
-    return getFateTurnSection(player) + getTurnSection("The Empire", "<div class=\"small\">" + status + "</div>"
+    // Collapsed, its title and the First Regent in the header (#242)
+    const chips = [getTitleWord(player), campaign.firstRegent != null ? "First Regent: Player " + campaign.firstRegent : "No First Regent"];
+    return getFateTurnSection(player) + getCollapsibleTurnSection("empire", "The Empire", chips, "<div class=\"small\">" + status + "</div>"
         + (rows.length > 0 ? "<div class=\"empirenote\">" + rows.join("<br>") + "</div>" : ""));
 });
 

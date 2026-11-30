@@ -351,7 +351,8 @@ function showActOnePlacement(player, chosen = null, kind = null) {
     const imperial = getImperialClusters(campaign.setupRolls);
     const option = place => {
         const others = getPiecesText(place).split(". ").filter(text => /^Player /.test(text)).join(", ");
-        return "<button type=\"button\" class=\"btn " + (place == id ? "btn-secondary" : "btn-outline-secondary") + " text-start\" id=\"actOnePlace_" + place + "\" onclick=\"showActOnePlacement(getPlayer(" + player.number + "), '" + place + "', " + kindArg + ")\">"
+        // Its resource colour down the side, as in the Move window (#239)
+        return "<button type=\"button\" class=\"btn " + (place == id ? "btn-secondary" : "btn-outline-secondary") + " text-start " + getSystemBarClass(place) + "\" id=\"actOnePlace_" + place + "\" onclick=\"showActOnePlacement(getPlayer(" + player.number + "), '" + place + "', " + kindArg + ")\">"
             + getSystemName(place) + "<small class=\"d-block " + (place == id ? "" : "text-secondary") + "\">" + getEmptySlotCount(place) + " empty slot" + (getEmptySlotCount(place) == 1 ? "" : "s") + " &middot; 1 Imperial ship"
             + (others ? " &middot; " + tagPlayerNames(others) : "") + "</small></button>";
     };

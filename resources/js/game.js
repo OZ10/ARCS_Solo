@@ -595,7 +595,7 @@ function describePlayerPlays(player) {
         if (special != null) { return special; }
         // "for tax": what it played the card for, only while its plan still does that (#217, #222)
         const planned = action => player.isHuman || !Array.isArray(player.turnPlan) || player.turnPlan.some(step => step.action == action && !step.skip);
-        const focus = (card.playedAction != null && card.playedAction.toUpperCase() != "ANY" && planned(card.playedAction.toLowerCase())) ? ", for " + card.playedAction : "";
+        const focus = (card.playedAction != null && card.playedAction != "" && card.playedAction.toUpperCase() != "ANY" && planned(card.playedAction.toLowerCase())) ? ", for " + card.playedAction : "";
         const declared = card.declared ? " and declared an ambition" : "";
 
         switch (card.cardAction) {
