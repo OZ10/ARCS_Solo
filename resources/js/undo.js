@@ -86,6 +86,8 @@ function undoLastCard() {
                 market = market.filter(entry => entry.number != change.number);
                 break;
             case "marketAgents": {
+                // The undone player's agents were that turn's Influences, so they go too (#244)
+                if (change.player == undo.playerNumber) { break; }
                 const entry = market.find(card => card.number == change.number);
                 if (entry != null) { entry.agents[change.player] = Math.max((entry.agents[change.player] || 0) + change.amount, 0); }
                 break;

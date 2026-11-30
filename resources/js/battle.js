@@ -894,7 +894,9 @@ function showBattleRaid() {
 
     const wants = getRaidWants(battle.attacker, battle.defender);
     if (wants.length == 0) {
-        section.innerHTML = html + "<div class=\"small text-muted text-center mt-1\">" + defender + " has nothing to steal.</div>";
+        // Why, when they hold something a Lore card protects (#250)
+        const blocked = typeof getRaidBlockedReason == "function" ? getRaidBlockedReason(battle.attacker, battle.defender) : null;
+        section.innerHTML = html + "<div class=\"small text-muted text-center mt-1\">" + defender + " has nothing to steal" + (blocked != null ? ": " + blocked : "") + ".</div>";
         return;
     }
 

@@ -42,10 +42,12 @@ function getHumanActionSlots(player) {
         if (typeof hasTacticalMove == "function" && hasTacticalMove(player)) { slots.push({ types: ["move"], prelude: false, tactical: true }); }
         // Noble (Influential): a Copy or Pivot to Influence influences twice; Feastbringer (Charismatic):
         // a Copy or Pivot to Secure may also Influence (leaderrules.js)
+        // Only once the action they follow is done, so they aren't counted as actions left before (#252)
         if (typeof getCopyPivotPower == "function") {
             const power = action => getCopyPivotPower(player, action);
-            if (power("influence") != null && power("influence")[0] == 12) { slots.push({ types: ["influence"], prelude: false, free: true }); }
-            if (power("secure") != null && power("secure")[0] == 7) { slots.push({ types: ["influence"], prelude: false, free: true }); }
+            const did = action => getBoardActions(player).some(item => item.action == action);
+            if (power("influence") != null && power("influence")[0] == 12 && did("influence")) { slots.push({ types: ["influence"], prelude: false, free: true }); }
+            if (power("secure") != null && power("secure")[0] == 7 && did("secure")) { slots.push({ types: ["influence"], prelude: false, free: true }); }
         }
     }
     return slots;

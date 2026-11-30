@@ -764,7 +764,15 @@ function chooseBoardBuild(player) {
     // Empath's Bond: at any starport (leaderrules.js)
     // Not a starport that has built a ship this turn (#227)
     const starport = getShipSupply(player) > 0 ? getFreeShipStarports(player)[0] : null;
-    return starport != null ? { system: starport, kind: "ship", reason: choice.reason } : null;
+    if (starport != null) { return { system: starport, kind: "ship", reason: choice.reason }; }
+    // It wanted a ship but can't build one: a starport or city where there's room, rather than
+    // nothing (#247)
+    const room = buildable.filter(id => isPlanet(id) || getGateBuildKinds(id, player.number).length > 0).sort((a, b) => mine(b) - mine(a))[0];
+    if (room != null) {
+        const kind = isPlanet(room) ? (getUncoveredCities(player) < maxCities && !hasCityOfType(player, getPlanetResource(room)) ? "city" : "starport") : getGateBuildKinds(room, player.number)[0];
+        return { system: room, kind: kind, resource: isPlanet(room) ? getPlanetResource(room) : null, reason: "Nothing better to build" };
+    }
+    return null;
 }
 
 function applyBoardStep(player, where) {
@@ -893,13 +901,20 @@ function placeBoardPlan(player, plan) {
                 const cities = getTaxableCities(player.number).filter(item => again || !taxedCities.includes(item.system + ":" + item.owner));
                 const rivalCities = cities.filter(item => item.owner != player.number)
                     .sort((a, b) => Number(leader != null && b.owner == leader.number) - Number(leader != null && a.owner == leader.number) || getResourceNeed(player, b.resource) - getResourceNeed(player, a.resource));
-                // A planet city of that type before a gate city, which it may need for another type
-                const city = cities.filter(item => item.owner == player.number && (resource == null || preludeResourceNames[item.resource].toLowerCase() == resource))
-                    .sort((a, b) => Number(a.gate) - Number(b.gate))[0] || rivalCities[0];
+                // A planet city of that type before a gate city, which it may need for another type;
+                // then a Rival's of that type, any Rival's, and an empty slot (Anarchist, #253)
+                const matches = item => resource == null || preludeResourceNames[item.resource].toLowerCase() == resource;
+                const slots = cities.filter(item => item.slot && (again || !taxedCities.includes(item.system + ":slot")))
+                    .sort((a, b) => Number(matches(b)) - Number(matches(a)) || getResourceNeed(player, b.resource) - getResourceNeed(player, a.resource));
+                const city = cities.filter(item => item.owner == player.number && !item.slot && matches(item)).sort((a, b) => Number(a.gate) - Number(b.gate))[0]
+                    || rivalCities.find(matches) || rivalCities[0] || slots[0];
                 if (city != null) {
-                    taxedCities.push(city.system + ":" + city.owner);
-                    where = { system: city.system, tax: true, owner: city.owner, resource: city.resource, noCapture: city.noCapture === true };
-                    step.text = step.text.replace(/^Tax[^(]*?(?= \(|$)/, match => (city.gate ? match.replace(/^Tax its \w+ city/, "Tax its gate city") : match) + " at " + getSystemName(city.system) + (city.gate ? " for " + preludeResourceNames[city.resource] : ""));
+                    taxedCities.push(city.system + ":" + (city.slot ? "slot" : city.owner));
+                    where = { system: city.system, tax: true, owner: city.owner, resource: city.resource, noCapture: city.noCapture === true, slot: city.slot === true };
+                    // Say what it really taxes, if the board had a different one (#253)
+                    const name = preludeResourceNames[city.resource].toLowerCase();
+                    const what = city.slot ? "Tax an empty " + name + " slot" : city.owner == player.number ? (city.gate ? "Tax its gate city" : "Tax its " + name + " city") : "Tax a Rival's " + name + " city";
+                    step.text = step.text.replace(/^Tax[^(]*?(?= \(|$)/, () => what + " at " + getSystemName(city.system) + (city.gate ? " for " + preludeResourceNames[city.resource] : ""));
                 }
             } else if (step.action == "repair") {
                 where = getDamagedPiece(player);
@@ -1044,8 +1059,11 @@ function fillIdleSteps(player, plan) {
         }
         if (actions.includes("influence") && !hasNoAgents(player)) {
             // A card worth an agent, or else the open card it has most agents on
+            // Even a card it already has the most agents on, or one it's influencing already this turn:
+            // an agent there helps it secure it, rather than missing the action (#247)
+            const open = courtMarket.filter(card => !isMarketCardClosed(card)).sort((a, b) => getMarketAgents(b, player) - getMarketAgents(a, player));
             const entry = !isMarketKnown() ? null : (getCardsToInfluence(player).find(card => !usedCards.includes(card.number))
-                || courtMarket.filter(card => !isMarketCardClosed(card) && !usedCards.includes(card.number)).sort((a, b) => getMarketAgents(b, player) - getMarketAgents(a, player))[0]);
+                || open.find(card => !usedCards.includes(card.number)) || open[0]);
             if (entry != null || !isMarketKnown()) {
                 if (entry != null) { usedCards.push(entry.number); }
                 Object.assign(step, { action: "influence", where: null, card: entry != null ? entry.number : undefined, skip: false, hints: [],

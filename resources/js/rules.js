@@ -23,12 +23,17 @@ const ambitionMarkerValues = {
 // What each ambition counts when it's scored: resources, plus the matching icons on the
 // player's Guild cards (getGuildIconCount in court.js)
 const ambitionResources = {
-    tycoon: player => player.fuelValue + player.materialsValue + getGuildIconCount(player, "fuel") + getGuildIconCount(player, "materials"),
+    tycoon: player => player.fuelValue + player.materialsValue + getGuildIconCount(player, "fuel") + getGuildIconCount(player, "materials") + getCartelSupply(player, "fuel") + getCartelSupply(player, "materials"),
     tyrant: player => player.captivesValue,
     warlord: player => player.trophiesValue,
-    keeper: player => player.relicsValue + getGuildIconCount(player, "relics"),
-    empath: player => player.psionicsValue + getGuildIconCount(player, "psionics")
+    keeper: player => player.relicsValue + getGuildIconCount(player, "relics") + getCartelSupply(player, "relics"),
+    empath: player => player.psionicsValue + getGuildIconCount(player, "psionics") + getCartelSupply(player, "psionics")
 };
+
+function getCartelSupply(player, resource) {
+    // A Cartel keeps that resource's supply on it, counting for its holder's ambition (#248)
+    return getPlayerGuildCards(player).some(card => card.holdsSupply == resource) ? getResourceSupply(resource) : 0;
+}
 
 // Chance (%) of a bot declaring the ambition on the card it leads with: a base chance for
 // the round, plus more for each resource it has towards that ambition, up to a maximum.

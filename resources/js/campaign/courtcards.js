@@ -49,14 +49,49 @@ function setCouncilInSession() {
     if (entry != null) { entry.decided = false; }
 }
 
+// Lore cards in the Court (campaign setup shuffles 1 per player into the Court deck, the user's
+// mock-up 2026-11-30): numbered loreCourtBase + the Lore card's number. Influenced and secured like
+// any card; whoever secures one keeps it as their Lore (leaderrules.js hasLore)
+const loreCourtBase = 500;
+// What a Lore card in the Court is worth to a bot (market.js), and to a Fate that collects them
+const loreCourtValue = 1.5;
+const loreCollectorValue = 2;
+
+function isLoreCourtNumber(number) {
+    return Number(number) > loreCourtBase && Number(number) < loreCourtBase + 100;
+}
+
+function getLoreCourtCard(number) {
+    const lore = isLoreCourtNumber(number) ? getLoreCard(Number(number) - loreCourtBase) : null;
+    return lore != null ? { number: loreCourtBase + lore.number, name: lore.name, type: "lore", resource: null, lore: lore.number, text: lore.text } : null;
+}
+
+function getLoreCourtValue(player) {
+    // The Caretaker in Act II collects Lore (Collect the Galaxy's Knowledge)
+    return loreCourtValue + (hasFate(player, 5) && campaign.act == 2 ? loreCollectorValue : 0);
+}
+
+registerCampaignHook("secureCard", (entry, player) => {
+    const card = getLoreCourtCard(entry.number);
+    if (card == null) { return undefined; }
+    removeFromMarket(entry.number);
+    player.lore = (player.lore || []).concat(card.lore);
+    showGuildCardsRow(player);
+    showMessageToast("Player " + player.number, "Secures " + card.name + " and keeps it as Lore.");
+    return true;
+});
+
 registerCampaignHook("courtCard", number => {
+    if (isLoreCourtNumber(number)) { return getLoreCourtCard(number); }
     const card = campaignCourtCards.find(other => other.number == number);
     // The Council's name says when it's Decided, wherever it's shown
     return (card != null && card.council && isCouncilDecided()) ? { ...card, name: card.name + " (Decided)" } : card;
 });
 
 registerCampaignHook("courtPool", () => campaignGuildCards.map(number => courtCards.find(card => card.number == number))
-    .concat(campaignCourtCards.filter(card => !card.council)));
+    .concat(campaignCourtCards.filter(card => !card.council))
+    // Lore cards no one holds
+    .concat(loreCards.filter(lore => !players.some(player => (player.lore || []).includes(lore.number))).map(lore => getLoreCourtCard(loreCourtBase + lore.number))));
 
 registerCampaignHook("courtSize", () => openingCourtCards[players.length] + (getCouncilEntry() != null ? 1 : 0));
 

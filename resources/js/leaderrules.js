@@ -13,7 +13,8 @@ function hasLeader(player, number) {
 }
 
 function hasLore(player, number) {
-    return leadersAndLore && player != null && (player.lore || []).includes(number);
+    // In a campaign too: Lore cards come into the Court there (campaign/courtcards.js)
+    return (leadersAndLore || (typeof campaignMode != "undefined" && campaignMode)) && player != null && (player.lore || []).includes(number);
 }
 
 function getLeaderName(player) {
@@ -289,6 +290,17 @@ function filterLeaderRaidWants(attacker, defender, wants) {
         if (want.card != null && hasLore(defender, loreNumbers.keepersSolidarity) && defender[getCourtCard(want.card).resource + "Value"] > 0) { return false; }
         return true;
     });
+}
+
+function getRaidBlockedReason(attacker, defender) {
+    // Why there's nothing to steal when the defender holds something (#250): the Lore that stops it
+    if (!declaredAmbitions.includes("keeper")) { return null; }
+    const held = preludeResources.filter(resource => defender[resource + "Value"] > 0);
+    if (held.length > 0 && hasLore(defender, loreNumbers.keepersTrust) && held.every(resource => attacker[resource + "Value"] > 0)) {
+        return "Keeper's Trust: while Keeper is declared, a raid can't steal a resource the raider already has (" + held.map(resource => preludeResourceNames[resource]).join(", ") + ")";
+    }
+    if (hasLore(defender, loreNumbers.keepersSolidarity)) { return "Keeper's Solidarity: while Keeper is declared, a raid can't steal a Guild card whose resource its holder has"; }
+    return null;
 }
 
 function getLeaderDiceNotes(choice) {

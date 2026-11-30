@@ -46,7 +46,10 @@ function getMarketCardValue(player, entry) {
     const rivalAgents = getRivalAgents(entry, player).reduce((total, agents) => total + agents, 0);
 
     let value = marketValues.base;
-    if (card.type == "vox") {
+    // A Lore card in a campaign's Court (campaign/courtcards.js)
+    if (card.type == "lore") {
+        value += typeof getLoreCourtValue == "function" ? getLoreCourtValue(player) : 0;
+    } else if (card.type == "vox") {
         // Guild Struggle steals a Rival's Guild card: nothing to it while no Rival has one it could steal (#158)
         const nothingToSteal = card.number == guildStruggleNumber && getBestGuildCardToSteal(player) == null;
         value += nothingToSteal ? 0 : marketValues.vox[card.number];
@@ -330,7 +333,8 @@ function dealCourtForMe() {
     // At setup: the app deals the Court at random from the cards not yet in it, and the player
     // takes the same cards from their Court deck (#136)
     const target = getCourtSize();
-    const available = getCourtPool().filter(card => !courtMarket.some(entry => entry.number == card.number) && getGuildCardHolder(card.number) == null);
+    // Not Lore cards: a campaign shuffles them into the deck after the Court is dealt
+    const available = getCourtPool().filter(card => card.type != "lore" && !courtMarket.some(entry => entry.number == card.number) && getGuildCardHolder(card.number) == null);
     shuffleCards(available).slice(0, Math.max(target - courtMarket.length, 0)).forEach(card => addToMarket(card.number));
 }
 
@@ -473,8 +477,12 @@ function showCourtWindow() {
     const add = document.createElement("select");
     add.classList.add("form-select", "form-select-sm", "mt-2");
     add.id = "courtAdd";
+    // In a campaign, Lore cards in their own group (campaign/courtcards.js)
+    const option = card => "<option value=\"" + card.number + "\">" + card.name + (card.type == "lore" ? " (Lore)" : card.type == "vox" ? " (Vox)" : " (" + preludeResourceNames[card.resource] + ")") + "</option>";
+    const lore = available.filter(card => card.type == "lore");
+    const others = available.filter(card => card.type != "lore");
     add.innerHTML = "<option value=\"\">Add a card to the market&hellip;</option>"
-        + available.map(card => "<option value=\"" + card.number + "\">" + card.name + (card.type == "vox" ? " (Vox)" : " (" + preludeResourceNames[card.resource] + ")") + "</option>").join("");
+        + (lore.length > 0 ? "<optgroup label=\"Guild and Vox\">" + others.map(option).join("") + "</optgroup><optgroup label=\"Lore (shuffled in at setup)\">" + lore.map(option).join("") + "</optgroup>" : others.map(option).join(""));
     add.onchange = () => { if (add.value != "") { addToMarket(add.value); } };
     const isFull = courtMarket.length >= getCourtSize();
     if (!isFull) { body.appendChild(add); }
@@ -514,6 +522,11 @@ function ransackMarketCard(player, number) {
     removeFromMarket(number);
     if (card.type == "guild") {
         player.guildCards.push(number);
+        showGuildCardsRow(player);
+    }
+    // A Lore card in a campaign's Court is kept as Lore (campaign/courtcards.js)
+    if (card.type == "lore") {
+        player.lore = (player.lore || []).concat(card.lore);
         showGuildCardsRow(player);
     }
     return card;

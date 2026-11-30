@@ -156,7 +156,13 @@ function getOfferRows(offers) {
     const tool = offer => turnActionTools[offer.action] != null ? getToolButton(turnActionTools[offer.action], offer.action == "battle" && !offer.converts && isPrelude && !player.isHuman) : "";
     const complete = (offer, index) => (isPrelude || isGuild) && canCompleteBotStep(offer)
         ? (offer.applied ? "<span class=\"small text-secondary\">Done</span>" : "<button type=\"button\" class=\"btn btn-outline-primary btn-sm turnact\" id=\"" + (isGuild ? "completeGuild" : "completeOffer") + index + "\" onclick=\"" + (isGuild ? "completeBotGuildOffer" : "completeBotPreludeOffer") + "(" + index + ")\"><i class=\"bi bi-check-lg\"></i> Completed</button>") : "";
-    return offers.map((offer, index) => getTurnRow("<i class=\"bi bi-check-lg\"></i>", offer.label, capitalise(offer.text), tool(offer) + complete(offer, index))).join("");
+    // A tick only once it's done (#243): with a Completed button, when it's tapped; with an action still
+    // to carry out at the table (a Build, a Battle), never, so its number shows instead
+    const marker = (offer, index) => {
+        const done = (isPrelude || isGuild) && canCompleteBotStep(offer) ? offer.applied === true : turnActionTools[offer.action] == null;
+        return done ? "<i class=\"bi bi-check-lg\"></i>" : String(index + 1);
+    };
+    return offers.map((offer, index) => getTurnRow(marker(offer, index), offer.label, capitalise(offer.text), tool(offer) + complete(offer, index))).join("");
 }
 
 function getCardHtml(player) {
