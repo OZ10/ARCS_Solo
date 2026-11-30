@@ -307,10 +307,40 @@ registerCampaignHook("afterBattle", losses => {
 const ambitionOutrageResources = { tycoon: ["fuel", "materials"], tyrant: [], warlord: ["weapons"], keeper: ["relics"], empath: ["psionics"] };
 
 registerCampaignHook("initiativeGained", player => {
+    // Sow Division: "each time you get the initiative marker in any way". A seize gets it at once; a
+    // Surpass only once the round ends with it still theirs (the app moves the marker as cards are
+    // played, so a Partisan out-surpassed later never really got it)
     if (campaign == null || campaign.act != 1 || !hasFate(player, 6)) { return undefined; }
-    advanceObjective(player, 1, "Got the initiative (Sow Division)");
+    if (hasInitiativeBeenClaimedThisTurn) { advanceObjective(player, 1, "Seized the initiative (Sow Division)"); campaign.sowPending = null; }
+    else { campaign.sowPending = player.number; }
     return undefined;
 });
+
+function isWinningDeclaredAmbition(player) {
+    // First, ahead of each Rival, for any declared ambition (Golem Beacon)
+    return declaredAmbitions.some(ambition => ambitionResources[ambition] != null
+        && players.filter(other => other !== player).every(other => ambitionResources[ambition](player) > ambitionResources[ambition](other)));
+}
+
+// Imperial Authority (the Steward, bury if an Outlaw): "You may tax any cities controlled by the Empire
+// like they are Loyal, ignoring the Empire's Presence and Truce Laws. (Don't take Captives.)"
+function addImperialAuthorityCities(playerNumber, cities) {
+    const player = typeof playerNumber == "number" ? getPlayer(playerNumber) : null;
+    if (player == null || campaign == null || campaign.players[playerNumber] == null || !hasFate(player, 1) || !isRegent(player)) { return cities; }
+    if ((getCampaignPlayer(player).buried || []).includes("Imperial Authority")) { return cities; }
+    const listed = new Set(cities.map(city => city.system + ":" + city.owner));
+    const more = getSystemIds().filter(isEmpireControlled).flatMap(id => getBuildings(id, null, "city").filter(city => !listed.has(id + ":" + city.owner))
+        .flatMap(city => getCityTypes(id).map(resource => ({ system: id, owner: city.owner, resource: resource, gate: isGate(id), noCapture: true, imperialAuthority: true }))));
+    return cities.concat(more);
+}
+
+function settleSowDivision() {
+    // At the end of the round: the Partisan that Surpassed to the initiative and still has it
+    if (campaign == null || campaign.sowPending == null) { return; }
+    const player = getPlayer(campaign.sowPending);
+    campaign.sowPending = null;
+    if (player != null && player.hasInitiative && campaign.act == 1 && hasFate(player, 6)) { advanceObjective(player, 1, "Got the initiative (Sow Division)"); }
+}
 
 registerCampaignHook("ambitionsScored", results => {
     results.filter(result => campaign.act == 1 && result.place == 1 && !result.player.isNeutral && hasFate(result.player, 6)).forEach(result => {
@@ -439,14 +469,22 @@ registerCampaignHook("applyOffer", (player, offer) => {
 function applySpy(player, offer) {
     const rival = getPlayer(offer.spy);
     const highest = hand => getHighestCard(getUnplayedCards(hand).filter(card => !isEventCard(card)));
-    const own = highest(player.cards), theirs = highest(rival.cards);
-    if (own == null || theirs == null) { return; }
-    player.cards = player.cards.filter(card => card !== own).concat(theirs);
-    rival.cards = rival.cards.filter(card => card !== theirs).concat(own);
+    // Informants: give your highest card; after you do, they give you their highest, which can be the
+    // same card (the card's wording)
+    const own = highest(player.cards);
+    if (own == null) { return; }
+    player.cards = player.cards.filter(card => card !== own);
+    rival.cards = rival.cards.concat(own);
+    const theirs = highest(rival.cards);
+    rival.cards = rival.cards.filter(card => card !== theirs);
+    player.cards = player.cards.concat(theirs);
+    const same = theirs === own;
     createCardButtonsForHumanPlayer();
     // A human player swaps on the table, so they're told the cards; between bots, they stay hidden (#236)
-    showMessageToast("Spy (Informants)", rival.isHuman ? "Player " + player.number + " gives " + getCardFullName(own) + " to Player " + rival.number + " and takes their " + getCardFullName(theirs) + "."
-        : "Player " + player.number + " swapped its highest card with Player " + rival.number + "'s.");
+    showMessageToast("Spy (Informants)", rival.isHuman
+        ? (same ? "Player " + player.number + " gives " + getCardFullName(own) + " to Player " + rival.number + ", the highest card they then hold, so they give it straight back."
+            : "Player " + player.number + " gives " + getCardFullName(own) + " to Player " + rival.number + ", who gives back their highest, " + getCardFullName(theirs) + ".")
+        : "Player " + player.number + " gave its highest card to Player " + rival.number + ", who gave back their highest.");
 }
 
 // The Advocate (Fate 4). While it has Guild Overseers: 3 each time it uses the Prelude of a Guild
@@ -668,7 +706,11 @@ function applyGolemAction(player, type, choice) {
     // the Move (Seeker: { from, to, count })
     if (type == "harvester" && choice != null) { setPlayerResource(player, choice, (player[choice + "Value"] || 0) + 1); }
     if (type == "protector") { getSystemIds().forEach(id => { const ships = getShips(id, player.number); if (ships.damaged > 0) { setShips(id, player.number, ships.fresh + ships.damaged, 0); } }); }
-    if (type == "warrior" && choice != null) { Object.keys(getSystem(choice).ships).map(Number).forEach(number => { const ships = getShips(choice, number); setShips(choice, number, ships.fresh, 0); }); }
+    // Warrior: "Destroy all damaged ships in one system": players' and Imperial ones
+    if (type == "warrior" && choice != null) {
+        Object.keys(getSystem(choice).ships).map(Number).forEach(number => { const ships = getShips(choice, number); setShips(choice, number, ships.fresh, 0); });
+        if (getSystem(choice).imperial != null) { setImperial(choice, getImperial(choice).fresh, 0); }
+    }
     if (type == "seeker" && choice != null && choice.from != null) { moveShips(choice.from, choice.to, player.number, choice.count || 0, choice.damaged || 0); }
     players.forEach(syncPanelFromBoard);
 }
@@ -681,8 +723,9 @@ function getGolemPanelHtml(player) {
     if (!hasGolemsInPlay()) { return ""; }
     const n = player.number;
     const hearth = hasFate(player, 5);
+    // Its name only: its type is set when it becomes known, not by tapping (the user)
     const chips = getGolems(player).map((golem, index) => "<span class=\"golemchip" + (golem.awake ? " awake" : "") + "\" id=\"golem_" + n + "_" + index + "\">"
-        + "<a href=\"#\" class=\"text-reset text-decoration-none\" onclick=\"cycleGolemType(" + n + ", " + index + "); return false;\" title=\"Tap to set which Golem\">" + getGolemName(golem) + "</a>"
+        + "<span>" + getGolemName(golem) + "</span>"
         + " <span class=\"side\">" + (golem.awake ? "Awake" : "Sleeping") + "</span>"
         + "<button type=\"button\" onclick=\"" + (golem.awake ? "showGolemSpend(" + n + ", " + index + ")" : "flipGolem(" + n + ", " + index + ")") + "\">" + (golem.awake ? "Spent" : "Flip") + "</button></span>").join("");
     // Only Golems no one holds, and none once all 4 are held

@@ -11,6 +11,8 @@
 let roundEvent = null;
 
 registerCampaignHook("beforeScoring", carryOn => {
+    // The initiative is settled for the round: the Partisan's Sow Division (fatebots.js)
+    if (typeof settleSowDivision == "function") { settleSowDivision(); }
     ensureCouncilInCourt();
     const securer = (campaign.councilSecuredBy != null) ? getPlayer(campaign.councilSecuredBy) : null;
     if (securer == null && getEventsPlayedThisRound().length == 0) { return undefined; }

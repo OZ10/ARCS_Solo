@@ -344,7 +344,14 @@ function applyFateBoardStep(player, where) {
             // The Caretaker's Golems leave the board for Golem Hearth, and are counted on its panel
             let taken = 0;
             (where.systems || []).forEach(id => { const tokens = getTokens(id); const left = tokens.filter(token => token.kind != "golem"); taken += tokens.length - left.length; getSystem(id).tokens = left; });
-            if (taken > 0) { stepCampaign("golems", n, taken); }
+            // Golem Beacon: "Flip these Golems to Awake if you are winning a declared ambition"
+            if (taken > 0) {
+                const awake = typeof isWinningDeclaredAmbition == "function" && isWinningDeclaredAmbition(player);
+                for (let i = 0; i < taken; i++) { getGolems(player).push({ type: null, awake: awake }); }
+                getCampaignPlayer(player).golems = getGolems(player).length;
+                getCampaignPlayer(player).golemsSeen = getCampaignPlayer(player).golems;
+                showCampaignPanel(player);
+            }
             break;
         }
         case "fate:witness": {

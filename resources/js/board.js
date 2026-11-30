@@ -694,7 +694,9 @@ function getTaxableCities(playerNumber) {
     // A campaign Lord taxes any city in its Fiefs (campaign/fiefs.js)
     const withFiefs = typeof addFiefCities == "function" ? addFiefCities(playerNumber, withLeaders) : withLeaders;
     // A Flagship's Control Array in a gate: any city in its cluster (campaign/flagships.js)
-    return typeof addControlArrayCities == "function" ? addControlArrayCities(playerNumber, withFiefs) : withFiefs;
+    const withControl = typeof addControlArrayCities == "function" ? addControlArrayCities(playerNumber, withFiefs) : withFiefs;
+    // The Steward's Imperial Authority: any city the Empire controls (campaign/fatebots.js)
+    return typeof addImperialAuthorityCities == "function" ? addImperialAuthorityCities(playerNumber, withControl) : withControl;
 }
 
 // The setup cards (rulebook p.4-5): the clusters out of play, and each seat's A, B and C systems.
