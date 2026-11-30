@@ -615,7 +615,7 @@ registerCampaignHook("ambitionsScored", results => {
 
 const golemTypes = {
     warrior: { name: "Warrior", action: "destroy all damaged ships in one system" },
-    protector: { name: "Protector", action: "repair your damaged ships" },
+    protector: { name: "Protector", action: "repair any ships of your choice" },
     seeker: { name: "Seeker", action: "Catapult move from one system" },
     harvester: { name: "Harvester", action: "gain any resource" }
 };
@@ -656,10 +656,16 @@ function getGolemName(golem) {
     return golem.type != null ? golemTypes[golem.type].name : "Golem";
 }
 
+function isOnHearth(player, golem) {
+    // Only Golems the Caretaker takes from the map sit on Golem Hearth; any passed or stolen to it fill
+    // its resource slots like anyone's (the user, 2026-11-30). Older saves: the Caretaker's are on it
+    return golem.hearth === true || (golem.hearth == null && hasFate(player, 5));
+}
+
 function getSlotGolems(player) {
-    // Golems in its resource slots: not the Caretaker's, which are on Golem Hearth
+    // Golems in its resource slots: not the ones on Golem Hearth
     if (typeof campaign == "undefined" || campaign == null || campaign.players == null || campaign.players[player.number] == null) { return 0; }
-    return hasFate(player, 5) ? 0 : getGolems(player).length;
+    return getGolems(player).filter(golem => !isOnHearth(player, golem)).length;
 }
 
 function hasGolemsInPlay() {
@@ -695,17 +701,59 @@ function passGolem(from, index, toNumber) {
     if (golem == null) { return; }
     golem.awake = false;
     const to = toNumber != null ? getPlayer(toNumber) : null;
+    // Into a Rival's empty resource slot, the Caretaker's too. Kept, it stays where it was
+    if (to != null) { golem.hearth = false; }
     if (to != null && campaign.players[to.number] != null) { getGolems(to).push(golem); getCampaignPlayer(to).golems = getGolems(to).length; } else { list.push(golem); }
     getCampaignPlayer(from).golems = list.length;
     showCampaignPanel(from);
     if (to != null) { showCampaignPanel(to); }
 }
 
+// Raids: Golems are stolen like resources (the Golems card); on Golem Hearth each costs 2 keys. A
+// stolen one goes into the raider's resource slot as it is, Awake or Sleeping
+
+function getGolemRaidWants(attacker, defender) {
+    if (typeof campaign == "undefined" || campaign == null || campaign.players[defender.number] == null || campaign.players[attacker.number] == null) { return []; }
+    return getGolems(defender).map((golem, index) => {
+        const hearth = isOnHearth(defender, golem);
+        // Worth most to a Caretaker (Find the Golems), and taking the Caretaker's denies it; an Awake one has an action
+        const need = hasFate(attacker, 5) ? 2 : (golem.awake || hasFate(defender, 5)) ? 1 : 0;
+        return { id: "golem:" + (golem.type || "i" + index), golem: true, name: getGolemName(golem) + " Golem" + (golem.awake ? " (Awake)" : ""), keys: hearth ? 2 : null, need: need,
+            note: "Golem, " + (hearth ? "2 keys on Golem Hearth" : "in a resource slot") };
+    });
+}
+
+function stealGolem(from, to, id) {
+    const key = id.split(":")[1];
+    const list = getGolems(from);
+    const index = list.findIndex((golem, at) => (golem.type || "i" + at) == key);
+    if (index < 0) { return; }
+    const golem = list.splice(index, 1)[0];
+    golem.hearth = false;
+    getGolems(to).push(golem);
+    getCampaignPlayer(from).golems = list.length;
+    getCampaignPlayer(to).golems = getGolems(to).length;
+    showCampaignPanel(from);
+    showCampaignPanel(to);
+}
+
 function applyGolemAction(player, type, choice) {
     // Its action on the board and panels. choice: the resource (Harvester), the system (Warrior), or
     // the Move (Seeker: { from, to, count })
     if (type == "harvester" && choice != null) { setPlayerResource(player, choice, (player[choice + "Value"] || 0) + 1); }
-    if (type == "protector") { getSystemIds().forEach(id => { const ships = getShips(id, player.number); if (ships.damaged > 0) { setShips(id, player.number, ships.fresh + ships.damaged, 0); } }); }
+    // Protector: "Repair any ships of your choice (also 1 Upgrade or Armor with a Flagship)". choice:
+    // ["system|owner", "system|imperial", "flag|player|slot|part"], or null for a bot's own (and the
+    // Empire's, as a Regent)
+    if (type == "protector") {
+        const picks = Array.isArray(choice) ? choice : getProtectorDefaults(player);
+        picks.forEach(pick => {
+            const [first, second, slot, part] = pick.split("|");
+            if (first == "flag") { const owner = getPlayer(Number(second)); if (owner != null && typeof repairFlagshipPiece == "function") { repairFlagshipPiece(owner, slot, part); } return; }
+            if (second == "imperial") { const imperial = getImperial(first); setImperial(first, imperial.fresh + imperial.damaged, 0); return; }
+            const ships = getShips(first, Number(second));
+            if (ships.damaged > 0) { setShips(first, Number(second), ships.fresh + ships.damaged, 0); }
+        });
+    }
     // Warrior: "Destroy all damaged ships in one system": players' and Imperial ones
     if (type == "warrior" && choice != null) {
         Object.keys(getSystem(choice).ships).map(Number).forEach(number => { const ships = getShips(choice, number); setShips(choice, number, ships.fresh, 0); });
@@ -722,20 +770,41 @@ let golemAdding = null;
 function getGolemPanelHtml(player) {
     if (!hasGolemsInPlay()) { return ""; }
     const n = player.number;
-    const hearth = hasFate(player, 5);
-    // Its name only: its type is set when it becomes known, not by tapping (the user)
-    const chips = getGolems(player).map((golem, index) => "<span class=\"golemchip" + (golem.awake ? " awake" : "") + "\" id=\"golem_" + n + "_" + index + "\">"
+    const caretaker = hasFate(player, 5);
+    const golems = getGolems(player);
+    // Its name only: its type is set when it becomes known, not by tapping (the user). The ✕ discards it
+    const chip = (golem, index) => "<span class=\"golemchip" + (golem.awake ? " awake" : "") + "\" id=\"golem_" + n + "_" + index + "\">"
         + "<span>" + getGolemName(golem) + "</span>"
         + " <span class=\"side\">" + (golem.awake ? "Awake" : "Sleeping") + "</span>"
-        + "<button type=\"button\" onclick=\"" + (golem.awake ? "showGolemSpend(" + n + ", " + index + ")" : "flipGolem(" + n + ", " + index + ")") + "\">" + (golem.awake ? "Spent" : "Flip") + "</button></span>").join("");
+        + "<button type=\"button\" onclick=\"" + (golem.awake ? "showGolemSpend(" + n + ", " + index + ")" : "flipGolem(" + n + ", " + index + ")") + "\">" + (golem.awake ? "Spent" : "Flip") + "</button>"
+        + "<button type=\"button\" class=\"x\" id=\"golemDiscard_" + n + "_" + index + "\" aria-label=\"Discard\" onclick=\"showGolemDiscard(" + n + ", " + index + ")\"><i class=\"bi bi-x-lg\"></i></button></span>";
+    const onHearth = golems.map((golem, index) => isOnHearth(player, golem) ? chip(golem, index) : "").join("");
+    const inSlots = golems.map((golem, index) => isOnHearth(player, golem) ? "" : chip(golem, index)).join("");
     // Only Golems no one holds, and none once all 4 are held
     const canAdd = getHeldGolems().length < golemTypeOrder.length - 1 && getFreeGolemTypes().length > 0;
+    const plus = canAdd ? "<button type=\"button\" class=\"brchip\" onclick=\"golemAdding = " + n + "; showCampaignPanel(getPlayer(" + n + "))\">+ Golem</button>" : "";
     const adding = golemAdding == n && canAdd ? "<div class=\"favors\">" + getFreeGolemTypes().map(type => "<button type=\"button\" class=\"brchip\" onclick=\"addGolem(" + n + ", '" + type + "')\">" + golemTypes[type].name + "</button>").join("")
         + "<button type=\"button\" class=\"brchip\" onclick=\"golemAdding = null; showCampaignPanel(getPlayer(" + n + "))\">Cancel</button></div>" : "";
+    // A Golem taken from the map whose type isn't known yet: which is it (the user's mock-up B)
+    const unknown = golems.findIndex(golem => golem.type == null);
+    const asking = unknown < 0 ? "" : "<div class=\"mx-3 small text-center\">Which Golem is it? Look at its Awake side.</div><div class=\"favors\" id=\"golemWhich_" + n + "\">"
+        + getFreeGolemTypes(golems[unknown]).map(type => "<button type=\"button\" class=\"brchip\" onclick=\"setGolemType(" + n + ", " + unknown + ", '" + type + "')\">" + golemTypes[type].name + "</button>").join("") + "</div>";
     // In the panel's own style: chips like the Fate chips, its text colour, centred (the user)
-    return "<div class=\"favors golemrow\"><span class=\"lbl\">" + (hearth ? "Golems on Golem Hearth" : "Golems") + "</span>" + (chips || "<span class=\"golemnone\">none</span>")
-        + (canAdd ? "<button type=\"button\" class=\"brchip\" onclick=\"golemAdding = " + n + "; showCampaignPanel(getPlayer(" + n + "))\">+ Golem</button>" : "") + "</div>" + adding
-        + "<div class=\"mx-3 mb-2 small text-center golemnote\">" + (hearth ? "On Golem Hearth, not in its resource slots. Spent ones go Sleeping into a Rival's empty slot." : "Each fills one of its resource slots. A Crisis flips them Awake.") + "</div>";
+    const row = (label, chips, more) => "<div class=\"favors golemrow\"><span class=\"lbl\">" + label + "</span>" + (chips || "<span class=\"golemnone\">none</span>") + more + "</div>";
+    const rows = caretaker
+        ? row("Golems on Golem Hearth", onHearth, inSlots == "" ? plus : "") + (inSlots != "" ? row("Golems in resource slots", inSlots, plus) : "")
+        : row("Golems", inSlots + onHearth, plus);
+    return rows + adding + asking
+        + "<div class=\"mx-3 mb-2 small text-center golemnote\">" + (caretaker ? "Golems taken from the map sit on Golem Hearth; any passed to it fill its resource slots. Spent ones go Sleeping into a Rival's empty slot." : "Each fills one of its resource slots. A Crisis flips them Awake.") + "</div>";
+}
+
+function setGolemType(number, index, type) {
+    // Once known: a Golem taken from the map, turned over
+    const golem = getGolems(getPlayer(number))[index];
+    if (golem == null || !getFreeGolemTypes(golem).includes(type)) { return; }
+    golem.type = type;
+    showAllGolemPanels();
+    SaveAllSettings();
 }
 
 function showAllGolemPanels() {
@@ -760,32 +829,173 @@ function flipGolem(number, index) {
     SaveAllSettings();
 }
 
-function cycleGolemType(number, index) {
-    const golem = getGolems(getPlayer(number))[index];
-    if (golem == null) { return; }
-    // The next type no one else holds (or unknown again)
-    const free = [null].concat(getFreeGolemTypes(golem));
-    golem.type = free[(free.indexOf(golem.type) + 1) % free.length];
-    showAllGolemPanels();
-    SaveAllSettings();
-}
-
 // Spending one by hand: a human player's prelude, or the panel's Spent button (the user's mock-up)
 
 let golemSpend = null;
 
 function getGolemPreludeRows(player) {
-    // Your prelude row: spend an Awake Golem
+    // Your prelude row: spend an Awake Golem. Stone-Speakers, once you've declared an ambition
     if (!player.isHuman || typeof campaign == "undefined" || campaign == null || campaign.players[player.number] == null) { return []; }
+    const stone = player.stoneSpeakersOffer && player.stoneSpeakers == null
+        ? [getTurnRow("<i class=\"bi bi-person-vcard\"></i>", "Stone-Speakers: end your turn now", "Take any Golems from Rivals, then roll the event die and resolve Crises if you roll one",
+            "<button type=\"button\" class=\"btn btn-outline-primary btn-sm turnact\" id=\"stoneSpeakersStart\" onclick=\"returnToTurnWindow = true; closeTurnWindow(() => showStoneSpeakers(" + player.number + "))\">Use</button>")] : [];
     const awake = getGolems(player).map((golem, index) => ({ golem: golem, index: index })).filter(item => item.golem.awake);
-    if (awake.length == 0) { return []; }
-    return [getTurnRow("<i class=\"bi bi-gem\"></i>", "Spend an Awake Golem for its action", awake.map(item => getGolemName(item.golem)).join(", ") + ". Then it goes Sleeping into a Rival's empty resource slot",
-        "<button type=\"button\" class=\"btn btn-outline-primary btn-sm turnact\" id=\"golemSpendStart\" onclick=\"returnToTurnWindow = true; closeTurnWindow(() => showGolemSpend(" + player.number + ", " + awake[0].index + "))\">Spend</button>")];
+    if (awake.length == 0) { return stone; }
+    return stone.concat([getTurnRow("<i class=\"bi bi-gem\"></i>", "Spend an Awake Golem for its action", awake.map(item => getGolemName(item.golem)).join(", ") + ". Then it goes Sleeping into a Rival's empty resource slot",
+        "<button type=\"button\" class=\"btn btn-outline-primary btn-sm turnact\" id=\"golemSpendStart\" onclick=\"returnToTurnWindow = true; closeTurnWindow(() => showGolemSpend(" + player.number + ", " + awake[0].index + "))\">Spend</button>")]);
+}
+
+// Stone-Speakers (the Caretaker's Guild card): "When you declare an ambition, you may end your turn
+// immediately. If you do, take any Golems from Rivals, then roll the event die and resolve Crises if
+// you roll it. (Don't resolve Edicts.)" Taken Golems fill its resource slots (the user)
+
+const stoneSpeakersCard = 208;
+let stoneSpeakers = null;
+
+registerCampaignHook("ambitionDeclared", player => {
+    if (!(player.guildCards || []).includes(stoneSpeakersCard)) { return undefined; }
+    if (player.isHuman) { player.stoneSpeakersOffer = true; return undefined; }
+    // A bot ends its turn for the Golems when Rivals hold 2 or more, or 1 and its card's actions are of little use
+    const rivalGolems = getStoneSpeakersGolems(player);
+    const card = playedCardList.find(played => played.playedByPlayerNumber == player.number);
+    const useful = card != null && typeof getUsefulActionCount == "function" ? getUsefulActionCount(player, card) : 9;
+    if (rivalGolems.length >= 2 || (rivalGolems.length == 1 && useful <= 1)) {
+        useStoneSpeakers(player, rivalGolems.map(item => item.from.number + "|" + item.id),
+            rivalGolems.length >= 2 ? "Its Rivals hold " + rivalGolems.length + " Golems: each counts when it wins an ambition." : "Its card's actions are of little use, and a Rival holds a Golem.");
+    }
+    return undefined;
+});
+
+function getStoneSpeakersGolems(player) {
+    // [{ from, id, golem }] every Golem its Rivals hold
+    return players.filter(other => other !== player && campaign.players[other.number] != null)
+        .flatMap(other => getGolems(other).map((golem, index) => ({ from: other, id: "golem:" + (golem.type || "i" + index), golem: golem })));
+}
+
+function showStoneSpeakers(number) {
+    const player = getPlayer(number);
+    if (stoneSpeakers == null || stoneSpeakers.number != number) { stoneSpeakers = { number: number, picks: getStoneSpeakersGolems(player).map(item => item.from.number + "|" + item.id) }; }
+    const rivals = players.filter(other => other !== player && campaign.players[other.number] != null);
+    const rows = rivals.flatMap(other => {
+        const held = getStoneSpeakersGolems(player).filter(item => item.from === other);
+        if (held.length == 0) { return ["<button type=\"button\" class=\"btn btn-sm btn-outline-secondary\" disabled>" + getPlayerTag(other) + " &middot; none</button>"]; }
+        return held.map(item => { const key = other.number + "|" + item.id; const on = stoneSpeakers.picks.includes(key);
+            return "<button type=\"button\" class=\"btn btn-sm " + (on ? "btn-secondary" : "btn-outline-secondary") + "\" id=\"stoneTake_" + key.replace(/[|:]/g, "_") + "\" onclick=\"toggleStoneSpeakersPick('" + key + "')\">" + getPlayerTag(other) + " &middot; " + getGolemName(item.golem) + ", " + (item.golem.awake ? "Awake" : "Sleeping") + "</button>"; });
+    });
+    const declared = declaredAmbitions[declaredAmbitions.length - 1];
+    showCampaignWindow("Stone-Speakers", "<p class=\"mb-2\">You declared " + (declared != null ? "<b>" + capitalise(declared) + "</b>" : "an ambition") + ". Stone-Speakers: you may end your turn now. If you do, take any Golems from Rivals, then roll the event die and resolve Crises if you roll one (not Edicts).</p>"
+        + "<div class=\"turnsection\"><div class=\"turnlabel\">Take Golems from Rivals</div><div class=\"d-grid gap-1 mb-1\">" + rows.join("") + "</div>"
+        + "<div class=\"small text-secondary\">They go into your resource slots, as they are.</div></div>"
+        + "<div class=\"d-grid gap-2 mt-2\"><button type=\"button\" class=\"btn btn-primary\" id=\"stoneSpeakersEnd\" onclick=\"useStoneSpeakers(getPlayer(" + number + "), stoneSpeakers.picks)\">End my turn: " + (stoneSpeakers.picks.length > 0 ? "take them and roll" : "roll") + "</button>"
+        + "<button type=\"button\" class=\"btn btn-outline-secondary\" onclick=\"stoneSpeakers = null; closeCampaignWindow()\">Carry on with my turn</button></div>", player);
+}
+
+function toggleStoneSpeakersPick(key) {
+    stoneSpeakers.picks = stoneSpeakers.picks.includes(key) ? stoneSpeakers.picks.filter(pick => pick != key) : stoneSpeakers.picks.concat(key);
+    showStoneSpeakers(stoneSpeakers.number);
+}
+
+function useStoneSpeakers(player, picks, why = null) {
+    // Its turn ends: the Golems taken, then the event die
+    const taken = [];
+    // Each key "rival|golem:type": taken one at a time, as taking changes the lists
+    picks.forEach(key => {
+        const [from, id] = key.split("|");
+        const rival = getPlayer(Number(from));
+        const golem = getGolems(rival).find((item, at) => "golem:" + (item.type || "i" + at) == id);
+        if (golem == null) { return; }
+        taken.push("Player " + rival.number + "'s " + getGolemName(golem));
+        stealGolem(rival, player, id);
+    });
+    const dice = rollEventDice();
+    player.stoneSpeakers = { ended: true, taken: taken, dice: dice, resolved: !dice.crisis, why: why };
+    stoneSpeakers = null;
+    SaveAllSettings();
+    if (player.isHuman) {
+        showCampaignWindow("Stone-Speakers", getStoneSpeakersResultHtml(player) + (dice.crisis
+            ? "<button type=\"button\" class=\"btn btn-primary w-100\" id=\"stoneCrises\" onclick=\"startStoneSpeakersCrises(" + player.number + ")\">Resolve the Crises</button>"
+            : "<button type=\"button\" class=\"btn btn-primary w-100\" id=\"stoneDone\" onclick=\"closeCampaignWindow()\">OK: your turn ends</button>"), player);
+    }
+}
+
+function getStoneSpeakersResultHtml(player) {
+    const dice = player.stoneSpeakers.dice;
+    const you = player.isHuman ? "You" : "Player " + player.number;
+    return "<div class=\"turnsection\"><div class=\"setstep\"><span class=\"setnum\">&#10003;</span><span>" + (player.stoneSpeakers.taken.length > 0 ? you + " took " + player.stoneSpeakers.taken.join(", ") + " into " + (player.isHuman ? "your" : "its") + " resource slots." : you + " took no Golems.") + "</span></div></div>"
+        + "<div class=\"turnsection\"><div class=\"turnlabel\">The app rolled</div><div class=\"mb-1\">" + getDiceHtml(dice) + "</div><div>" + (dice.crisis ? "<b>A Crisis.</b> Rolled cluster " + dice.cluster + ", rolled symbol " + planetSymbols[dice.symbol] + "." : "<b>An Edict</b>: nothing happens.") + "</div></div>"
+        + (dice.crisis && !player.stoneSpeakers.resolved ? "<p class=\"small mb-2\">Resolve the Crises as at the end of a round: the Blight, then Fate cards, then the Court. Players' Golems flip Awake.</p>" : "");
+}
+
+function startStoneSpeakersCrises(number) {
+    // The Crises window, mid-turn: its own event, so nothing of the round's end is touched
+    const player = getPlayer(number);
+    roundEvent = { kind: "stone", player: player, dice: player.stoneSpeakers.dice, carryOn: null };
+    startCrises();
+}
+
+function finishStoneSpeakersCrises() {
+    const player = roundEvent.player;
+    roundEvent = null;
+    if (player.stoneSpeakers != null) { player.stoneSpeakers.resolved = true; }
+    players.forEach(showCampaignPanel);
+    SaveAllSettings();
+    returnToTurnWindow = true;
+    closeCampaignWindow();
+    whenWindowsClosed(openTurnWindow);
+}
+
+function getStoneSpeakersTurnHtml(player) {
+    // Its turn window once it has ended its turn: what happened, and the Crises to resolve
+    if (player.stoneSpeakers == null || !player.stoneSpeakers.ended) { return null; }
+    const html = getStoneSpeakersResultHtml(player)
+        + (!player.stoneSpeakers.resolved ? "<button type=\"button\" class=\"btn btn-primary w-100 mb-2\" id=\"stoneCrisesTurn\" onclick=\"returnToTurnWindow = true; closeTurnWindow(() => startStoneSpeakersCrises(" + player.number + "))\">Resolve the Crises</button>" : "")
+        + "<p class=\"small text-secondary mb-0\">" + (player.stoneSpeakers.why ? player.stoneSpeakers.why + " " : "") + (player.isHuman ? "Your" : "Its") + " turn has ended: no prelude and no actions. Tap Done.</p>";
+    return getTurnSection("Stone-Speakers: " + (player.isHuman ? "your" : "its") + " turn ends", html);
 }
 
 function showGolemSpend(number, index) {
-    const player = getPlayer(number);
     golemSpend = { number: number, index: index, choice: null, to: undefined };
+    if (getGolems(getPlayer(number))[index] != null && getGolems(getPlayer(number))[index].type == "protector") { golemSpend.choice = getProtectorDefaults(getPlayer(number)); }
+    renderGolemSpend();
+}
+
+function showGolemDiscard(number, index) {
+    // Discarded (the Golems card: "can be discarded ... like resources"): no action, and it isn't
+    // spent, so no objective advances. It goes Sleeping into a Rival's empty slot like a spent one
+    golemSpend = { number: number, index: index, choice: null, to: undefined, discard: true };
+    renderGolemSpend();
+}
+
+function getProtectorPieces() {
+    // Everything a Protector could repair: [{ key, system, label, count }]
+    const rows = [];
+    getSystemIds().forEach(id => {
+        Object.keys(getSystem(id).ships).map(Number).forEach(owner => { const damaged = getShips(id, owner).damaged; if (damaged > 0) { rows.push({ key: id + "|" + owner, system: id, owner: owner, label: getSystemName(id) + " &middot; Player " + owner, count: damaged }); } });
+        if (getSystem(id).imperial != null && getImperial(id).damaged > 0) { rows.push({ key: id + "|imperial", system: id, owner: "imperial", label: getSystemName(id) + " &middot; <span class=\"imperialtag\" style=\"padding:0 6px;border-radius:4px\">Imperial</span>", count: getImperial(id).damaged }); }
+    });
+    return rows;
+}
+
+function getProtectorFlagshipPieces() {
+    // Damaged Flagship Upgrades and Armor: it repairs 1 of them
+    if (typeof getFlagshipDamagedPieces != "function") { return []; }
+    return players.filter(owner => typeof hasFlagship == "function" && hasFlagship(owner)).flatMap(owner => getFlagshipDamagedPieces(owner)
+        .map(piece => ({ key: "flag|" + owner.number + "|" + piece.slot + "|" + piece.part, label: "Player " + owner.number + "'s Flagship &middot; " + piece.name + " " + (piece.part == "armor" ? "Armor" : "Upgrade") })));
+}
+
+function getProtectorDefaults(player) {
+    // What it repairs unless told otherwise: its own ships, and the Empire's as a Regent; never a Rival's.
+    // Its own Flagship's first damaged piece
+    const own = getProtectorPieces().filter(row => row.owner === player.number || (row.owner == "imperial" && isRegent(player))).map(row => row.key);
+    const flag = getProtectorFlagshipPieces().find(row => row.key.startsWith("flag|" + player.number + "|"));
+    return flag != null ? own.concat(flag.key) : own;
+}
+
+function toggleProtectorPick(key) {
+    const picks = Array.isArray(golemSpend.choice) ? golemSpend.choice : [];
+    if (picks.includes(key)) { golemSpend.choice = picks.filter(pick => pick != key); }
+    // Only 1 Flagship Upgrade or Armor
+    else { golemSpend.choice = (key.startsWith("flag|") ? picks.filter(pick => !pick.startsWith("flag|")) : picks).concat(key); }
     renderGolemSpend();
 }
 
@@ -794,18 +1004,31 @@ function renderGolemSpend() {
     const golems = getGolems(player);
     const golem = golems[golemSpend.index];
     if (golem == null) { closeCampaignWindow(); return; }
+    const discard = golemSpend.discard === true;
     const button = (label, onclick, active, disabled = false, id = "") => "<button type=\"button\" class=\"btn btn-sm " + (active ? "btn-secondary" : "btn-outline-secondary") + "\"" + (id ? " id=\"" + id + "\"" : "") + (disabled ? " disabled" : " onclick=\"" + onclick + "\"") + ">" + label + "</button>";
+    let html = "";
     // Which Golem: its Awake ones
-    let html = "<p class=\"mb-2\">Spend an Awake Golem for its action, in your prelude:</p><div class=\"d-flex flex-wrap gap-1 mb-2\">"
-        + golems.map((item, at) => item.awake ? button(getGolemName(item), "golemSpend.index = " + at + "; golemSpend.choice = null; renderGolemSpend()", at == golemSpend.index, false, "golemPick_" + at) : "").join("") + "</div>";
+    if (discard) {
+        html += "<p class=\"mb-2\">Discard your " + (golem.awake ? "Awake" : "Sleeping") + " <b>" + getGolemName(golem) + "</b>" + (isOnHearth(player, golem) ? " from Golem Hearth" : " to free its resource slot") + ". It isn't spent, so it takes no action and no objective advances.</p>";
+    } else {
+        html += "<p class=\"mb-2\">Spend an Awake Golem for its action, in your prelude:</p><div class=\"d-flex flex-wrap gap-1 mb-2\">"
+            + golems.map((item, at) => item.awake ? button(getGolemName(item), "golemSpend.index = " + at + "; golemSpend.choice = getGolems(getPlayer(" + player.number + "))[" + at + "].type == 'protector' ? getProtectorDefaults(getPlayer(" + player.number + ")) : null; renderGolemSpend()", at == golemSpend.index, false, "golemPick_" + at) : "").join("") + "</div>";
+    }
     const type = golem.type;
     if (type == null) {
-        html += "<div class=\"small text-secondary mb-2\">Which Golem is it?</div><div class=\"d-flex flex-wrap gap-1 mb-2\">" + getFreeGolemTypes(golem).map(key => button(golemTypes[key].name, "getGolems(getPlayer(" + player.number + "))[" + golemSpend.index + "].type = '" + key + "'; renderGolemSpend()", false)).join("") + "</div>";
-    } else {
+        html += "<div class=\"small text-secondary mb-2\">Which Golem is it?</div><div class=\"d-flex flex-wrap gap-1 mb-2\">" + getFreeGolemTypes(golem).map(key => button(golemTypes[key].name, "getGolems(getPlayer(" + player.number + "))[" + golemSpend.index + "].type = '" + key + "'; " + (key == "protector" ? "golemSpend.choice = getProtectorDefaults(getPlayer(" + player.number + ")); " : "") + "renderGolemSpend()", false)).join("") + "</div>";
+    } else if (!discard) {
         html += "<div class=\"mb-2\"><b>" + golemTypes[type].name + "</b>: " + golemTypes[type].action + "</div>";
         if (type == "harvester") { html += "<div class=\"d-flex flex-wrap gap-1 mb-2\">" + preludeResources.map(resource => button(getGameIcon(resource) + " " + preludeResourceNames[resource], "golemSpend.choice = '" + resource + "'; renderGolemSpend()", golemSpend.choice == resource, false, "golemRes_" + resource)).join("") + "</div>"; }
+        if (type == "protector") {
+            const picks = Array.isArray(golemSpend.choice) ? golemSpend.choice : [];
+            const rows = getProtectorPieces().map(row => ({ ...row, label: row.label + "<small>" + row.count + " damaged</small>" })).concat(getProtectorFlagshipPieces().map(row => ({ ...row, label: row.label + "<small>Repair 1 Upgrade or Armor</small>" })));
+            html += "<div class=\"turnsection\"><div class=\"turnlabel\">Which ships?</div>" + (rows.length == 0 ? "<p class=\"small mb-0\">Nothing on the board is damaged.</p>"
+                : rows.map((row, at) => "<label class=\"setstep\"><input class=\"form-check-input\" type=\"checkbox\" id=\"golemFix_" + at + "\"" + (picks.includes(row.key) ? " checked" : "") + " onchange=\"toggleProtectorPick('" + row.key + "')\"><span>" + row.label + "</span></label>").join("")) + "</div>";
+        }
         if (type == "warrior") {
-            const systems = getSystemIds().filter(id => Object.keys(getSystem(id).ships).some(owner => getShips(id, Number(owner)).damaged > 0));
+            // Imperial ships too
+            const systems = getSystemIds().filter(id => Object.keys(getSystem(id).ships).some(owner => getShips(id, Number(owner)).damaged > 0) || (getSystem(id).imperial != null && getImperial(id).damaged > 0));
             html += systems.length == 0 ? "<div class=\"small text-secondary mb-2\">No damaged ships on the board.</div>"
                 : "<div class=\"d-flex flex-wrap gap-1 mb-2\">" + systems.map(id => button(getSystemShortName(id), "golemSpend.choice = '" + id + "'; renderGolemSpend()", golemSpend.choice == id, false, "golemSys_" + id)).join("") + "</div>";
         }
@@ -829,10 +1052,12 @@ function renderGolemSpend() {
             }).join("") + "</div>";
     }
     const caretaker = getCaretaker();
-    if (caretaker != null && campaign.act == 1) { html += "<div class=\"empirenote mb-2\">Use the Golems: " + (caretaker === player ? "your" : getPlayerTag(caretaker) + "'s") + " objective advances 2.</div>"; }
-    const ready = type != null && golemSpend.to !== undefined && !(type == "harvester" && golemSpend.choice == null && !golemSpend.skip);
-    html += "<button type=\"button\" class=\"btn btn-primary w-100\" id=\"golemSpendDone\"" + (ready ? " onclick=\"confirmGolemSpend()\"" : " disabled") + ">" + (ready ? "Spend the " + golemTypes[type].name : "Choose " + (type == null ? "which Golem" : golemSpend.to === undefined ? "where it goes" : "what it does")) + "</button>";
-    showCampaignWindow("Spend a Golem", html, player);
+    if (!discard && caretaker != null && campaign.act == 1) { html += "<div class=\"empirenote mb-2\">Use the Golems: " + (caretaker === player ? "your" : getPlayerTag(caretaker) + "'s") + " objective advances 2.</div>"; }
+    const ready = type != null && golemSpend.to !== undefined && (discard || !(type == "harvester" && golemSpend.choice == null && !golemSpend.skip));
+    const repairs = type == "protector" && !golemSpend.skip && Array.isArray(golemSpend.choice) ? getProtectorPieces().filter(row => golemSpend.choice.includes(row.key)).reduce((total, row) => total + row.count, 0) : 0;
+    const label = discard ? "Discard the " + golemTypes[type].name : "Spend the " + golemTypes[type].name + (repairs > 0 ? ": repair " + repairs + " ship" + (repairs == 1 ? "" : "s") : "");
+    html += "<button type=\"button\" class=\"btn btn-primary w-100\" id=\"golemSpendDone\"" + (ready ? " onclick=\"confirmGolemSpend()\"" : " disabled") + ">" + (ready ? label : "Choose " + (type == null ? "which Golem" : golemSpend.to === undefined ? "where it goes" : "what it does")) + "</button>";
+    showCampaignWindow(discard ? "Discard a Golem" : "Spend a Golem", html, player);
 }
 
 function confirmGolemSpend() {
@@ -840,6 +1065,14 @@ function confirmGolemSpend() {
     const golem = getGolems(player)[golemSpend.index];
     if (golem == null) { return; }
     const type = golem.type;
+    // Discarded: it only moves on
+    if (golemSpend.discard) {
+        passGolem(player, golemSpend.index, golemSpend.to);
+        golemSpend = null;
+        SaveAllSettings();
+        closeCampaignWindow();
+        return;
+    }
     // Its action, unless skipped
     const skip = golemSpend.skip === true;
     if (!skip) { applyGolemAction(player, type, golemSpend.choice); }
@@ -888,8 +1121,15 @@ function getBotGolemUse(player, golem) {
     // { choice, text, why } or null
     const n = player.number;
     if (golem.type == "protector") {
-        const damaged = getSystemIds().reduce((total, id) => total + getShips(id, n).damaged, 0);
-        return damaged > 0 ? { choice: null, text: "repair its " + damaged + " damaged ship" + (damaged == 1 ? "" : "s"), why: "Damaged ships it can fight with again." } : null;
+        // Its own, and the Empire's as a Regent: never a Rival's (Protector: "any ships of your choice")
+        const picks = getProtectorDefaults(player);
+        const rows = getProtectorPieces().filter(row => picks.includes(row.key));
+        const own = rows.filter(row => row.owner === n).reduce((total, row) => total + row.count, 0);
+        const imperial = rows.filter(row => row.owner == "imperial").reduce((total, row) => total + row.count, 0);
+        const flag = picks.some(pick => pick.startsWith("flag|"));
+        if (own + imperial == 0 && !flag) { return null; }
+        const parts = [own > 0 ? "its " + own + " damaged ship" + (own == 1 ? "" : "s") : null, imperial > 0 ? imperial + " damaged Imperial ship" + (imperial == 1 ? "" : "s") : null, flag ? "1 Flagship piece" : null].filter(part => part != null);
+        return { choice: picks, text: "repair " + parts.join(", "), why: "Damaged ships it can fight with again." };
     }
     if (golem.type == "warrior") {
         const score = id => Object.keys(getSystem(id).ships).map(Number).reduce((total, owner) => total + (owner == n ? -getShips(id, owner).damaged : getShips(id, owner).damaged), 0);

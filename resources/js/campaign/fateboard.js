@@ -347,7 +347,10 @@ function applyFateBoardStep(player, where) {
             // Golem Beacon: "Flip these Golems to Awake if you are winning a declared ambition"
             if (taken > 0) {
                 const awake = typeof isWinningDeclaredAmbition == "function" && isWinningDeclaredAmbition(player);
-                for (let i = 0; i < taken; i++) { getGolems(player).push({ type: null, awake: awake }); }
+                // Their types: told in the Awaken window (a human player) or on the panel (a bot)
+                const types = (where.types || []).slice();
+                for (let i = 0; i < taken; i++) { getGolems(player).push({ type: types.shift() || null, awake: awake, hearth: true }); }
+                if (!player.isHuman) { showMessageToast("Player " + player.number + ": Awaken", "Which Golem" + (taken == 1 ? " is it" : "s are they") + "? Tap " + (taken == 1 ? "it" : "them") + " on its panel: their Awake side shows which."); }
                 getCampaignPlayer(player).golems = getGolems(player).length;
                 getCampaignPlayer(player).golemsSeen = getCampaignPlayer(player).golems;
                 showCampaignPanel(player);

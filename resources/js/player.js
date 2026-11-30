@@ -93,6 +93,9 @@ class player {
     focusReason = null;
     // What Farseers' swap did this turn, as { title, note } (see botFarseersSwap)
     farseersSwap = null;
+    // Stone-Speakers this turn: may use it (a human player), and what it did (campaign/fatebots.js)
+    stoneSpeakersOffer = null;
+    stoneSpeakers = null;
     // What its Leader did this turn, as [{ title, note }] (see leaderrules.js)
     leaderNotes = [];
     // What a bot would build this turn, worked out before asking (#126, see getBuildIntent)
@@ -178,6 +181,9 @@ function resetPlayedThisTurn() {
         player.attackFleetMove = null;
         player.focusReason = null;
         player.farseersSwap = null;
+        // Stone-Speakers (campaign/fatebots.js)
+        player.stoneSpeakersOffer = null;
+        player.stoneSpeakers = null;
         player.buildIntent = null;
         player.outOfShips = null;
         player.agentsOut = null;

@@ -403,7 +403,8 @@ function startCrises() {
     const vox = courtMarket.map(entry => getCourtCard(entry.number)).filter(card => card != null && card.crisis != null);
     const fillDice = text => text.replace(/the rolled cluster/g, "cluster " + dice.cluster).replace(/the rolled symbol/g, "the rolled symbol (" + planetSymbols[dice.symbol] + ")");
     // The Blight Crises on the app's board, once (#85 stage 7c): what to change on the table
-    const key = campaign.act + ":" + roundNumber + ":" + turnNumber;
+    // Stone-Speakers' Crises mid-turn are their own (campaign/fatebots.js)
+    const key = campaign.act + ":" + roundNumber + ":" + turnNumber + (roundEvent.kind == "stone" ? ":stone" + roundEvent.player.number : "");
     if (campaign.blightCrisis == null || campaign.blightCrisis.key != key) {
         campaign.blightCrisis = { key: key, systems: applyBlightCrises() };
         // Players' Golems flip Awake (the Golems card, Golem Hearth's Crisis)
@@ -427,7 +428,7 @@ function startCrises() {
         // The Gate Wraith's Passage Storms, on the app's board (campaign/gatewraith.js)
         + tagPlayerNames(getPassageStormsCrisisHtml())
         + "<p class=\"small text-secondary mt-1 mb-0\">A card that leaves the Court returns its agents, and the Court is refilled.</p></div>"
-        + "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" onclick=\"finishCrises()\">Done: on to scoring</button>", roundEvent.player, true);
+        + "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" onclick=\"finishCrises()\">" + (roundEvent.kind == "stone" ? "Done: the turn ends" : "Done: on to scoring") + "</button>", roundEvent.player, true);
 }
 
 function finishCrises() {
@@ -446,6 +447,7 @@ function finishCrises() {
     const gone = courtMarket.filter(entry => leaving.includes(entry.number)).map(entry => getCourtCard(entry.number).name);
     courtMarket = courtMarket.filter(entry => !leaving.includes(entry.number));
     if (gone.length > 0) { showMessageToast("Crises", gone.join(", ") + " left the Court. Add the replacements in the Court window."); }
+    if (roundEvent.kind == "stone") { finishStoneSpeakersCrises(); return; }
     finishRoundEvent();
 }
 

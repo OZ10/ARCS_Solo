@@ -702,6 +702,14 @@ let lastPreludeKeeps = [];
 function startPrelude(player) {
     // Called once the bot's card is played. The offers are decided once and saved, so a
     // reload shows the same window again until it's answered
+    // Stone-Speakers ended its turn when it declared: no prelude, no Guild actions (campaign/fatebots.js)
+    if (player.stoneSpeakers != null && player.stoneSpeakers.ended) {
+        player.prelude = { offers: [], spent: [] };
+        player.guildActions = { offers: [], spent: [] };
+        SaveAllSettings();
+        openTurnWindow();
+        return;
+    }
     if (player.prelude == null) {
         player.prelude = { offers: getPreludeOffers(player), spent: null };
         player.prelude.keeps = lastPreludeKeeps;

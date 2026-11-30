@@ -729,7 +729,9 @@ function getRaidWants(attacker, defender) {
         resources.forEach(row => { if (getResourceNeed(defender, row.resource) == 2) { row.need = Math.max(row.need, denied); } });
         guildCards.forEach(row => { const card = getCourtCard(row.card); if (card != null && card.resource != null && getResourceNeed(defender, card.resource) == 2) { row.need = Math.max(row.need, denied); } });
     }
-    return filterLeaderRaidWants(attacker, defender, resources.concat(guildCards)).sort((a, b) => b.need - a.need);
+    // A campaign's Golems: like resources, 2 keys each on Golem Hearth (campaign/fatebots.js)
+    const golems = typeof getGolemRaidWants == "function" ? getGolemRaidWants(attacker, defender) : [];
+    return filterLeaderRaidWants(attacker, defender, resources.concat(guildCards)).concat(golems).sort((a, b) => b.need - a.need);
 }
 
 // A raid can steal several things: resources and Guild cards whose keys add up to no more than the
@@ -1202,7 +1204,7 @@ function showBattleResults() {
                             + "<button type=\"button\" class=\"btn btn-outline-secondary\" aria-label=\"One fewer " + want.name + "\" onclick=\"stepStolen(this, -1)\"><i class=\"bi bi-dash-lg\"></i></button>"
                             + "<b>0</b><button type=\"button\" class=\"btn btn-outline-secondary\" aria-label=\"One more " + want.name + "\" onclick=\"stepStolen(this, 1)\"><i class=\"bi bi-plus-lg\"></i></button></div></div>";
                     }
-                    return "<div class=\"stealrow\"><label class=\"flex-fill\" for=\"battleStolen" + index + "\">" + want.name + " <small>(Guild card)</small></label>"
+                    return "<div class=\"stealrow\"><label class=\"flex-fill\" for=\"battleStolen" + index + "\">" + (want.golem ? "<i class=\"bi bi-gem\"></i> " : "") + want.name + " <small>(" + (want.golem ? want.note : "Guild card") + ")</small></label>"
                         + "<input class=\"form-check-input m-0\" type=\"checkbox\" id=\"battleStolen" + index + "\" value=\"" + want.id + "\"></div>";
                 }).join("") + "</div>";
         }
@@ -1245,7 +1247,7 @@ function getRaidResultHtml() {
         + "<p class=\"small text-muted mb-1 text-center\">" + (battle.keysRolled == 0 ? "Set the keys rolled with + and &minus;. " : "")
         + "It takes what it wants most that adds up to " + battle.keysRolled + " key" + (battle.keysRolled == 1 ? "" : "s") + " or fewer. Untick anything it didn't take.</p>"
         + "<div id=\"battleRaidTaken\">" + items.map((row, index) => "<div class=\"raidrow\"><input class=\"form-check-input m-0\" type=\"checkbox\" id=\"battleTaken" + index + "\"" + (battle.raidTaken[index] ? " checked" : "") + " onchange=\"toggleRaidTaken(" + index + ")\">"
-            + "<label class=\"raidname\" for=\"battleTaken" + index + "\">" + (row.resource != null ? getGameIcon(row.resource) + " " : "") + getRaidRowName(row) + "<small>" + row.keys + " key" + (row.keys == 1 ? "" : "s")
+            + "<label class=\"raidname\" for=\"battleTaken" + index + "\">" + (row.resource != null ? getGameIcon(row.resource) + " " : row.id.startsWith("golem:") ? "<i class=\"bi bi-gem\"></i> " : "") + getRaidRowName(row) + "<small>" + row.keys + " key" + (row.keys == 1 ? "" : "s")
             + (!battle.raidTaken[index] && row.keys > battle.keysRolled - used ? ": no keys left" : "") + "</small></label></div>").join("") + "</div>"
         + "<div class=\"raidtotal\">" + (taken.length > 0 ? "Steals <b>" + getRaidItemsText(taken) + "</b> (" + used + " of " + battle.keysRolled + " keys). Save the results moves them on the panels." : "Steals nothing.") + "</div>";
 }
@@ -1379,6 +1381,8 @@ function applyBattleResults() {
         if (stolen.resource != null) {
             adjustCounter(defender, stolen.resource, -1);
             adjustCounter(attacker, stolen.resource, 1);
+        } else if (stolen.id.startsWith("golem:")) {
+            stealGolem(defender, attacker, stolen.id);
         } else {
             const number = parseInt(stolen.id.split(":")[1]);
             defender.guildCards = defender.guildCards.filter(card => card != number);

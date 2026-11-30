@@ -118,12 +118,57 @@ function confirmFateAction(kind, index) {
     const option = fateWindowPlaces[index];
     const action = fateCardActions.find(item => item[0] == kind);
     if (option == null || action == null) { return; }
+    // Awaken: which Golems they are first (the user's mock-up A)
+    if (kind == "awaken" && option.where.types == null) { awakenPick = { index: index, types: [] }; renderAwakenPick(); return; }
     applyFateBoardStep(player, option.where);
     // What the card gives besides the board: a Bunker's Captive, a Witness's Psionic
     if (kind == "bunker") { setPlayerResource(player, "captives", (player.captivesValue || 0) + 1); }
     if (kind == "witness") { setPlayerResource(player, "psionics", player.psionicsValue + 1); }
     recordFateAction(player, kind, action[2], action[1] + ": " + option.label);
     closeLeaderWindow();
+}
+
+// Awaken (Golem Beacon): the Golems you control leave the map for Golem Hearth. Turned over, their
+// Awake side shows which they are; Awake if you're winning a declared ambition
+
+let awakenPick = null;
+
+function renderAwakenPick() {
+    const player = getTurnPlayer();
+    const option = fateWindowPlaces[awakenPick.index];
+    const count = option.where.systems.reduce((total, id) => total + getTokens(id).filter(token => token.kind == "golem").length, 0);
+    const free = getFreeGolemTypes();
+    const need = Math.min(count, free.length);
+    // With only as many left as you take, they're those
+    if (free.length == need && awakenPick.types.length == 0) { awakenPick.types = free.slice(); }
+    const holders = players.filter(other => campaign.players[other.number] != null && getGolems(other).some(golem => golem.type != null))
+        .map(other => (other === player ? "you hold the " : "Player " + other.number + " the ") + getGolems(other).filter(golem => golem.type != null).map(golem => golemTypes[golem.type].name).join(" and "));
+    const awake = isWinningDeclaredAmbition(player);
+    const winning = awake ? declaredAmbitions.find(ambition => ambitionResources[ambition] != null && players.filter(other => other !== player).every(other => ambitionResources[ambition](player) > ambitionResources[ambition](other))) : null;
+    const ready = awakenPick.types.length == need;
+    const names = awakenPick.types.map(type => golemTypes[type].name);
+    showLeaderWindow(player, "Awaken", "<p class=\"mb-2\">You take the " + (count == 1 ? "Golem" : count + " Golems") + " you control at " + option.where.systems.map(id => "<b>" + getSystemName(id) + "</b>").join(" and ") + " onto Golem Hearth.</p>"
+        + "<div class=\"small text-secondary mb-1\">Which " + (count == 1 ? "is it" : "are they") + "? Look at " + (count == 1 ? "its" : "their") + " Awake side. Tap " + need + ":</div>"
+        + "<div class=\"d-flex flex-wrap gap-1 mb-2\">" + free.map(type => "<button type=\"button\" class=\"btn btn-sm " + (awakenPick.types.includes(type) ? "btn-secondary" : "btn-outline-secondary") + "\" id=\"awakenType_" + type + "\" onclick=\"toggleAwakenType('" + type + "')\">" + golemTypes[type].name + "</button>").join("") + "</div>"
+        + (holders.length > 0 ? "<div class=\"small text-secondary mb-2\">Only the Golems no one holds are shown (" + holders.join(", ") + ").</div>" : "")
+        + "<div class=\"empirenote mb-2\">Golem Beacon: " + (awake ? "you're winning <b>" + capitalise(winning) + "</b>, so " + (count == 1 ? "it goes" : "they go") + " on Golem Hearth <b>Awake</b>." : "you aren't winning a declared ambition, so " + (count == 1 ? "it goes" : "they go") + " on Golem Hearth <b>Sleeping</b>.") + "</div>"
+        + "<button type=\"button\" class=\"btn btn-primary w-100\" id=\"awakenDone\"" + (ready ? " onclick=\"confirmAwakenPick()\"" : " disabled") + ">" + (ready ? "Take the " + (names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names[0] || "Golem") : "Choose which Golem" + (need == 1 ? "" : "s")) + "</button>");
+}
+
+function toggleAwakenType(type) {
+    const option = fateWindowPlaces[awakenPick.index];
+    const count = option.where.systems.reduce((total, id) => total + getTokens(id).filter(token => token.kind == "golem").length, 0);
+    if (awakenPick.types.includes(type)) { awakenPick.types = awakenPick.types.filter(item => item != type); }
+    else if (awakenPick.types.length < count) { awakenPick.types.push(type); }
+    renderAwakenPick();
+}
+
+function confirmAwakenPick() {
+    const option = fateWindowPlaces[awakenPick.index];
+    option.where.types = awakenPick.types.slice();
+    const index = awakenPick.index;
+    awakenPick = null;
+    confirmFateAction("awaken", index);
 }
 
 function recordFateAction(player, kind, replaces, text) {

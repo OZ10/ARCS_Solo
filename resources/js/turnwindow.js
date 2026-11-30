@@ -254,6 +254,9 @@ function renderHumanTurn(player) {
     const offered = [];
     let html = getNewsSection();
     if (slotAdvice.length > 0) { html += getTurnSection("Resources gained", getSlotAdviceHtml()); }
+    // Stone-Speakers ended the turn (campaign/fatebots.js)
+    const ended = typeof getStoneSpeakersTurnHtml == "function" ? getStoneSpeakersTurnHtml(player) : null;
+    if (ended != null) { showTurnHtml(player, isYou(player) ? "Your turn" : "Player " + player.number + "'s turn", html + getTurnSection("Card played", getCardHtml(player)) + ended); return; }
     // What your resources and Guild cards can do first (#127)
     const prelude = getPreludeHtml(player);
     if (prelude != "") { html += getTurnSection("Prelude: before your actions", prelude); }
@@ -273,6 +276,9 @@ function renderHumanTurn(player) {
 
 function renderTurn(player) {
     if (player.isHuman) { renderHumanTurn(player); return; }
+    // Stone-Speakers ended its turn (campaign/fatebots.js)
+    const ended = typeof getStoneSpeakersTurnHtml == "function" ? getStoneSpeakersTurnHtml(player) : null;
+    if (ended != null) { showTurnHtml(player, "Player " + player.number + "'s turn", getNewsSection() + getTurnSection("Card played", getCardHtml(player)) + ended); return; }
     // Its Moves where its ships will really stop, on the board as it is now (boardbot.js)
     if (player.turnPlan != null) { refreshBotMoveStops(player); }
     const plan = getTurnPlan(player).map(step => ({ ...step, ...getSplitPlanStep(step, player) }));
