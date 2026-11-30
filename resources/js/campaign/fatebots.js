@@ -746,17 +746,27 @@ function renderGolemSpend() {
                 : "<div class=\"d-flex flex-wrap gap-1 mb-2\">" + systems.map(id => button(getSystemShortName(id), "golemSpend.choice = '" + id + "'; renderGolemSpend()", golemSpend.choice == id, false, "golemSys_" + id)).join("") + "</div>";
         }
         if (type == "seeker") { html += "<div class=\"small text-secondary mb-2\">Then make the Catapult move in the Move window: it uses none of your actions.</div>"; }
+        // Its action is optional (Golem Actions: "to optionally take their actions")
+        html += "<div class=\"mb-2\">" + button("Skip its action", "golemSpend.skip = !golemSpend.skip; renderGolemSpend()", golemSpend.skip === true, false, "golemSkip") + "</div>";
     }
-    // Where it goes: a Rival's empty resource slot, or kept
-    html += "<div class=\"small text-secondary mt-2 mb-1\">Which Rival's empty resource slot does it go into?</div><div class=\"d-grid gap-1 mb-2\">"
-        + players.filter(other => other !== player && campaign.players[other.number] != null).map(other => {
-            const empty = getEmptySlots(other);
-            return button(getPlayerTag(other) + " &middot; " + (empty > 0 ? empty + " empty slot" + (empty == 1 ? "" : "s") : "no empty slot"), "golemSpend.to = " + other.number + "; renderGolemSpend()", golemSpend.to === other.number, empty == 0, "golemTo_" + other.number);
-        }).join("") + button("Keep it, Sleeping (no Rival has room)", "golemSpend.to = null; renderGolemSpend()", golemSpend.to === null, false, "golemTo_keep") + "</div>";
+    // Where it goes: you place it in a Rival's empty resource slot; you keep it only if no Rival has one
+    // (the Golems card)
+    const rivals = players.filter(other => other !== player && campaign.players[other.number] != null);
+    const room = rivals.filter(other => getEmptySlots(other) > 0);
+    if (room.length == 0) {
+        golemSpend.to = null;
+        html += "<div class=\"small mt-2 mb-2\" id=\"golemKeep\">No Rival has an empty resource slot, so you keep it, Sleeping.</div>";
+    } else {
+        if (golemSpend.to === null) { golemSpend.to = undefined; }
+        html += "<div class=\"small text-secondary mt-2 mb-1\">Which Rival's empty resource slot do you place it in?</div><div class=\"d-grid gap-1 mb-2\">"
+            + rivals.map(other => {
+                const empty = getEmptySlots(other);
+                return button(getPlayerTag(other) + " &middot; " + (empty > 0 ? empty + " empty slot" + (empty == 1 ? "" : "s") : "no empty slot"), "golemSpend.to = " + other.number + "; renderGolemSpend()", golemSpend.to === other.number, empty == 0, "golemTo_" + other.number);
+            }).join("") + "</div>";
+    }
     const caretaker = getCaretaker();
     if (caretaker != null && campaign.act == 1) { html += "<div class=\"empirenote mb-2\">Use the Golems: " + (caretaker === player ? "your" : getPlayerTag(caretaker) + "'s") + " objective advances 2.</div>"; }
-    const needsChoice = type == "harvester" || (type == "warrior" && golemSpend.choice !== null);
-    const ready = type != null && golemSpend.to !== undefined && !(type == "harvester" && golemSpend.choice == null);
+    const ready = type != null && golemSpend.to !== undefined && !(type == "harvester" && golemSpend.choice == null && !golemSpend.skip);
     html += "<button type=\"button\" class=\"btn btn-primary w-100\" id=\"golemSpendDone\"" + (ready ? " onclick=\"confirmGolemSpend()\"" : " disabled") + ">" + (ready ? "Spend the " + golemTypes[type].name : "Choose " + (type == null ? "which Golem" : golemSpend.to === undefined ? "where it goes" : "what it does")) + "</button>";
     showCampaignWindow("Spend a Golem", html, player);
 }
@@ -766,10 +776,12 @@ function confirmGolemSpend() {
     const golem = getGolems(player)[golemSpend.index];
     if (golem == null) { return; }
     const type = golem.type;
-    applyGolemAction(player, type, golemSpend.choice);
+    // Its action, unless skipped
+    const skip = golemSpend.skip === true;
+    if (!skip) { applyGolemAction(player, type, golemSpend.choice); }
     passGolem(player, golemSpend.index, golemSpend.to);
     noteGolemSpent(player);
-    const seeker = type == "seeker" && player.isHuman;
+    const seeker = type == "seeker" && player.isHuman && !skip;
     golemSpend = null;
     SaveAllSettings();
     closeCampaignWindow();
