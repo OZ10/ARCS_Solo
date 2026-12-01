@@ -50,9 +50,9 @@ function getMarketCardValue(player, entry) {
     if (card.type == "lore") {
         value += typeof getLoreCourtValue == "function" ? getLoreCourtValue(player) : 0;
     } else if (card.type == "vox") {
-        // Guild Struggle steals a Rival's Guild card: nothing to it while no Rival has one it could steal (#158)
-        const nothingToSteal = card.number == guildStruggleNumber && getBestGuildCardToSteal(player) == null;
-        value += nothingToSteal ? 0 : marketValues.vox[card.number];
+        // Nothing to it while its When Secured would do nothing for it (vox.js isVoxUsable): Guild
+        // Struggle with no Guild card to steal (#158), Song of Freedom when it can't seize (#267)...
+        value += isVoxUsable(player, card) ? marketValues.vox[card.number] : 0;
     } else if (card.resource == "weapons") {
         if (declaredAmbitions.includes("warlord") && isChasingAmbition(player, "warlord")) { value += marketValues.perNeed * 2; }
     } else {
