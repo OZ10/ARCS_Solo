@@ -429,9 +429,14 @@ function startCrises() {
                     + (returned.stillDeclared ? ": " + capitalise(returned.ambition) + " keeps its other marker." : ": " + capitalise(returned.ambition) + " is no longer declared.")
                     + " Do the same on the table.";
         }
+        // The Court's other Crises the app can carry out: on its board, and the bots' choices (campaign/campvox.js, #269)
+        campaign.blightCrisis.court = applyCourtCrises(dice);
         players.forEach(syncPanelFromBoard);
         SaveAllSettings();
     }
+    // Done by the app: ticked already, with what to do on the table
+    const doneStep = (text, note, extra = "") => "<div class=\"setstep\"><span class=\"setnum\">&#10003;</span><span>" + text + (note ? "<small>" + tagPlayerNames(note) + "</small>" : "") + extra + "</span></div>";
+    const fateCards = getTurnOrder().flatMap(player => getPlayerGuildCards(player).filter(card => card != null && card.crisis != null).map(card => ({ player: player, card: card })));
     const hit = campaign.blightCrisis.systems.filter(item => item.lines.length > 0);
     const blightHtml = hit.length > 0
         ? hit.map(item => step(getSystemName(item.id) + " &middot; " + item.hits + " hit" + (item.hits == 1 ? "" : "s"), tagPlayerNames(item.lines.join(". ")))).join("")
@@ -440,11 +445,12 @@ function startCrises() {
         + "<div class=\"turnsection\"><div class=\"turnlabel\">1 &middot; Blight Crises</div>"
         + "<div class=\"small text-secondary mb-1\">The app has dealt the hits on its board: each fresh Blight 3, each damaged 1, Imperial ships first, then every player's ships there, fresh before damaged. Change the table to match.</div>"
         + blightHtml + "</div>"
+        // The Fate cards players hold with a Crisis, by name (#269). Merchant League's the app does
         + "<div class=\"turnsection\"><div class=\"turnlabel\">2 &middot; Fate Crises, in turn order</div>"
-        + getTurnOrder().flatMap(player => getPlayerGuildCards(player).filter(card => card.crisis != null).map(card => step(card.name + " (Player " + player.number + ")", card.crisis))).join("")
-        + step("Any other cards with Crisis text that players hold", "From their Fates.") + "</div>"
+        + (fateCards.length > 0 ? fateCards.map(item => item.card.number == 203 ? doneStep(item.card.name + " (Player " + item.player.number + ")", "The app discards all resources on it when you press Done.")
+            : step(item.card.name + " (Player " + item.player.number + ")", fillDice(item.card.crisis))).join("") : "<p class=\"small mb-0\">None of the Fate cards held has a Crisis.</p>") + "</div>"
         + "<div class=\"turnsection\"><div class=\"turnlabel\">3 &middot; Court Crises, left to right</div>"
-        + (vox.length > 0 ? vox.map(card => step(card.name, fillDice(card.crisis) + (card.number == 101 && campaign.blightCrisis.populist ? " " + campaign.blightCrisis.populist : ""))).join("") : "<p class=\"small mb-0\">No Vox cards in the Court (that the app knows of).</p>")
+        + (vox.length > 0 ? vox.map(card => getCourtCrisisHtml({ ...card, crisis: fillDice(card.crisis) }, campaign.blightCrisis.court || {}, step, doneStep)).join("") : "<p class=\"small mb-0\">No Vox cards in the Court (that the app knows of).</p>")
         // The Gate Wraith's Passage Storms, on the app's board (campaign/gatewraith.js)
         + tagPlayerNames(getPassageStormsCrisisHtml())
         + "<p class=\"small text-secondary mt-1 mb-0\">A card that leaves the Court returns its agents, and the Court is refilled.</p></div>"
@@ -452,6 +458,8 @@ function startCrises() {
 }
 
 function finishCrises() {
+    // Human players' choices first: Diplomatic Fiasco's discards and Song of Freedom's city (campaign/campvox.js)
+    if (!applyHumanCrisisChoices()) { return; }
     // The Court's Vox cards that leave after their Crisis. Council Intrigue's agents go onto the Council
     // (Populist Demands and Song of Freedom stay)
     const leaving = [102, 103, 105];

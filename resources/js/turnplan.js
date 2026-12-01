@@ -530,7 +530,18 @@ function getTurnPlan(player) {
     let secureTargets = isMarketKnown() ? getCardsToSecure(player) : [];
     // Each Influence in turn, as if the earlier ones were placed, so the Court window's advice
     // matches each step (#156)
-    const influenceTargets = isMarketKnown() ? getInfluenceSequence(player, chosen.filter(pick => pick.action == "influence").length) : [];
+    const influenceCount = chosen.filter(pick => pick.action == "influence").length;
+    let influenceTargets = isMarketKnown() ? getInfluenceSequence(player, influenceCount) : [];
+    // A Bargain (Dealmakers, campaign): "you influence once for each agent they had on the card, then
+    // you secure once" (#268). Its Influences go first to the card it values most that they let it
+    // lead, then it Secures that card. Only with a Bargain, so the base game is as it was
+    if (isMarketKnown() && chosen.some(pick => pick.action == "secure" && /Bargain/.test(pick.reason || ""))) {
+        const bargain = getBargainSecurePlan(player, influenceCount);
+        if (bargain != null) {
+            influenceTargets = bargain.influences;
+            secureTargets = [bargain.secure].concat(secureTargets.filter(entry => entry !== bargain.secure));
+        }
+    }
     let ruthlessShown = false;
     // Each Move takes the next reason, and the last also says what to do otherwise (#118)
     const moveReasons = getMoveReasons(player);

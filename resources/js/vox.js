@@ -261,6 +261,8 @@ function showVoxCard(player, card) {
         }
 
         default:
+            // A campaign's own Vox cards (campaign/campvox.js, #267)
+            runCampaignHook("voxCard", player, card, (headline, reason, buttons) => showVoxDecision(player, card, headline, reason, [{ label: buttons.length == 0 ? "OK" : "Don't", run: close }].concat(buttons)), close);
             break;
     }
 }
@@ -374,6 +376,7 @@ function showHumanVox(player, card) {
             break;
         }
         default:
-            choose("Carry out the card", "", []);
+            // A campaign's own Vox cards (campaign/campvox.js, #267)
+            if (runCampaignHook("voxCard", player, card, choose, close) !== true) { choose("Carry out the card", "", []); }
     }
 }

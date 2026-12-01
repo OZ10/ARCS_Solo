@@ -1229,6 +1229,24 @@ registerCampaignHook("applyOffer", (player, offer) => {
     return undefined;
 });
 
+function getBargainSecurePlan(player, influences) {
+    // The card its Bargain's Influences let it secure, the one it values most: { secure, influences }
+    // (#268). The Influences it doesn't need there go where they'd do most, as if those are placed
+    const agentsLeft = getAgentsLeft(player);
+    const most = Math.min(influences, agentsLeft == null ? influences : agentsLeft);
+    const needed = entry => Math.max(0, Math.max(0, ...getRivalAgents(entry, player)) + 1 - getMarketAgents(entry, player));
+    const target = courtMarket.filter(entry => !isMarketCardClosed(entry) && !isParanoidBlocked(entry, player) && needed(entry) <= most && getMarketCardValue(player, entry) > 0)
+        .sort((a, b) => getMarketCardValue(player, b) - getMarketCardValue(player, a))[0];
+    if (target == null) { return null; }
+    const first = Array.from({ length: needed(target) }, () => target);
+    // The rest, chosen with the first ones placed
+    const had = target.agents[player.number];
+    target.agents[player.number] = getMarketAgents(target, player) + first.length;
+    const rest = getInfluenceSequence(player, influences - first.length);
+    if (had === undefined) { delete target.agents[player.number]; } else { target.agents[player.number] = had; }
+    return { secure: target, influences: first.concat(rest) };
+}
+
 function getBargainSteps(player) {
     // The Influences and Secure a bot's Bargain gives it, first in its plan
     const spent = (player.guildActions != null && player.guildActions.spent != null) ? player.guildActions.spent : [];

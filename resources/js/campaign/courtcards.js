@@ -178,17 +178,15 @@ registerCampaignHook("secureCard", (entry, player, captured) => {
         showMessageToast("Player " + player.number, "Secured the Imperial Council" + capturedText + ". It's now Decided: at the end of the round, Player " + player.number + " resolves it.");
         return true;
     }
+    // Council Intrigue: the agents its securer had on it, which it may move (campaign/campvox.js)
+    if (card.number == 102) { intrigueAgents = getMarketAgents(entry, player); setCouncilInSession(); }
     removeFromMarket(card.number);
-    if (card.number == 102) { setCouncilInSession(); }
-    // Populist Demands: a bot says which ambition it declares, as with the base game's (vox.js, #173)
-    const decides = !player.isHuman && card.number == 101;
-    showMessageToast("Player " + player.number, "Secured " + card.name + capturedText + ". " + (decides ? "" : card.text + " ") + "Add its replacement to the market."
-        + (player.isHuman || decides ? "" : " (Bots don't yet decide this for themselves: choose for it.)"));
-    if (decides) {
-        document.getElementById("courtModal").addEventListener('hidden.bs.modal', () => {
-            showVoxCard(player, card);
-            bootstrap.Modal.getOrCreateInstance(document.getElementById("guildModal")).show();
-        }, { once: true });
+    showMessageToast("Player " + player.number, "Secured " + card.name + capturedText + ". Add its replacement to the market.");
+    // Its When Secured, for bots and human players alike, as the base game's Vox cards (vox.js, #173, #267)
+    if (card.type == "vox") {
+        const show = () => { showVoxForPlayer(player, card); if (!player.isHuman) { bootstrap.Modal.getOrCreateInstance(document.getElementById("guildModal")).show(); } };
+        const court = document.getElementById("courtModal");
+        if (court.classList.contains("show")) { court.addEventListener('hidden.bs.modal', show, { once: true }); } else { show(); }
     }
     return true;
 });

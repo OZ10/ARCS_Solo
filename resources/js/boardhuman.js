@@ -512,6 +512,12 @@ function renderHumanOptions(type) {
     }
     body.innerHTML = options.length > 0 ? "<div class=\"d-grid gap-2\">" + options.join("") + "</div>"
         : "<p class=\"text-muted mb-0\">Nothing on the app's board. If the table is different, fix it with Check the board in Options.</p>";
+    // A campaign: Rival Regents' cities in systems you control, which the Truce Law protects (#266)
+    if (type == "tax" && campaignMode) {
+        const truce = getSystemIds().filter(id => getControllerFor(id, player.number) == player.number).flatMap(id => getBuildings(id, null, "city")
+            .filter(city => typeof city.owner == "number" && city.owner != player.number && !canHarmIn(id, player.number, city.owner)).map(city => "Player " + city.owner + "'s city at " + getSystemName(id)));
+        if (truce.length > 0) { body.innerHTML += "<p class=\"small text-secondary mt-2 mb-0\">Not " + truce.join(", ") + ": the Truce Law protects a Rival Regent where there are Imperial ships.</p>"; }
+    }
     body.innerHTML = tagPlayerNames(body.innerHTML);
 }
 
