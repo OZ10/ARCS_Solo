@@ -353,13 +353,32 @@ function canReachRival(player, rival) {
 
 function getBoardFleet(player, canMoveFirst) {
     let best = { size: 0, from: null, to: null };
-    getSystemsWithShips(player.number).forEach(from => {
-        const fresh = getShips(from, player.number).fresh;
-        if (fresh <= best.size) { return; }
-        if (hasRivalPieces(from, player)) { best = { size: fresh, from: from, to: from }; return; }
+    const n = player.number;
+    // In a campaign, a Regent's fleet counts the Imperial ships that would join its attack (the user,
+    // #265): those there, and those moving in with it (1 for each of its own ships). They join one on
+    // the Blight, the Free States or an Outlaw, not on a Rival Regent (the Truce Law) nor the Empire.
+    // The base game has no Imperial ships, so nothing changes there
+    const joins = id => hasBlight(id) || getBuildings(id, freeOwner).length > 0
+        || getRivalNumbers(player).some(rival => isOutlawNumber(rival) && (getShips(id, rival).fresh + getShips(id, rival).damaged > 0 || getBuildings(id, rival).length > 0));
+    const imperial = (from, to, fresh) => {
+        if (!campaignMode || !isRegentNumber(n) || !joins(to)) { return 0; }
+        const there = hasImperialShips(to) ? getImperial(to).fresh : 0;
+        const moving = from != to && canTakeImperial(from, n) ? Math.min(getImperial(from).fresh, fresh) : 0;
+        return there + moving;
+    };
+    getSystemsWithShips(n).forEach(from => {
+        const fresh = getShips(from, n).fresh;
+        if (fresh == 0) { return; }
+        if (hasRivalPieces(from, player)) {
+            const size = fresh + imperial(from, from, fresh);
+            if (size > best.size) { best = { size: size, from: from, to: from }; }
+            return;
+        }
         if (canMoveFirst) {
-            const to = getMoveDestinationsWithImperial(from, player.number).find(id => hasRivalPieces(id, player));
-            if (to != null) { best = { size: fresh, from: from, to: to }; }
+            getMoveDestinationsWithImperial(from, n).filter(id => hasRivalPieces(id, player)).forEach(to => {
+                const size = fresh + imperial(from, to, fresh);
+                if (size > best.size) { best = { size: size, from: from, to: to }; }
+            });
         }
     });
     return best;
