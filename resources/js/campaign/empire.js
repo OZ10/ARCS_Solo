@@ -131,7 +131,8 @@ registerCampaignHook("battleDefenders", defenders => {
         const defender = () => (target != null && target.kind == kind) ? target.player : makeCampaignDefender(kind);
         // The Free States defend with buildings only
         const freeCounts = () => { if (kind == "free") { battle.fresh = 0; battle.damaged = 0; battle.freshBuildings = Math.max(battle.freshBuildings + battle.damagedBuildings, 1) - battle.damagedBuildings; } };
-        input.onchange = () => { battle.defender = defender(); battle.start = null; battle.ships = Math.max(battle.ships, 1); freeCounts(); resetBattleRaid(); updateBattleCounts(); };
+        // Where they are, from the board, as for a Rival: the counts, the Where buttons, and the board after (#254)
+        input.onchange = () => { battle.defender = defender(); battle.start = null; battle.ships = Math.max(battle.ships, 1); resetBattleRaid(); prefillBattleFromBoard(); freeCounts(); updateBattleCounts(); };
         if (target != null && target.kind == kind) {
             input.checked = true;
             battle.defender = defender();

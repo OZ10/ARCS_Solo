@@ -1174,16 +1174,22 @@ function applyBotStep(player, step) {
     if (step.action == "tax" && step.where.tax) {
         // A gate city's type was chosen with the step (Gate Stations)
         const resource = step.where.resource || getPlanetResource(step.where.system);
-        if (resource != null && getResourceSupply(resource) > 0 && getEmptySlots(player) > 0) {
+        // Its slots full: a resource it's chasing an ambition with replaces one it isn't (#255)
+        const replacing = getEmptySlots(player) == 0 && typeof canTaxToReplace == "function" && canTaxToReplace(player, resource);
+        if (resource != null && getResourceSupply(resource) > 0 && (getEmptySlots(player) > 0 || replacing)) {
             setPlayerResource(player, resource, player[resource + "Value"] + 1);
-            // Empath's Bond takes no Captive (leaderrules.js)
-            // A Free city has no agents to capture (campaign, #85)
-            if (step.where.owner != null && step.where.owner != player.number && !step.where.noCapture && step.where.owner != freeOwner) { setPlayerResource(player, "captives", (player.captivesValue || 0) + 1); }
+            if (replacing) {
+                const returned = returnOverCapacity(player);
+                if (returned != null) { showMessageToast("Player " + player.number + ": Tax", returned); }
+            }
             // A Leader's extra resource for a Copy or Pivot Tax (leaderrules.js)
             applyLeaderTaxBonus(player);
             // Shaper (Mythic): the planet becomes the type it's chasing, if it holds one
             botMythic(player, step.where.system);
         }
+        // The Captive from a Rival's city, room for the resource or not (Tyrant, #255)
+        // Empath's Bond takes no Captive (leaderrules.js). A Free city has no agents to capture (campaign, #85)
+        if (step.where.owner != null && step.where.owner != player.number && !step.where.noCapture && step.where.owner != freeOwner) { setPlayerResource(player, "captives", (player.captivesValue || 0) + 1); }
     }
     step.applied = true;
 }
@@ -1279,9 +1285,17 @@ function prefillBattleFromBoard() {
         if (system != null) { fillBattleFromSystem(system); }
     } else if (attacker != null && defender != null && defender.campaignDefender != null) {
         // The Free States, the Blight or the Empire (#85 stage 7b): the bot's chosen system, or the
-        // first where both sides have pieces
-        const places = getBattlePlacesFor(attacker, defender);
+        // first where both sides have pieces. A bot's steps before this Battle go on the board first,
+        // such as the Move that takes its ships there, as for a Rival (#201, #254)
         const chosen = getSpecialTargetSystem(attacker);
+        if (!attacker.isHuman) {
+            const plan = attacker.turnPlan || [];
+            const step = plan.find(item => item.action == "battle" && item.where != null && item.where.battle == defender.campaignDefender && !item.applied);
+            getBotPreludeSpent(attacker).filter(canCompleteBotStep).forEach(offer => applyBotStep(attacker, offer));
+            plan.slice(0, step != null ? plan.indexOf(step) : plan.length).filter(canCompleteBotStep).forEach(item => applyBotStep(attacker, item));
+            syncPanelFromBoard(attacker);
+        }
+        const places = getBattlePlacesFor(attacker, defender);
         const system = chosen != null && places.includes(chosen) ? chosen : places[0];
         if (system != null) { fillBattleFromSystem(system); }
     }

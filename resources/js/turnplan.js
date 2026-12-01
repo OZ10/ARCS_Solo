@@ -32,11 +32,24 @@ function getCaptureTaxCities(player) {
         .map(city => city.system + ":" + city.owner))];
 }
 
+function getReplaceableCount(player) {
+    // Resources it holds that no ambition it's chasing needs: with its slots full, each could make way
+    // for one it's chasing (#255, the user)
+    return preludeResources.filter(resource => getResourceNeed(player, resource) < 2).reduce((total, resource) => total + (player[resource + "Value"] || 0), 0);
+}
+
+function canTaxToReplace(player, resource) {
+    // No empty slot, but a resource it's chasing an ambition with, and one it holds that it isn't
+    return getResourceNeed(player, resource) == 2 && getReplaceableCount(player) > 0;
+}
+
 function getCitiesToTax(player) {
     // Its cities it can gain a resource from: there's one left, and it wasn't told it can't
     const ruledOut = (player.noTax || []).flatMap(ambition => ambitionTaxResources[ambition] || []);
-    if (hasLeader(player, 13)) { return getAnarchistTaxTargets(player, ruledOut); }
-    return getTaxTargets(player).filter(resource => getResourceSupply(resource) > 0 && !ruledOut.includes(resource) && isOutragedTaxWorthIt(player, resource));
+    const targets = hasLeader(player, 13) ? getAnarchistTaxTargets(player, ruledOut)
+        : getTaxTargets(player).filter(resource => getResourceSupply(resource) > 0 && !ruledOut.includes(resource) && isOutragedTaxWorthIt(player, resource));
+    // Its slots full: only a resource it's chasing, swapped for one it isn't (#255)
+    return getEmptySlots(player) > 0 ? targets : targets.filter(resource => canTaxToReplace(player, resource));
 }
 
 function isOutragedTaxWorthIt(player, resource) {
@@ -340,8 +353,12 @@ function getActionPlanScore(player, action, focus) {
             const targets = getCitiesToTax(player);
             // Only with a Rival city it can tax and capture from (#255)
             if (chasing("tyrant") && !(player.noTax || []).includes("TYRANT") && getCaptureTaxCities(player).length > 0) { score += weights.taxTyrant; reason = rivalTaxReason; break; }
-            // No room for the resource, even if it played the card for Tax (#187)
-            if (getEmptySlots(player) == 0) { return { score: planImpossible }; }
+            // No room for the resource, even if it played the card for Tax (#187): unless it's one it's
+            // chasing an ambition with, replacing one it isn't (#255, the user)
+            if (getEmptySlots(player) == 0) {
+                if (targets.length == 0) { return { score: planImpossible }; }
+                reason = "its resource slots are full: it returns one it isn't chasing an ambition with";
+            }
             if (action != focus && targets.length == 0 && !player.startingCity) { return { score: planImpossible }; }
             if (targets.length > 0) { score += getResourceNeed(player, targets[0]) * weights.taxPerNeed; }
             // A resource whose prelude action its hand lacks: Fuel with few Move cards, Material
@@ -456,7 +473,9 @@ function getTurnPlan(player) {
         // Taxing Rivals to capture: once for each of their cities it can reach (#255)
         const canTaxAgain = scores.tax == null || canTaxCityAgain(player)
             || (scores.tax.reason == rivalTaxReason && chosen.filter(pick => pick.action == "tax").length < getCaptureTaxCities(player).length)
-            || chosen.filter(pick => pick.action == "tax").length < Math.max(getCitiesToTax(player).length + Number(player.startingCity || 0), 1);
+            // Slots full: no more than it has resources to return (#255)
+            || (chosen.filter(pick => pick.action == "tax").length < Math.max(getCitiesToTax(player).length + Number(player.startingCity || 0), 1)
+                && (getEmptySlots(player) > 0 || chosen.filter(pick => pick.action == "tax").length < getReplaceableCount(player)));
         // No more Secures than there are cards it can secure
         const canSecureAgain = !isMarketKnown() || chosen.filter(pick => pick.action == "secure").length < Math.max(getCardsToSecure(player).length, 1);
         // No more Influences than it has agents (#123)

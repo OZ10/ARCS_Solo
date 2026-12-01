@@ -85,8 +85,19 @@ function getHumanActionNote(player, type) {
     switch (type) {
         case "move": return "Your ships: " + list(getSystemsWithShips(number).map(id => { const ships = getShips(id, number); return getSystemShortName(id) + " (" + (ships.fresh + ships.damaged) + ")"; }));
         case "battle": {
-            const places = getHumanBattlePlaces(player);
-            return places.length > 0 ? "Where your ships meet a Rival: " + places.map(place => getSystemName(place.system) + " (" + place.rivals.map(rival => "Player " + rival).join(", ") + ")").join(", ") : "None of your ships share a system with a Rival";
+            // In a campaign, the Blight, the Free States and the Empire too (#254)
+            const kinds = { blight: "the Blight", free: "the Free States", empire: "the Empire" };
+            const campaignOn = typeof isSpecialTargetIn == "function" && typeof campaign != "undefined" && campaign != null;
+            const places = getHumanBattlePlaces(player).map(place => ({ system: place.system, who: place.rivals.map(rival => "Player " + rival) }));
+            if (campaignOn) {
+                getSystemsWithShips(number).forEach(id => {
+                    const found = Object.keys(kinds).filter(kind => (kind != "empire" || !isRegent(player)) && isSpecialTargetIn(id, { kind: kind })).map(kind => kinds[kind]);
+                    if (found.length == 0) { return; }
+                    const place = places.find(item => item.system == id);
+                    if (place != null) { place.who = place.who.concat(found); } else { places.push({ system: id, who: found }); }
+                });
+            }
+            return places.length > 0 ? "Where your ships can battle: " + places.map(place => getSystemName(place.system) + " (" + place.who.join(", ") + ")").join(", ") : "None of your ships share a system with a Rival";
         }
         case "build": return getHumanBuildOptions(player).length > 0 ? "Where you can: " + [...new Set(getHumanBuildOptions(player).map(option => option.system))].map(getSystemName).join(", ") : "Nowhere on the board";
         case "repair": return getHumanRepairOptions(player).length > 0 ? "Damaged: " + [...new Set(getHumanRepairOptions(player).map(option => option.system))].map(getSystemName).join(", ") : "Nothing damaged";
@@ -161,7 +172,7 @@ function isHumanActionPossible(player, type) {
             if (getHumanBattlePlaces(player).length > 0) { return true; }
             // In a campaign: the Blight, the Empire or the Free States where its ships are
             return typeof isSpecialTargetIn == "function" && typeof campaign != "undefined" && campaign != null
-                && getSystemsWithShips(n).some(id => ["blight", "empire", "free"].some(kind => isSpecialTargetIn(id, { kind: kind })));
+                && getSystemsWithShips(n).some(id => ["blight", "empire", "free"].some(kind => (kind != "empire" || !isRegent(player)) && isSpecialTargetIn(id, { kind: kind })));
         }
         case "build": return getHumanBuildOptions(player).length > 0;
         case "repair": return getHumanRepairOptions(player).length > 0;

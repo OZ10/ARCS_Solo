@@ -621,7 +621,11 @@ function getActionUses(player, action, uses = {}) {
     } else if (action == "move") {
         count = getUsefulMoveCount(player, 4);
     } else if (action == "tax") {
-        count = getEmptySlots(player) > 0 ? new Set(getTaxableCities(n).filter(city => !city.slot && getResourceSupply(city.resource) > 0).map(city => city.system + ":" + city.owner)).size : 0;
+        // Slots full: only cities of a resource it's chasing, no more than it has others to return (#255)
+        const full = getEmptySlots(player) == 0;
+        const cities = new Set(getTaxableCities(n).filter(city => !city.slot && getResourceSupply(city.resource) > 0 && (!full || (typeof canTaxToReplace == "function" && canTaxToReplace(player, city.resource))))
+            .map(city => city.system + ":" + city.owner)).size;
+        count = full ? Math.min(cities, typeof getReplaceableCount == "function" ? getReplaceableCount(player) : 0) : cities;
     } else if (action == "influence") {
         const agents = getAgentsLeft(player);
         count = agents == null ? 2 : Math.min(agents, 3);
