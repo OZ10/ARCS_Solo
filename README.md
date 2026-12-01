@@ -10,7 +10,7 @@ B4RCS is a free web app that plays bots for the board game **Arcs**, so you can 
 
 It's made for a phone in portrait, works on a tablet or laptop too, and can be installed so it opens like an app and works offline.
 
-> **What you need:** your own copy of Arcs, and of any expansion you play with. B4RCS covers the base game, the Leaders & Lore mini expansion and, still being tested, the Blighted Reach campaign. It isn't an official Leder Games product.
+> **What you need:** your own copy of Arcs, and of any expansion you play with. B4RCS covers the base game and the Leaders & Lore mini expansion. It isn't an official Leder Games product.
 
 ## Contents
 - [Getting started](#getting-started)
@@ -18,7 +18,6 @@ It's made for a phone in portrait, works on a tablet or laptop too, and can be i
 - [How a game flows](#how-a-game-flows)
 - [The base game in detail](#the-base-game-in-detail)
 - [Leaders & Lore](#leaders--lore)
-- [The Blighted Reach campaign](#the-blighted-reach-campaign)
 
 Sections marked ▸ are folded away: tap one to open it.
 
@@ -36,7 +35,7 @@ Tap **Options**, then **New Game**, and follow the steps:
 
 1. **Human players:** how many of you are at the table. The other seats are bots.
 2. **Colours:** each human player chooses one.
-3. **Leaders & Lore** or **Blighted Reach:** turn either on to play with it.
+3. **Leaders & Lore:** turn it on to play with it.
 4. **Players:** 2, 3 or 4 in all, and **Start game**. The app deals everyone's hands and picks who starts.
 5. **The Court:** enter the cards dealt to the Court, or let the app deal them.
 6. **The board:** deal or choose a setup card. The app lists where everyone's pieces go. Set up the table to match.
@@ -51,7 +50,7 @@ Then Round 1 begins.
 1. **Human players:** how many human players are at the table, from 1 to 4. Human players take the first seats (Players 1, 2…), and the rest are bots. With more than one, you pass the device at each human player's turn. Their hand is covered by frosted glass until they tap **Show my hand**, and covered again when play moves on, so nobody sees anyone else's cards. With 4 human players there are no bots, so Bot difficulty is hidden.
 2. **Colours:** each human player chooses a colour. A colour another human player has taken is faded out. The bots take the colours that are left.
 3. **Leaders & Lore:** turn on **Play with Leaders & Lore** to play with the mini expansion (see [Leaders & Lore](#leaders--lore)).
-4. **How many players:** 2, 3 or 4, counting human players and bots, and at least as many as there are human players. Below it, turn on **Blighted Reach campaign** to play the campaign instead (see [The Blighted Reach campaign](#the-blighted-reach-campaign)).
+4. **How many players:** 2, 3 or 4, counting human players and bots, and at least as many as there are human players.
 5. **Start game:** the app deals everyone's hands. A random player starts with the initiative, as the rulebook says, and the ★ shows who. If a game is being played, it asks first, as Undo can't bring it back. To keep it, save it first.
 
 <br clear="right">
@@ -381,93 +380,10 @@ A bot's plan has a short line under any step its Leader or Lore changes, such as
 
 **Lore actions** in place of a normal action are the bot's own decisions from the board, ticked with a reason in the **Guild and Lore actions** window: Summon (a ship at the city it controls nearest a fight or a threat), Fire Rifles (skirmish dice at Rival ships next door; tap **Completed** and enter the hits, and the board damages or destroys their ships, damaged ones first), Nurture and Prune, Guide (Rival ships off its starport, or its own onto its battle), Martyr and Annex. Each has a **Completed** button in the turn window that puts it on the board.
 
-**Your own Guild cards:** your turn window also has a **Guild cards** section for Guild cards whose action replaces one of your card's: Manufacture, Synthesize, Pressgang, Execute, Abduct and Trade (and, in a campaign, Spy, Recover and Bargain). Each opens a window and uses up the action it replaces. Pressgang and Execute ask whose Captives they are, so the app knows where those agents go. Bargain gives the card to the Rival and adds your Influences and Secure to Your actions.
+**Your own Guild cards:** your turn window also has a **Guild cards** section for Guild cards whose action replaces one of your card's: Manufacture, Synthesize, Pressgang, Execute, Abduct and Trade. Each opens a window and uses up the action it replaces. Pressgang and Execute ask whose Captives they are, so the app knows where those agents go.
 
 **Your own Lore cards:** your turn window has a **Lore cards** section for the Lore that replace an action (Summon, Fire Rifles, Nurture, Prune, Guide, Martyr and Annex). Each one opens a window to choose where, then puts it on the app's board and uses up the action it replaces. Lore with a prelude (Warlord's Terror, Tyrant's Ego, Tycoon's Ambition and Charm, and the cards you can discard to clear Outrage) are offered in your prelude, with **Undo**.
 
 **In its prelude**, a bot uses Lore such as discarding a card to clear an Outrage, and Warlord's Terror and Tyrant's Ego name the Court cards it influences or secures.
 
 </details>
-
-## The Blighted Reach campaign
-Turn on **Blighted Reach campaign** in New Game to play the campaign: three Acts of up to three chapters each, with the bots playing every Fate. It's new, so expect rough edges, and please [report](https://github.com/OZ10/ARCS_Solo/issues) anything that doesn't match the rules.
-
-<details><summary><b>Fates and setting up</b></summary>
-
-**Choosing Fates:** with the campaign switched on, choose how Fates are given out. **Deal 2** deals two and you (or the bot) choose one. **Pick** lets you choose any "A" Fate, to try a particular one. At the start of Acts II and III, each player keeps their Fate or takes a new one.
-
-**Setting up:** the setup window lists each step to do on the table, with the dice already rolled: the Imperial clusters, Free cities, Blight, the Imperial Council and the starting Policy in Act I; each player's Fate setup and the new Blight in Acts II and III. Tick each step as you go. In Act I, the app puts the Reach on its board: Imperial ships, Free cities and Blight. Then each player places 3 ships and a building at a planet with an Imperial ship, in turn order and back again. The bots choose for themselves, and a window lists where you can place yours. The app then fills the empty slots on Imperial planets with Free cities and lists what to place on the table.
-
-**The panels:** each player's panel shows their Fate (tap it to read the card), their title (**Regent** or **Outlaw**, tap to change it), the First Regent, their objective marker and Favors. The Imperial Trust has its own panel.
-
-</details>
-
-<details><summary><b>The board in the campaign</b></summary>
-
-**Flagships:** when a Fate gains a Flagship, the app turns that player's cities and starports on the map into Free ones and places the Flagship: a bot where it has the most pieces, and you in a window. The player's panel then shows a Flagship section instead of the map's city and starport tiles: where it is, and its 6 Upgrade slots with Armor above. Tap a slot to build there, or to mark it damaged, repaired or destroyed. The section counts its fresh starports (its dice in battle) and cities (each opens a resource slot). In the Move window, **Flagship moves too** moves it with your ships or alone; bots take theirs with their fleet. In a Blight Crisis it takes hits once its player has no other ships there, rightmost Armor first, and the Intermission destroys damaged Upgrades and Armor. In a battle, the Battle window notes what a Flagship adds; change its slots on the panel afterwards.
-
-**The board in the campaign:** the app's board also holds Imperial ships, Blight, Free cities and starports, Flagships (their Upgrades and Armor aren't tracked yet: they stay on the Flagship board) and the Fates' tokens, such as Golems, Banners, Seats and Ceasefires. **Check the board** has **+ Imperial**, **+ Blight**, **+ Flagship** and **+ Token** to correct them.
-
-**The board between Acts:** at the Intermission, the app repairs the Blight and destroys the damaged pieces, and the buildings in systems with Blight and no ships, on its board and lists them. At the start of Acts II and III, it adds the new Blight and says where. A player left with no ships or starports chooses a gate for their 3 new ships in the Intermission window. The Fates' setups put their tokens on the board too: the Caretaker's Golems, the Pacifist's Witnesses, the Peacekeeper's Ceasefires and the Pathfinder's Pilgrims, rolled by the app.
-
-</details>
-
-<details><summary><b>During a chapter</b></summary>
-
-Event cards are shuffled into the action deck. When one is played, the app rolls the event die and walks through the end of round: the Imperial Council, Summits, then Crises or Edicts, with the First Regent's Policy. Fate cards are added to the Court and Guild rows like any other card. In a Crisis, the app deals the Blight's hits on its board and lists what changes in each system, for you to match on the table. When a bot First Regent requisitions ships, it places them on the board itself. When you're First Regent, a window lists where they can go, and you tap where you put them.
-
-In the Court, while someone holds Guild Investigators, a Court card with no agents has a list to **attach** a Guild card from the discard pile (Recover). The attached card shows under it, goes with it when it's secured, and makes it worth more to the bots. The Imperial Council's row has an **In Session / Decided** switch, for when it changes on the table without the app.
-
-</details>
-
-<details><summary><b>How the bots play</b></summary>
-
-A Regent bot follows the Empire's laws (moving and battling alongside Imperial ships, and leaving Rival Regents alone where there are Imperial ships) and would rather battle an Outlaw. Bots value the Imperial Council. As First Regent a bot weighs each Policy from its side (what the Demand adds to its Imperial Trust for the ambitions it's chasing, what it pays itself, draining its Rivals and the leader, and what the Imperial Action gives it against them) and changes the Policy when another serves it clearly better for the rest of the Act; the Edicts window lists all three with their worth. It also chooses whether to make a Rival Regent with no agents left an Outlaw. When a bot may call a Summit, it weighs leaving the Empire (its Fate, stealing from the Imperial Trust, what the Edicts take) against staying (being First Regent, the Imperial ships), and says why. It also revives the Empire when there are no Regents, and petitions the Council when it wants it again.
-
-Early in each Act (chapters 1 and 2, as each Act adds new Blight) bots spread out, clear the Blight (damaged Blight needs fewer ships) and build, and at any time they clear Blight on their own buildings. A bot battles a Rival only for a reason: chasing Warlord or Tyrant, raiding what it's chasing, slowing the leader, an unguarded building, a city it can destroy cheaply, or its Fate; Imperial ships count in the odds, defending a Regent against an Outlaw and joining a Regent's attack. Bots battle the Free States, the Blight and, as Outlaws, the Empire: when one is worth it and the board shows it in reach, the plan says where, and the Battle window starts with it chosen and the counts from the board. The board follows the Empire's laws: the Empire controls any system with a fresh Imperial ship, and a Regent with pieces there controls it on their turn (Presence Law); a Catapult stops at any Blight, and at the Empire's gates for an Outlaw; and a Regent can't battle or tax a Rival Regent where there are Imperial ships (Truce Law). Each bot plays towards its Act I objective and uses its Fate cards, and its turn window has a section explaining what its Fate wants this turn. Under **Playing towards it** it lists what its Fate changes. Most Act I objectives pay for winning ambitions under a condition (as First Regent, as an Outlaw, with Golems, without Outrage): while it holds, the bot declares more readily and leads with the ambitions it would win. Fates with goals on the board plan for them: the Founder moves to take systems, the Caretaker goes after Golems (the board shows when it controls one, and then it Awakens them), and the Admiral battles alongside Imperial ships.
-
-**Act II Fates:** each bot plays towards its Act II objective too. Its turn window lists what that changes under **Playing towards it**: which resources it keeps or spends, the battles it won't fight, where it moves, the Court cards and Policy it wants, and the ambitions it leads with. Steps its Fate shaped are tagged with the Fate's name. Fate tokens the app can't see, such as Banners, Clues, Hammer Fragments and Seats, are listed under **On the table**. A bot Believer asks once a chapter whether each declared ambition has an Ideal marker.
-
-**Act III Fates:** bots play towards their grand ambitions, or a "C" Fate's final objective, in the same way. Some never declare an ambition their Fate needs no Rival to win, and chase it once a Rival declares it; the Judge stops adding to an ambition once it's tied for first.
-- **Edenguard and Blightkin:** while the Guardian or the Naturalist is in play, the new ambition has its own chip in the top bar and a button in the Declare window, under the ambition it replaces. The app counts them from its board (Fuel and Material planets, or systems with fresh Blight, each player controls), and you can correct them in the scoring window. A bot Guardian or Naturalist leading with a Tycoon or Empath card declares the new ambition when the board shows it controls the most.
-- **The Pathfinder:** a bot asks each turn whether it controls the Portal (or reads it from the board once the Portal token is on it), and moves its Flagship there if not.
-- **Grand ambitions from the board:** the Admiral's, the Pathfinder's and the Peacekeeper's are checked from the board at the end of each chapter, rather than asked.
-- **Fate card actions:** in Acts II and III a bot decides its Fate cards' own actions from the board, with a place and a reason, in its prelude and Guild actions window: Claim Fief (a Seat), Building Bunkers, Repair Hammer (a Hammer Fragment), Prepare and Break World, Spawn and Seed (Blight), Incite Revolt, Planting Banners, taking a Witness at a Psionic planet (the Pacifist carries its Witnesses there with its ships), Awaken (the Caretaker's Golems it controls go onto its panel), and moving Pilgrims towards the Portal and through it (Act III). In a cluster at Peace (the Peacekeeper's Ceasefires), a bot only battles with a Weapon to spend, and the app flips the cluster to War after the battle. Its turn window has a **Completed** button for each that puts it on the board. Uncovering Clues too: the player to the Pathfinder's right holds the Portal's planet. When that's a bot, the app chooses it at setup, keeps it secret and places each Clue; when it's you, a window asks which Clue you place. Its Fate's Moves go where the board shows its Fate wants them, such as its Flagship to a planet with no Banner, and the end-of-chapter objectives the board can count (Banners, Seats, Bunkers, Blight, Passages, the Empire's planets and more) are counted rather than asked.
-- **Your Fate cards:** in a human player's turn window, a **Fate cards** section lists your Fate's own actions, each with a window that puts it on the app's board: choose where (a Seat, a Bunker, a Hammer Fragment, Prepare, Break World, Spawn, Seed, Incite Revolt, Planting Banners, a Witness, Awaken, Use the Portal), or move each Pilgrim. One in place of an action uses up that action; a prelude one is once a turn. A human Pathfinder uncovers Clues there when a bot holds the secret: pick the resource to spend and the app places the Clue. In a Fate's setup, a window makes up or scraps your ships on the board (or places the Pirate's gate ships).
-- **The Warden's Fiefs:** a Seat above its owner's city makes them Lord of that cluster; Rivals with a city or Flagship there are Vassals. The Lord's Tax window (and a bot Lord) can tax any city in the Fief, capturing from Vassals. When a Lord and a Vassal battle there, the Battle window warns, and whoever harms the other Provokes Outrage of every city type in the Fief when the results are applied. The panels show Lords and Vassals, and Lord Over the Fiefs is counted from the board.
-- **The Pirate's Rumors (Act III):** with a bot Pirate, the app keeps the Haven secret: any 4 Rumor tokens mark the places, and the Pirate's panel has a **Rumors of the Haven** window to mark agents on them, peek (you) or learn (bots), and flip them. With a human Pirate, you tap the 4 planets you used, and answer True or False when a bot peeks. At the end of Act III each Rival guesses the Haven's planet (bots from what they've learned), and the app gives +10 or -10 Power.
-- **Slipstream Drive:** once a turn, in the prelude, a Flagship with a Slipstream Drive Catapults either itself alone or other ships from its system. Yours is a prelude row that opens the Move window from your Flagship, using none of your actions; a bot uses it when a Catapult from its Flagship reaches somewhere useful.
-- **Witnesses** move with the Pacifist's ships only from a system it controls, checked before they leave; your Move carries them too.
-- **The Gate Wraith:** the app's board has the Twisted Passage in the middle of the map, with the event die: ships move into it from systems next to a gate with a Passage, and out of it to planets with the die's symbol (the die is rerolled as they leave). A gate with a Passage is out of play, and the gates either side of it join up. A Catapult from a planet into its own cluster's gate can collapse it: a bot does when it has another starport, or with a Rival's starport it controls (Catapult Overdrive); in your Move window it's a **Break the gate** switch. The Dead Live's ships (players' and Imperial) come back fresh on the Twisted Passage after scoring, and Control the Twisted Passage is counted from the board. Passage Storms has a **Hit them** button in the Crises window, and **Check the board** has a Twisted Passage page.
-- **The Conspirator:** a bot places a Conspiracy instead of a marker. Put any Conspiracy token face down without looking at it: the app keeps who it's for secret, reveals it after scoring and moves the objective. To guess one, tap **Foil a Conspiracy** on its panel.
-
-</details>
-
-<details><summary><b>Objectives and between Acts</b></summary>
-
-**Objectives:** at the end of each chapter, a window lists the objective markers that moved and why, and asks you anything the app can't see, such as how many systems a bot controls. Move the markers on the table to match. In Act III, "A" and "B" Fates are asked which grand ambitions they fulfilled and gain the Power for them, and a "C" Fate that completes its final objective with Power wins the campaign.
-
-**Between Acts:** the Intermission works out everyone's Power for the next Act. Each step between Acts is saved as it's reached: the Intermission, choosing Fates (with the same Fates dealt), the Fates revealed, and the next Act's setup. If the app is reloaded partway through, it carries on from that step, and nothing is done twice. After Act III, the player with the most Power wins, unless someone completed their final objective.
-
-</details>
-
-<details><summary><b>Deals and Summits</b></summary>
-
-**Deals with the bots:** in any Summit, whoever called it, the Negotiations section has a **Deal with Player N** button for each bot.
-- **Building the deal:** what you give and what you want from the bot, from the Negotiation actions: Transfer Asset, Promise Favor, Cede Control, Delegate Authority and Invite to Empire.
-- **The bot's answer:** it weighs what it gets against what it gives, and accepts, makes a counter-offer, or refuses, with its reasons. It asks more of the player leading on Power, and remembers deals made with it.
-- **After a deal:** the app updates the panels and lists what to move on the table.
-
-**The bots' own deals:** when a Summit opens, whoever called it, each bot may offer one deal. A bot with nothing to offer says why. It asks for a resource it's chasing and gives what it can spare. You can accept, make a counter-offer, or say no thanks. Deals between two bots are settled straight away and listed. A bot that calls a Summit also calls in Favors it holds (your agents on its Fate card), the leader's first, to force the most useful action: a resource it's chasing (the app asks the raid cost shown on that slot), a Captive or Trophy, Invite to Empire, Cede Control of a city (on the app's board too) or Delegate Authority on a Court card it wants. In its deals it may hand back one of your Favors as payment, and the deal builder has **Return Favor** when either side holds the other's.
-
-**The Magnate:** bots can be dealt it.
-- **Merchant League:** the resources it gains when it declares an ambition are shown on its panel. They can only be given away in Summit deals, and its Crisis empties them.
-- **Its objective:** the app moves it for each resource or Favor a Rival gives the Magnate, and for each export of 3 resources. A human Magnate has an **Export to the Galactic Core** button in the Summit. In Act III they play their usual game rather than chasing their grand ambitions. Faithful cards played from a hand, Flagships and Fate tokens are handled on the table.
-
-</details>
-
----
-
-Found a problem or have an idea? [Open an issue](https://github.com/OZ10/ARCS_Solo/issues).
-
-**Credits:** B4RCS was created and originally developed by [OZ10](https://github.com/OZ10), from December 2024. Since 31 October 2026, all the major development has been done by [Claude Code](https://claude.com/claude-code), Anthropic's AI coding assistant, working with OZ10, who designs, play tests and directs the app.
