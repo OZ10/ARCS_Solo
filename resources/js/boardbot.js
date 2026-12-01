@@ -55,10 +55,33 @@ function getSpecialTargetSystem(player) {
     return target != null && target.system != null ? target.system : null;
 }
 
+// Ships that have already moved this turn's plan, for something other than a Battle: { system: count }.
+// They stay where they went (#259, the user: "the bot probably shouldn't plan to move the same set
+// of ships multiple times unless it's looking to move and battle and move and battle")
+let movedThisPlan = {};
+
+function getMovableFresh(player, id) {
+    // Its fresh ships here that may still move this turn
+    return Math.max(getShips(id, player.number).fresh - (movedThisPlan[id] || 0), 0);
+}
+
+function noteMovedThisPlan(where) {
+    // Ships that went somewhere to battle may go on; any others stay. Each journey once: a second Move
+    // the same way would only have needed the first to take more ships
+    if (where == null || where.to == null) { return; }
+    if (where.from != null) { movedThisPlan.journeys = (movedThisPlan.journeys || []).concat(where.from + ">" + where.to); }
+    if (/battle/i.test(where.why || "")) { return; }
+    movedThisPlan[where.to] = (movedThisPlan[where.to] || 0) + (where.count || 0);
+}
+
+function isJourneyMade(from, to) {
+    return (movedThisPlan.journeys || []).includes(from + ">" + to);
+}
+
 function getMoveSources(player, to) {
     // Systems with its fresh ships that can reach to with one Move, most ships first
-    return getSystemsWithShips(player.number).filter(from => from != to && getShips(from, player.number).fresh > 0 && canMove(from, to, player.number))
-        .sort((a, b) => getShips(b, player.number).fresh - getShips(a, player.number).fresh);
+    return getSystemsWithShips(player.number).filter(from => from != to && getMovableFresh(player, from) > 0 && canMove(from, to, player.number))
+        .sort((a, b) => getMovableFresh(player, b) - getMovableFresh(player, a));
 }
 
 // A Rival its ships can't reach this turn is a poor battle target, and one with a building it can
@@ -432,19 +455,25 @@ function getUsefulMoveCount(player, most = 3) {
     // How many Moves the board has a use for this turn, one after another, never back the way it
     // came (#197)
     let count = 0;
-    withBoardCopy(() => {
-        // After its prelude's Moves and Builds, which come first (#203)
-        const spent = getBotPreludeSpent(player).filter(offer => offer.where != null && !offer.applied);
-        spent.forEach(offer => applyBoardStep(player, offer.where));
-        const movedFrom = spent.filter(offer => offer.where.from != null).map(offer => offer.where.from);
-        while (count < most) {
-            const where = chooseBoardMove(player, null, getNewCityResource(player), movedFrom);
-            if (where == null) { break; }
-            movedFrom.push(where.from);
-            applyBoardStep(player, where);
-            count++;
-        }
-    });
+    const before = movedThisPlan;
+    movedThisPlan = {};
+    try {
+        withBoardCopy(() => {
+            // After its prelude's Moves and Builds, which come first (#203)
+            const spent = getBotPreludeSpent(player).filter(offer => offer.where != null && !offer.applied);
+            spent.forEach(offer => { applyBoardStep(player, offer.where); noteMovedThisPlan(offer.where); });
+            const movedFrom = spent.filter(offer => offer.where.from != null).map(offer => offer.where.from);
+            while (count < most) {
+                const where = chooseBoardMove(player, null, getNewCityResource(player), movedFrom);
+                if (where == null) { break; }
+                movedFrom.push(where.from);
+                applyBoardStep(player, where);
+                // The same ships aren't moved again (#259)
+                noteMovedThisPlan(where);
+                count++;
+            }
+        });
+    } finally { movedThisPlan = before; }
     return count;
 }
 
@@ -550,8 +579,8 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
         // already with them
         const theirs = id => getShips(id, battleTarget).fresh + getShips(id, battleTarget).damaged > 0 || getBuildings(id, battleTarget).length > 0;
         if (getBattleSystem(player, battleTarget) == null) {
-            const options = getSystemsWithShips(player.number).filter(from => getShips(from, player.number).fresh > 0 && !isSettledSpot(player, from))
-                .flatMap(from => getMoveDestinationsWithImperial(from, player.number).filter(id => theirs(id) && ok(id)).map(to => ({ from: from, to: to, count: getShips(from, player.number).fresh })))
+            const options = getSystemsWithShips(player.number).filter(from => getMovableFresh(player, from) > 0 && !isSettledSpot(player, from))
+                .flatMap(from => getMoveDestinationsWithImperial(from, player.number).filter(id => theirs(id) && ok(id)).map(to => ({ from: from, to: to, count: getMovableFresh(player, from) })))
                 .sort((a, b) => b.count - a.count);
             if (options.length > 0) { return { ...options[0], why: "to battle" }; }
         }
@@ -566,13 +595,14 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
         if (getBuildings(from, player.number, "city").length > 0) { return Math.min(fresh, Math.max(1, reach[from] > 0 ? reach[from] + 1 : 0)); }
         return holdsLoot && getBuildings(from, player.number).length > 0 && fresh > 1 ? 1 : 0;
     };
-    const canTake = from => Math.max(getShips(from, player.number).fresh - guards(from), 0);
+    // Not ships that already moved this turn (movedThisPlan)
+    const canTake = from => Math.max(Math.min(getShips(from, player.number).fresh - guards(from), getMovableFresh(player, from)), 0);
     // to: where; count: how many it wants there; worth: what the city it's defending there is worth.
     // A city worth more keeps its guards, up to 2, rather than lose them to defend one worth less (#207)
     const move = (to, count, worth = null) => {
         if (!ok(to)) { return null; }
-        const spare = from => worth != null && getCityWorth(player, from) > worth ? Math.max(getShips(from, player.number).fresh - Math.max(guards(from), 2), 0) : canTake(from);
-        const from = getMoveSources(player, to).filter(source => !isSettledSpot(player, source) && spare(source) > 0)[0];
+        const spare = from => worth != null && getCityWorth(player, from) > worth ? Math.min(Math.max(getShips(from, player.number).fresh - Math.max(guards(from), 2), 0), getMovableFresh(player, from)) : canTake(from);
+        const from = getMoveSources(player, to).filter(source => !isSettledSpot(player, source) && spare(source) > 0 && !isJourneyMade(source, to))[0];
         return from == null ? null : { from: from, to: to, count: count == null ? spare(from) : Math.min(count, spare(from)) };
     };
     // Defending one of its cities a Rival's fleet could reach, with enough to hold it
@@ -618,8 +648,15 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
     // A Rival's city it doesn't control, only with enough fresh ships to control it once they're
     // there: more than any Rival's (#209). Otherwise it can't tax it, so the Move is no use
     const controlsAfter = (id, found) => getShips(id, player.number).fresh + found.count > Math.max(0, ...getRivalNumbers(player).map(number => getShips(id, number).fresh));
-    if (battleTarget == null) {
-        for (const id of getSystemIds().filter(id => ok(id) && getController(id) != player.number && getBuildings(id, null, "city").some(city => city.owner != player.number) && getMoveSources(player, id).length > 0)) {
+    // With a Tax to use this turn (before its card is played, any card might have one), any city it
+    // could tax. Or setting up a Tax on a later turn, as no card both Moves and Taxes (the user, #259):
+    // holding a card that Taxes, for a city of a resource it needs, or to capture an agent (Tyrant)
+    const canTaxThisTurn = getBotPlay(player) == null || canBotTakeAction(player, "tax");
+    const canTaxLater = getBotCards(player).some(card => card.actions.includes("tax"));
+    const wantsCaptives = declaredAmbitions.includes("tyrant") && isChasingAmbition(player, "tyrant");
+    const worthTaxing = (id, city) => canTaxThisTurn || (canTaxLater && (getCityTypes(id).some(resource => getResourceNeed(player, resource) > 0) || (wantsCaptives && typeof city.owner == "number")));
+    if (battleTarget == null && (canTaxThisTurn || canTaxLater)) {
+        for (const id of getSystemIds().filter(id => ok(id) && getController(id) != player.number && getBuildings(id, null, "city").some(city => city.owner != player.number && worthTaxing(id, city)) && getMoveSources(player, id).length > 0)) {
             const found = move(id, null);
             if (found != null && found.count > 0 && controlsAfter(id, found)) { return { ...found, why: "to a Rival's city" }; }
         }
@@ -860,9 +897,12 @@ function placeBoardPlan(player, plan) {
     const battleStep = plan.find(step => step.action == "battle");
     const target = battleStep != null ? getBattleTarget(player) : null;
     const targetNumber = target != null && typeof target.player.number == "number" ? target.player.number : null;
-    withBoardCopy(() => {
+    // Ships that move in this plan stay there, unless they went to battle (#259)
+    const movedBefore = movedThisPlan;
+    movedThisPlan = {};
+    try { withBoardCopy(() => {
         // Its prelude's Moves, Builds and ship placements come first (#197)
-        getBotPreludeSpent(player).filter(offer => offer.where != null && !offer.applied && canCompleteBotStep(offer)).forEach(offer => applyBoardStep(player, offer.where));
+        getBotPreludeSpent(player).filter(offer => offer.where != null && !offer.applied && canCompleteBotStep(offer)).forEach(offer => { applyBoardStep(player, offer.where); noteMovedThisPlan(offer.where); });
         // And its Lore actions that change the board, but Fire Rifles, whose hits aren't known yet
         getBotGuildSpent(player).filter(offer => isLoreBoardStep(offer.where) && offer.where.kind != "rifles" && !offer.applied).forEach(offer => applyLoreBoardStep(player, offer.where));
         // Systems it has moved ships out of this turn: never back into them (#197)
@@ -924,8 +964,9 @@ function placeBoardPlan(player, plan) {
             }
             step.where = where;
             applyBoardStep(player, where);
+            if (step.action == "move") { noteMovedThisPlan(where); }
         });
-    });
+    }); } finally { movedThisPlan = movedBefore; }
     // A Move out of the battle's system comes after the Battle, so all its ships roll dice first, then
     // it moves out with what's left (#215)
     const battle = plan.find(step => step.action == "battle" && step.where != null && step.where.system != null);
