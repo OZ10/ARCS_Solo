@@ -2,23 +2,63 @@
 // Part of the ARCS bot. Every file in resources/js shares the same global names, so
 // they are loaded as plain scripts, in order, by index.html
 
-function getDeclaredAmbitionMarkers() {
-    // Each declared ambition took the highest marker left at the time, so the
-    // nth ambition declared this round has the nth highest marker.
-    // Returns the markers grouped by ambition, in the order first declared
+// Which marker each declared ambition holds: an index into getRoundMarkers, highest first, one for
+// each entry of declaredAmbitions. A declared ambition takes the highest marker still Available. A
+// marker can be returned to Available (Populist Demands' Crisis, #258), so it isn't always the nth
+// highest for the nth declared. Kept in step lazily, so every place that declares needn't know
+let ambitionMarkerIndexes = [];
+
+function getFreeMarkerIndex() {
+    let index = 0;
+    while (ambitionMarkerIndexes.includes(index)) { index++; }
+    return index;
+}
+
+function getAmbitionMarkerIndexes() {
+    if (ambitionMarkerIndexes.length > declaredAmbitions.length) { ambitionMarkerIndexes.length = declaredAmbitions.length; }
+    while (ambitionMarkerIndexes.length < declaredAmbitions.length) { ambitionMarkerIndexes.push(getFreeMarkerIndex()); }
+    return ambitionMarkerIndexes;
+}
+
+function getNextAmbitionMarker() {
+    // [first, second] for the next ambition declared: the highest marker still Available, or null
+    getAmbitionMarkerIndexes();
     const markers = getRoundMarkers(roundNumber);
+    const index = getFreeMarkerIndex();
+    return index < markers.length ? markers[index] : null;
+}
+
+function returnHighestDeclaredMarker() {
+    // Populist Demands' Crisis: "Return the declared ambition marker of highest Power to Available
+    // Ambitions." { ambition, marker, stillDeclared }, or null with none declared
+    const indexes = getAmbitionMarkerIndexes();
+    if (indexes.length == 0) { return null; }
+    const at = indexes.indexOf(Math.min(...indexes));
+    const ambition = declaredAmbitions[at];
+    const marker = getRoundMarkers(roundNumber)[indexes[at]];
+    declaredAmbitions.splice(at, 1);
+    ambitionMarkerIndexes.splice(at, 1);
+    updateAmbitionsDisplay();
+    SaveAllSettings();
+    return { ambition: ambition, marker: marker, stillDeclared: declaredAmbitions.includes(ambition) };
+}
+
+function getDeclaredAmbitionMarkers() {
+    // The markers each declared ambition holds, grouped by ambition, in the order first declared
+    const markers = getRoundMarkers(roundNumber);
+    const indexes = getAmbitionMarkerIndexes();
     let grouped = [];
 
     declaredAmbitions.forEach((ambition, index) => {
         // There are only three markers
-        if (index >= markers.length) { return; }
+        if (indexes[index] >= markers.length) { return; }
 
         let group = grouped.find(g => g.ambition == ambition);
         if (group == null) {
             group = { ambition: ambition, markers: [] };
             grouped.push(group);
         }
-        group.markers.push(markers[index]);
+        group.markers.push(markers[indexes[index]]);
     });
 
     return grouped;
@@ -60,8 +100,8 @@ function updateAmbitionsDisplay() {
         track.appendChild(chip);
     });
 
-    const markers = getRoundMarkers(roundNumber);
-    const next = (declaredAmbitions.length < markers.length) ? markers[declaredAmbitions.length].join("/") : "none";
+    const nextMarker = getNextAmbitionMarker();
+    const next = nextMarker != null ? nextMarker.join("/") : "none";
     track.appendChild(createAmbitionChip("NEXT", next, "ambitionnext", "The marker the next declared ambition will take"));
 
     refreshTooltips();
@@ -105,8 +145,7 @@ function showAmbitionWindow(ambition) {
     // How it's won, what it's worth, and a button for each player to declare it: on a turn, or
     // outside one, such as with Populist Demands (#174)
     const group = getDeclaredAmbitionMarkers().find(g => g.ambition == ambition);
-    const markers = getRoundMarkers(roundNumber);
-    const next = declaredAmbitions.length < markers.length ? markers[declaredAmbitions.length] : null;
+    const next = getNextAmbitionMarker();
     const name = capitalise(ambition);
     let html = "<p class=\"mb-1\"><b>" + capitalise(ambitionConditions[ambition]) + ".</b>"
         + (group != null ? " Declared: " + group.markers.reduce((sum, m) => sum + m[0], 0) + " for 1st, " + group.markers.reduce((sum, m) => sum + m[1], 0) + " for 2nd." : "") + "</p>";

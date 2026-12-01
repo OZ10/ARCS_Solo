@@ -91,6 +91,9 @@ function loadAmbitions() {
             declaredAmbitions.push(ambition);
         })
     }
+    // Which marker each holds (scoring.js, #258). Older saves: the nth declared, the nth highest
+    const markers = getSettingObject('ambitionMarkers');
+    ambitionMarkerIndexes = Array.isArray(markers) ? markers : [];
 
     // Games saved before the neutral resources were tracked won't have them
     neutralCounts = getSettingObject('neutralCounts') || {};
@@ -151,6 +154,8 @@ const SaveSettings = (settings) => {
 const SaveAllSettings = () => {
     savePlayers();
     saveSettingObject('ambitions', declaredAmbitions);
+    // Which marker each holds (scoring.js, #258)
+    saveSettingObject('ambitionMarkers', getAmbitionMarkerIndexes());
     saveSettingObject('neutralCounts', neutralCounts);
     saveSettingObject('courtMarket', courtMarket);
     saveSettingObject('board', board);

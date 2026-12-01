@@ -409,6 +409,15 @@ function startCrises() {
         campaign.blightCrisis = { key: key, systems: applyBlightCrises() };
         // Players' Golems flip Awake (the Golems card, Golem Hearth's Crisis)
         if (typeof flipGolemsAwake == "function") { flipGolemsAwake(); }
+        // Populist Demands in the Court: the declared ambition marker of highest Power goes back to
+        // Available Ambitions (#258). The card stays in the Court: its Crisis doesn't bury it
+        if (courtMarket.some(entry => entry.number == 101)) {
+            const returned = returnHighestDeclaredMarker();
+            campaign.blightCrisis.populist = returned == null ? "No ambition is declared, so there's no marker to return."
+                : "The app returned " + capitalise(returned.ambition) + "'s " + returned.marker.join("/") + " marker to Available Ambitions"
+                    + (returned.stillDeclared ? ": " + capitalise(returned.ambition) + " keeps its other marker." : ": " + capitalise(returned.ambition) + " is no longer declared.")
+                    + " Do the same on the table.";
+        }
         players.forEach(syncPanelFromBoard);
         SaveAllSettings();
     }
@@ -424,7 +433,7 @@ function startCrises() {
         + getTurnOrder().flatMap(player => getPlayerGuildCards(player).filter(card => card.crisis != null).map(card => step(card.name + " (Player " + player.number + ")", card.crisis))).join("")
         + step("Any other cards with Crisis text that players hold", "From their Fates.") + "</div>"
         + "<div class=\"turnsection\"><div class=\"turnlabel\">3 &middot; Court Crises, left to right</div>"
-        + (vox.length > 0 ? vox.map(card => step(card.name, fillDice(card.crisis))).join("") : "<p class=\"small mb-0\">No Vox cards in the Court (that the app knows of).</p>")
+        + (vox.length > 0 ? vox.map(card => step(card.name, fillDice(card.crisis) + (card.number == 101 && campaign.blightCrisis.populist ? " " + campaign.blightCrisis.populist : ""))).join("") : "<p class=\"small mb-0\">No Vox cards in the Court (that the app knows of).</p>")
         // The Gate Wraith's Passage Storms, on the app's board (campaign/gatewraith.js)
         + tagPlayerNames(getPassageStormsCrisisHtml())
         + "<p class=\"small text-secondary mt-1 mb-0\">A card that leaves the Court returns its agents, and the Court is refilled.</p></div>"

@@ -320,6 +320,8 @@ function resetRound() {
     resetPlayedCardList();
 
     declaredAmbitions = [];
+    // Every marker Available again (scoring.js, #258)
+    ambitionMarkerIndexes = [];
 
     // New hands are dealt, so Union cards placed on the last turn have nothing to draw
     discardPile = [];

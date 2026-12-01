@@ -94,8 +94,8 @@ function getLeaderThreat(player, rival) {
 
 function getNextMarkerValues() {
     // [first, second] Power for the next ambition declared this round, or null with none left
-    const markers = getRoundMarkers(roundNumber);
-    return declaredAmbitions.length < markers.length ? markers[declaredAmbitions.length] : null;
+    // The highest still Available: one can be returned (Populist Demands, scoring.js)
+    return getNextAmbitionMarker();
 }
 
 function getAmbitionOutlook(player, ambition) {
