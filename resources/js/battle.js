@@ -23,10 +23,13 @@ function getImperialSides() {
     // Which side Imperial ships in the battle system join: a Regent attacker may add them, and a
     // Regent defender must (campaign rulebook p.11, #238). The Empire defending on its own is
     // a campaign defender instead (campaign/empire.js)
+    // They join a Regent's attack on the Blight or the Free States too (#265), never one on the Empire
     const none = { attack: false, defend: false };
     const system = battle.boardSystem;
-    if (system == null || battle.attacker == null || battle.defender == null || typeof battle.defender.number != "number") { return none; }
+    if (system == null || battle.attacker == null || battle.defender == null) { return none; }
     if (getSystem(system).imperial == null || !hasImperialShips(system)) { return none; }
+    const kind = battle.defender.campaignDefender;
+    if (typeof battle.defender.number != "number") { return { attack: (kind == "blight" || kind == "free") && isRegentNumber(battle.attacker.number), defend: false }; }
     return { attack: isRegentNumber(battle.attacker.number), defend: isRegentNumber(battle.defender.number) };
 }
 

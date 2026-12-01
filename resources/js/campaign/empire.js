@@ -276,6 +276,8 @@ registerCampaignHook("applyBattle", losses => {
         if (losses.defenderShips > 0) { lines.push(losses.defenderShips + " Blight destroyed, taken as Trophies"); }
         if (losses.attackerShips > 0) { lines.push(losses.attackerShips + " of its ships destroyed"); }
     }
+    // Imperial ships that joined its attack (#265)
+    if (defender.campaignDefender != "empire" && (losses.attackerImperial || 0) > 0) { lines.push(losses.attackerImperial + " Imperial ship" + (losses.attackerImperial == 1 ? "" : "s") + " attacking with it destroyed"); }
     showMessageToast("Player " + attacker.number + " attacked " + defender.label, lines.length > 0 ? lines.join("<br>") : "Nothing was destroyed.");
     // Objectives can advance for the Trophies taken (fatebots.js)
     runCampaignHook("afterBattle", losses);

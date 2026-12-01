@@ -1464,6 +1464,13 @@ function applyBattleToBoard(losses) {
         if (kind == "blight") { setBlight(system, battle.fresh, battle.damaged); }
         if (kind == "empire") { setImperial(system, battle.fresh, battle.damaged); noteDead("imperial", imperialBefore, getImperial(system), attacker); }
         noteDead(attacker, attackerBefore, getShips(system, attacker), kind == "empire" ? firstRegent : null);
+        // Imperial ships that joined a Regent's attack on the Blight or the Free States (#265), as the
+        // window says now
+        const start = battle.start || {};
+        if (kind != "empire" && (start.impAttFresh || 0) + (start.impAttDamaged || 0) > 0) {
+            setImperial(system, imperialBefore.fresh - (start.impAttFresh || 0) + (battle.impAttFresh || 0), imperialBefore.damaged - (start.impAttDamaged || 0) + (battle.impAttDamaged || 0));
+            noteDead("imperial", imperialBefore, getImperial(system), null);
+        }
         if (kind == "free") {
             for (let lost = 0; lost < losses.defenderBuildings; lost++) {
                 const building = getBuildings(system, freeOwner).sort((a, b) => b.damaged - a.damaged)[0];
