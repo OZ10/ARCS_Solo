@@ -415,7 +415,13 @@
               <button type="button" class="opttile"
                 id="checkBoard" onclick="openBoardCheckFromOptions()"><i
                   class="bi bi-grid-3x3-gap"></i>Check the board</button>
+              <!-- Restart this game with the same players, Leaders and Fates (restart.js, #257): only with a game in progress -->
+              <button type="button" class="opttile d-none"
+                id="restartGameButton" onclick="toggleRestartCard()"><i
+                  class="bi bi-arrow-repeat"></i>Restart</button>
             </div>
+            <!-- Opened by the Restart button -->
+            <div class="optcard d-none" id="restartGameCard"></div>
             <input type="file" class="d-none" id="loadGameFile"
               accept=".json,application/json" onchange="loadGameFile(this)">
 
@@ -543,7 +549,7 @@
               <!-- Version is DDMMYY.NN, matching the commit message. Add .01 for each
                    group of changes made on the same day, start at .01 on a new day -->
               <span class="d-flex align-items-center gap-2 me-auto">
-                <small class="text-muted" id="appVersion">v011226.05</small>
+                <small class="text-muted" id="appVersion">v011226.06</small>
               </span>
               <button type="button" class="btn btn-primary"
                 data-bs-dismiss="modal">Close</button>
@@ -1212,6 +1218,7 @@
     <script src="./resources/js/campaign/gatewraith.js"></script>
     <script src="./resources/js/campaign/targets.js"></script>
     <script src="./resources/js/campaign/negotiation.js"></script>
+    <script src="./resources/js/restart.js"></script>
     <script src="./resources/js/game.js"></script>
   </body>
 </html>

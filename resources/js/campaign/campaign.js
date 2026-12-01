@@ -213,6 +213,14 @@ function chooseFates(act, then) {
         state.fate = null;
     });
     fateChoice.dealt = dealt;
+    // Restarted (restart.js, #257): each keeps their Act I Fate, with no choice
+    if (act == 1 && typeof restartFates != "undefined" && restartFates != null) {
+        players.forEach(player => { getCampaignPlayer(player).fate = restartFates[player.number]; });
+        restartFates = null;
+        fateChoice.dealt = {};
+        showFatesChosen();
+        return;
+    }
     // The human players first, in seat order, then any bots someone picks for. Bots dealt 2 choose now
     players.filter(player => player.isHuman).forEach(player => fateChoice.queue.push({ player: player, picker: "self" }));
     players.filter(player => !player.isHuman).forEach(player => {
@@ -353,6 +361,9 @@ function showFatesChosen() {
             state.completed = null;
         });
         if (act == 1) {
+            // Kept for Restart (restart.js, #257)
+            campaign.firstFates = {};
+            players.forEach(player => { campaign.firstFates[player.number] = getCampaignPlayer(player).fate; });
             const holding = name => players.find(player => getFate(getCampaignPlayer(player).fate).name == name);
             const firstRegent = holding("Steward") || holding("Admiral") || getPlayerWithInitiative();
             campaign.firstRegent = firstRegent.number;

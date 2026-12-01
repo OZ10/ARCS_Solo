@@ -127,6 +127,14 @@ function startLeaderDraft() {
     // the player to the right of whoever has the initiative, until everyone has one of each
     const size = players.length + 1;
     const order = getTurnOrder().slice(1).reverse().concat(getPlayerWithInitiative()).map(player => player.number);
+    // Restarted (restart.js, #257): each keeps their Leader and Lore cards, with no draft
+    if (typeof restartLeaders != "undefined" && restartLeaders != null) {
+        const picks = restartLeaders.flatMap(item => [{ player: item.number, kind: "leader", number: item.leader }].concat((item.lore || []).map(number => ({ player: item.number, kind: "lore", number: number }))));
+        restartLeaders = null;
+        leaderDraft = { rows: { leader: [], lore: [] }, order: order, round: 1, turn: 0, picks: picks, restart: true };
+        finishLeaderDraft();
+        return;
+    }
     // The cards on the table (#161): you deal the rows from your own decks and tick them first
     if (leadersRows == "table") {
         leaderDraft = { picking: true, rows: { leader: [], lore: [] }, order: order, round: 1, turn: 0, picks: [] };
@@ -326,12 +334,16 @@ function finishLeaderDraft() {
     players.forEach(player => applyLeaderSetup(player));
     // The Archivist's extra Lore are all new: none from the draft rows (#114)
     const draftLore = leaderDraft.rows.lore.slice();
+    // Restarted: the Archivist already has its extra Lore (restart.js)
+    const restarted = leaderDraft.restart === true;
     leaderDraft = null;
     RemoveSettingByKey("leaderDraft");
     SaveAllSettings();
+    // Kept for Restart (restart.js, #257)
+    if (typeof recordRestartLeaders == "function") { recordRestartLeaders(); }
 
     // The Archivist gains 2 extra Lore cards
-    const archivist = players.find(player => getLeaderCard(player.leader).extraLore);
+    const archivist = restarted ? null : players.find(player => getLeaderCard(player.leader).extraLore);
     const modal = document.getElementById("guildModal");
     const next = () => (archivist != null) ? offerArchivistLore(archivist, draftLore) : showSetUpPlayers();
     if (modal.classList.contains("show")) {
@@ -380,6 +392,7 @@ function offerArchivistLore(player, draftLore = []) {
     if (!player.isHuman) {
         player.lore = player.lore.concat(shuffleCards(drawn).slice(0, 2));
         SaveAllSettings();
+        if (typeof recordRestartLeaders == "function") { recordRestartLeaders(); }
         showGuildCardsRow(player);
         showMessageToast("Player " + player.number, "Archivist: drew 5 Lore cards and kept " + player.lore.slice(-2).map(number => getLoreCard(number).name).join(" and "));
         showSetUpPlayers();
@@ -432,6 +445,8 @@ function keepArchivistLore() {
     player.lore = player.lore.concat(archivistChoice.kept);
     archivistChoice = null;
     SaveAllSettings();
+    // With its extra Lore, for Restart (restart.js)
+    if (typeof recordRestartLeaders == "function") { recordRestartLeaders(); }
     showGuildCardsRow(player);
     const modal = document.getElementById("guildModal");
     modal.addEventListener('hidden.bs.modal', () => showSetUpPlayers(), { once: true });
