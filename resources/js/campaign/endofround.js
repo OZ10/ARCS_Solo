@@ -151,7 +151,7 @@ function reviveEmpire(playerNumber) {
 
 // What a Fate wants its holder's title to be, by Act
 const fateTitleWants = { 1: { 1: "regent", 2: "regent", 3: "regent" }, 2: { 1: "outlaw" }, 7: { 1: "regent", 2: "regent", 3: "regent" } };
-const summitWeights = { fate: 4, perSteal: 0.75, perStealChased: 0.5, edictCost: 1, truce: 1, firstRegent: 3, imperialShips: 1, targeted: 1, petition: 1.5, variation: 1, callForDeal: 1 };
+const summitWeights = { fate: 4, perSteal: 0.75, perStealChased: 0.5, edictCost: 1, truce: 1, firstRegent: 3, imperialShips: 1, targeted: 1, petition: 1.5, variation: 1, callForDeal: 1, empireRival: 1.5 };
 
 function getFateTitleWant(player) {
     return (fateTitleWants[getCampaignPlayer(player).fate] || {})[campaign.act] || null;
@@ -186,6 +186,14 @@ function getLeaveEmpireCase(player) {
     if (rivals.length > 0 && rivals.every(isRegent) && hasAttackFleet(player)) {
         score += weights.truce;
         reasons.push("All its Rivals are Regents: the Truce Law shields them wherever there are Imperial ships.");
+    }
+    // A Rival whose Fate drives the Empire (the guide: the Steward or the Admiral move Imperial ships
+    // around and work the Court, so the Empire stops protecting everyone else): a reason to leave, unless
+    // it's First Regent itself (#259)
+    const empireRival = rivals.find(other => getFateTitleWant(other) == "regent" && isRegent(other));
+    if (empireRival != null && !isFirstRegent(player)) {
+        score += weights.empireRival;
+        reasons.push("Player " + empireRival.number + "'s Fate, the " + getFate(getCampaignPlayer(empireRival).fate).name + ", runs the Empire for its own ends: the Imperial ships won't be where it needs them.");
     }
     if (isFirstRegent(player)) { score -= weights.firstRegent; against.push("It's First Regent: it would lose the tile."); }
     score -= weights.imperialShips;

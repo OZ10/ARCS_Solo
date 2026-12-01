@@ -9,7 +9,8 @@
 // How much a Regent bot would rather battle an Outlaw than a Rival Regent (rules.js battleTargetWeights)
 const empireTargetWeights = { outlaw: 2.5, rivalRegent: -1 };
 // What the Imperial Council is worth to a bot in the Court (rules.js marketValues)
-const councilValues = { becomeFirstRegent: 1.5, alreadyFirstRegent: 0.5, perStolen: 0.75 };
+// perTrustChased, edictsSpared: what becoming First Regent gains it now (getFirstRegentGain, #259)
+const councilValues = { becomeFirstRegent: 1.5, alreadyFirstRegent: 0.5, perStolen: 0.75, perTrustChased: 0.5, edictsSpared: 0.75 };
 
 function isRegent(player) {
     return campaign != null && campaign.players[player.number] != null && campaign.players[player.number].title == "regent";
@@ -90,13 +91,32 @@ registerCampaignHook("marketValue", (player, entry) => {
     // Other cards: what its Fate makes them worth (fatebots.js)
     if (entry.number != councilNumber) { return getFateMarketBonus(player, entry); }
     // The Steward wants to be First Regent all the more (fatebots.js)
-    if (isRegent(player)) { return isFirstRegent(player) ? councilValues.alreadyFirstRegent : councilValues.becomeFirstRegent + (hasFate(player, 1) ? 1 : 0); }
+    if (isRegent(player)) { return isFirstRegent(player) ? councilValues.alreadyFirstRegent : councilValues.becomeFirstRegent + (hasFate(player, 1) ? 1 : 0) + getFirstRegentGain(player).value; }
     return Math.min(getTrustTotal(), getEmptySlots(player)) * councilValues.perStolen;
 });
 
+function getFirstRegentGain(player) {
+    // What becoming First Regent is worth to a Regent now (the guide, #259): the Imperial Trust counts
+    // for its ambitions, so each resource there it's chasing; and the Edicts stop taking what it's
+    // chasing from it. { value, reasons }
+    const chased = trustResources.filter(resource => (campaign.trust[resource] || 0) > 0 && getResourceNeed(player, resource) == 2);
+    const trust = chased.reduce((total, resource) => total + campaign.trust[resource], 0);
+    // Only a policy that spares the First Regent (War: from each Rival Regent); Peace and Escalation take from it too
+    const policy = typeof policyDemands != "undefined" ? policyDemands[campaign.policy] : null;
+    const demands = policy != null && !policy.fromSelf ? policy.resources : [];
+    const taxed = demands.filter(resource => preludeResources.includes(resource) && player[resource + "Value"] > 0 && getResourceNeed(player, resource) == 2);
+    const reasons = (trust > 0 ? ["the Imperial Trust's " + chased.map(resource => preludeResourceNames[resource]).join(" and ") + " would count for an ambition it's chasing"] : [])
+        .concat(taxed.length > 0 ? ["the Edicts would stop taking its " + taxed.map(resource => preludeResourceNames[resource]).join(" and ")] : []);
+    return { value: Math.min(trust, 3) * councilValues.perTrustChased + (taxed.length > 0 ? councilValues.edictsSpared : 0), reasons: reasons };
+}
+
 registerCampaignHook("marketReason", (player, entry) => {
     if (entry.number != councilNumber) { return undefined; }
-    if (isRegent(player)) { return isFirstRegent(player) ? "it would choose Crises or Edicts" : "it would become First Regent and choose the Edicts"; }
+    if (isRegent(player)) {
+        if (isFirstRegent(player)) { return "it would choose Crises or Edicts"; }
+        const gain = getFirstRegentGain(player).reasons;
+        return "it would become First Regent and choose the Edicts" + (gain.length > 0 ? ": " + gain.join(", and ") : "");
+    }
     return getTrustTotal() > 0 && getEmptySlots(player) > 0 ? "it would steal from the Imperial Trust" : "it would choose Crises or Edicts";
 });
 

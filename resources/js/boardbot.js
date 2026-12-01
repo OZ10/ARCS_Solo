@@ -197,7 +197,9 @@ function hasFavourableBattle(player, rival, canMoveOverride = null) {
     return getSystemIds().filter(hasPieces).some(id => {
         if (isFavourableBattle(getBattleOdds(player, rival, id))) { return getShips(id, player.number).fresh + getShips(id, player.number).damaged > 0; }
         if (!canMoveFirst) { return false; }
-        const fleet = Math.max(0, ...getMoveSources(player, id).map(from => getShips(from, player.number).fresh));
+        // A Regent's fleet brings Imperial ships against an Outlaw: 1 for each of its own (#259)
+        const withImperial = from => { const own = getShips(from, player.number).fresh; const imperial = campaignMode && isRegentNumber(player.number) && isOutlawNumber(rival.number) && canTakeImperial(from, player.number) ? Math.min(getImperial(from).fresh, own) : 0; return own + imperial; };
+        const fleet = Math.max(0, ...getMoveSources(player, id).map(withImperial));
         return fleet > 0 && isFavourableBattle(getBattleOdds(player, rival, id, fleet));
     });
 }
@@ -249,10 +251,13 @@ function isOutrageComing(player, resource) {
 function getThreatenedCity(player) {
     // One of its cities that a Rival's fresh ships could reach this turn with more ships than it
     // has there: the most threatened first
-    const threat = id => Math.max(0, ...getRivalNumbers(player).flatMap(number => getSystemsWithShips(number)
+    // Only Rivals who could battle it there (#259): in a campaign the Truce Law stops a Rival Regent
+    // where there are Imperial ships, and against an Outlaw those Imperial ships defend a Regent
+    const threat = id => Math.max(0, ...getRivalNumbers(player).filter(number => canBattleIn(id, number, player.number)).flatMap(number => getSystemsWithShips(number)
         .filter(from => from == id || canMove(from, id, number)).map(from => getShips(from, number).fresh)));
+    const defence = id => getShips(id, player.number).fresh + (campaignMode && isRegentNumber(player.number) && getSystem(id).imperial != null ? getImperial(id).fresh : 0);
     return getBoardCities(player.number).map(city => city.system)
-        .map(id => ({ id: id, gap: threat(id) - getShips(id, player.number).fresh })).filter(item => item.gap > 0)
+        .map(id => ({ id: id, gap: threat(id) - defence(id) })).filter(item => item.gap > 0)
         .sort((a, b) => b.gap - a.gap)[0] || null;
 }
 
@@ -511,28 +516,56 @@ function addDamagedShips(player, where) {
     return { ...where, damaged: damaged };
 }
 
+// Imperial ships for a Regent bot (#259, the user: "when to use or move with the imperial ships is
+// fundamental to how each Act plays out"). What they give a Regent (campaign rulebook pp.10-11):
+// - they battle alongside it against Outlaws, the Blight and the Free States, and take hits;
+// - they take a Blight Crisis's hits before its own ships;
+// - where they are, Rival Regents can't harm or tax its pieces (the Truce Law), and they defend it
+//   against Outlaws;
+// - they get it through a Rival Regent's gate.
+// What they cost: where they are, it can't harm or tax a Rival Regent either. So it takes them along
+// (1 for each of its own ships, the Movement Law) unless it's going to battle or tax a Rival Regent
+// where there are no Imperial ships yet, and it keeps one with its buildings when a Rival can reach them
+
+function isGoingToHarmRegent(player, where, to) {
+    // A Move to battle or tax a Rival Regent there: only possible while no Imperial ships are there
+    const toHarm = /battle|Rival's city|tax|raid|control|unguarded/i.test(where.why || "");
+    return toHarm && !hasImperialShips(to) && players.some(other => other !== player && isRegentNumber(other.number) && hasLoyalPiece(to, other.number));
+}
+
 function getImperialEscort(player, where, to = where.to) {
-    // Imperial ships a Regent bot takes with a Move (campaign rulebook p.10, #238): 1 for each of
-    // its own ships moving, fresh first, when it's heading for an Outlaw's pieces (they can join its
-    // attack) or through a Rival Regent's gate (only Imperial ships get it through). Otherwise they
-    // stay, holding the Empire's systems. null: none
+    // { fresh, damaged } Imperial ships to take with this Move, or null
     if (where == null || where.from == null || to == null || where.slipstream || !canTakeImperial(where.from, player.number)) { return null; }
     const own = (where.count || 0) + (where.damaged || 0);
     if (own == 0) { return null; }
-    const outlawThere = players.some(other => other !== player && isOutlawNumber(other.number) && hasLoyalPiece(to, other.number));
     const throughGate = !canMove(where.from, to, player.number) && canMove(where.from, to, player.number, null, true);
-    // Where they help (#259, the user: bots ignored them): they join a Regent's attack on the Blight and
-    // the Free States too, and take a Blight Crisis's hits before its own ships
-    const helps = outlawThere || throughGate || hasBlight(to) || getBuildings(to, freeOwner).length > 0;
-    if (!helps) { return null; }
+    if (!throughGate && isGoingToHarmRegent(player, where, to)) { return null; }
     const there = getImperial(where.from);
     // Imperial Officers ignores the Movement Law: all of them
     const most = hasImperialOfficers(player.number) ? Infinity : own;
-    // One fresh one stays with its buildings there, so the Empire still holds them (the Truce Law)
-    const keep = getBuildings(where.from, player.number).length > 0 && !throughGate ? 1 : 0;
+    // With its buildings there, one stays only when there are 2 or more: take one, leave one (the user).
+    // Its own ship can guard them; the Imperial ships go where they help. Not when only Imperial ships
+    // get it through the gate
+    const keep = getBuildings(where.from, player.number).length > 0 && there.fresh + there.damaged >= 2 && !throughGate ? 1 : 0;
     const fresh = Math.min(Math.max(there.fresh - keep, 0), most);
-    const damaged = Math.min(there.damaged, most - fresh);
+    const damaged = Math.min(Math.max(there.damaged - Math.max(keep - there.fresh, 0), 0), most - fresh);
     return fresh + damaged > 0 ? { fresh: fresh, damaged: damaged } : null;
+}
+
+function getImperialShelterMove(player, ok) {
+    // Its ships on their own, where a Rival fleet that could reach them outnumbers them and no Imperial
+    // ships protect them: next door to Imperial ships, as the guide's "cower behind Imperial ships"
+    if (!campaignMode || !isRegentNumber(player.number)) { return null; }
+    const n = player.number;
+    const reach = getRivalReach(player);
+    const alone = getSystemsWithShips(n).filter(id => getShips(id, n).fresh > 0 && !hasImperialShips(id) && getBuildings(id, n).length == 0 && (reach[id] || 0) > getShips(id, n).fresh);
+    for (const from of alone) {
+        const to = getMoveDestinationsWithImperial(from, n).find(id => ok(id) && hasImperialShips(id) && !hasRivalPlayerPieces(id, player));
+        if (to == null) { continue; }
+        const count = getShips(from, n).fresh;
+        return { from: from, to: to, count: count, why: "to shelter with the Imperial ships there: a Rival fleet in reach outnumbers it" };
+    }
+    return null;
 }
 
 function getBotMoveText(player, where, to = where.to) {
@@ -572,6 +605,10 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
     const reach = getRivalReach(player);
     const guards = from => {
         const fresh = getShips(from, player.number).fresh;
+        // A campaign: more willing to leave buildings unguarded, to chase its Fate and ambitions while
+        // its Rivals do the same (the user, #259). One of its own ships stays on a city when it has more
+        // than one there; none on other buildings. A city a Rival fleet threatens is defended separately
+        if (campaignMode) { return getBuildings(from, player.number, "city").length > 0 && fresh > 1 ? 1 : 0; }
         if (getBuildings(from, player.number, "city").length > 0) { return Math.min(fresh, Math.max(1, reach[from] > 0 ? reach[from] + 1 : 0)); }
         return holdsLoot && getBuildings(from, player.number).length > 0 && fresh > 1 ? 1 : 0;
     };
@@ -607,6 +644,9 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
         if (found != null) { return { ...found, why: "to defend its city there from a Rival fleet in reach" }; }
     }
     if (gate != null) { const held = holdGate(); if (held != null) { return held; } }
+    // Outnumbered on its own: next to the Imperial ships for their protection (a Regent, campaign, #259)
+    const shelter = getImperialShelterMove(player, ok);
+    if (shelter != null) { return shelter; }
     // Where its Fate wants it (campaign/fateboard.js, #85): its Flagship with an escort, or ships to the place
     const fateMove = typeof getFateMoveTarget == "function" ? getFateMoveTarget(player) : null;
     if (fateMove != null && fateMove.flagship) {
@@ -628,7 +668,10 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
     // there: more than any Rival's (#209). Otherwise it can't tax it, so the Move is no use
     const controlsAfter = (id, found) => getShips(id, player.number).fresh + found.count > Math.max(0, ...getRivalNumbers(player).map(number => getShips(id, number).fresh));
     if (battleTarget == null) {
-        for (const id of getSystemIds().filter(id => ok(id) && getController(id) != player.number && getBuildings(id, null, "city").some(city => city.owner != player.number) && getMoveSources(player, id).length > 0)) {
+        // Only a city it could tax there: not a Rival Regent's where there are Imperial ships (the Truce
+        // Law, #259, the user)
+        const taxable = (id, city) => city.owner != player.number && (typeof city.owner != "number" || canHarmIn(id, player.number, city.owner));
+        for (const id of getSystemIds().filter(id => ok(id) && getController(id) != player.number && getBuildings(id, null, "city").some(city => taxable(id, city)) && getMoveSources(player, id).length > 0)) {
             const found = move(id, null);
             if (found != null && found.count > 0 && controlsAfter(id, found)) { return { ...found, why: "to a Rival's city" }; }
         }

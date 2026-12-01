@@ -93,7 +93,10 @@ registerCampaignHook("botPlaysEvent", player => {
     if (event == null || isLeadingThisTurn()) { return false; }
     const others = hand.filter(card => !isEventCard(card));
     const lead = playedCardList[0];
-    const worthIt = wouldEventGiveActions() && lead.pips >= eventMinLeadPips && !(lead.name == "Construction" && avoidsConstruction(player));
+    // Not held to the end (the guide: an Event can't lead or be played face down): the fewer other
+    // cards it has left, the fewer action pips the lead card needs (#259)
+    const pipsWanted = Math.max(1, Math.min(eventMinLeadPips, others.length));
+    const worthIt = wouldEventGiveActions() && lead.pips >= pipsWanted && !(lead.name == "Construction" && avoidsConstruction(player));
     if (others.length > 0 && !worthIt) { return false; }
     player.playReason = { type: "event" };
     playCard(player, event, "ANY", "EVENT");

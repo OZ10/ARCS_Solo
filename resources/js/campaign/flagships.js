@@ -115,11 +115,12 @@ function addControlArrayCities(playerNumber, cities) {
     return cities.concat(more);
 }
 
-// A bot's choice (boardbot.js chooseBoardBuild): the Upgrades it gets use from first, then Armor
-// over them, then the rest and the Hull. A starport while it has fewer than 2 fresh ones (dice in
-// battle), otherwise a city (a resource slot)
-const flagshipBuildOrder = [["crane", "upgrade"], ["defense", "upgrade"], ["slipstream", "upgrade"], ["crane", "armor"], ["defense", "armor"], ["slipstream", "armor"],
-    ["control", "upgrade"], ["tractor", "upgrade"], ["control", "armor"], ["tractor", "armor"], ["hull", "upgrade"], ["hull", "armor"]];
+// A bot's choice (boardbot.js chooseBoardBuild): the Upgrades in the order the campaign guide ranks
+// them (#259): Defense Array; Tractor Beam and Slipstream Drive; Control Array and Ship Crane; Hull.
+// Armor over the most useful ones after their Upgrades. A starport while it has fewer than 2 fresh
+// ones (dice in battle), otherwise a city (a resource slot)
+const flagshipBuildOrder = [["defense", "upgrade"], ["tractor", "upgrade"], ["slipstream", "upgrade"], ["defense", "armor"], ["control", "upgrade"], ["crane", "upgrade"],
+    ["tractor", "armor"], ["slipstream", "armor"], ["control", "armor"], ["crane", "armor"], ["hull", "upgrade"], ["hull", "armor"]];
 
 function chooseBotFlagshipBuild(player) {
     if (!hasFlagship(player)) { return null; }

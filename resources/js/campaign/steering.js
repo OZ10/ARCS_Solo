@@ -583,8 +583,14 @@ registerCampaignHook("planSteer", (player, action) => {
     if (plan == null) { return undefined; }
     // A Move's tag goes on the step with its Fate's reason only (see moveGoals)
     const move = getSteerField(steer, "move", player, null);
-    return { add: plan.add || 0, reason: plan.reason || null, tag: (action == "move" && move != null) ? "" : getSteerTag(steer) };
+    // Acts I and II: its objective before Power, which is halved at the end of the Act (the campaign
+    // guide, #259). Act III as it was: Power wins the campaign
+    const weight = campaign.act < 3 ? objectiveActWeight : 1;
+    return { add: (plan.add || 0) * weight, reason: plan.reason || null, tag: (action == "move" && move != null) ? "" : getSteerTag(steer) };
 });
+
+// How much more a Fate's steering counts in Acts I and II (#259)
+const objectiveActWeight = 1.5;
 
 registerCampaignHook("moveGoals", player => {
     const steer = getSteer(player);
