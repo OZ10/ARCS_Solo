@@ -80,7 +80,9 @@ function getPanelSectionMini(player, key) {
             + (outraged > 0 ? "<span class=\"sectoutrage\">Outrage " + outraged + "</span>" : "");
     }
     if (key == "board") {
-        return "<span>Ships " + player.shipsBoardValue + "</span><span>Starports " + (player.starportsValue || 0) + "</span><span>Cities " + getCityCount(player) + "</span>";
+        // Words or icons, as the Display option says (#264)
+        return "<span>" + getPieceLabelHtml("ships", "Ships ", "Ships") + player.shipsBoardValue + "</span><span>" + getPieceLabelHtml("starports", "Starports ", "Starports") + (player.starportsValue || 0)
+            + "</span><span>" + getPieceLabelHtml("cities", "Cities ", "Cities") + getCityCount(player) + "</span>";
     }
     return "<span>" + (player.guildCards || []).length + "</span>";
 }
@@ -149,12 +151,14 @@ document.addEventListener("DOMContentLoaded", () => {
 // Display (#249): the resource names beside icons in systems' names, on or off, saved on this device.
 // Hidden by a class on the page (index.css). The planets' labels (1 ⬢) always show: their switch
 // hid the whole name (the user, #249)
-const displayOptionClasses = { resourceNames: "hideresourcenames" };
+// Piece icons (#264): icons for ships, starports and cities on the panels, or the words (a class
+// on the page when off)
+const displayOptionClasses = { resourceNames: "hideresourcenames", pieceIcons: "piecewords" };
 
 function getDisplayOptions() {
     let saved = null;
     try { saved = getSettingObject("displayOptions"); } catch (error) { saved = null; }
-    return { resourceNames: true, ...(saved || {}) };
+    return { resourceNames: true, pieceIcons: true, ...(saved || {}) };
 }
 
 function setDisplayOption(key, on) {
@@ -168,6 +172,10 @@ function applyDisplayOptions() {
     Object.entries(displayOptionClasses).forEach(([key, className]) => document.body.classList.toggle(className, options[key] === false));
     const names = document.getElementById("displayResourceNames");
     if (names != null) { names.checked = options.resourceNames !== false; }
+    const pieces = document.getElementById("displayPieceIcons");
+    if (pieces != null) { pieces.checked = options.pieceIcons !== false; }
+    const list = document.getElementById("displayPieceIconList");
+    if (list != null && list.innerHTML == "") { list.innerHTML = ["ships", "starports", "cities"].map(getGameIcon).join(" "); }
 }
 
 document.addEventListener("DOMContentLoaded", applyDisplayOptions);

@@ -10,8 +10,13 @@ const iconMasks = {
         + "<path d=\"M3 6.8c1.2.6 3 .9 5 .9s3.8-.3 5-.9M3 10.6c1.2.6 3 .9 5 .9s3.8-.3 5-.9\" stroke=\"#000\" stroke-width=\".9\" fill=\"none\"/>",
     materials: "<path d=\"M2 4.75L8 8l6-3.25M8 8v6.5\" stroke=\"#000\" stroke-width=\".7\" fill=\"none\"/>"
         + "<path d=\"M2 6.92l6 3.25M2 9.08l6 3.25M8 10.17l6-3.25M8 12.33l6-3.25\" stroke=\"#000\" stroke-width=\".6\" fill=\"none\"/>",
-    weapons: "<circle cx=\"8\" cy=\"6\" r=\"1.2\" fill=\"#000\"/>"
+    weapons: "<circle cx=\"8\" cy=\"6\" r=\"1.2\" fill=\"#000\"/>",
+    // A skyline cut out of the triangle (#264)
+    cities: "<g transform=\"translate(3.7 5.2) scale(.54)\"><path d=\"M1 15V8.5h3V15zM5 15V4.5h3.2V15zM9.2 15V6.8h2.4V3.2l1.2-1.6 1.2 1.6v3.6H15V15z\" fill=\"#000\"/></g>"
 };
+
+// The pieces' triangle token (#264): a starport's and a city's
+const pieceTriangle = "M8 .9c.5 0 .9.3 1.2.7l6.3 11.2c.5.9-.1 2-1.2 2H1.7c-1.1 0-1.7-1.1-1.2-2L6.8 1.6C7.1 1.2 7.5.9 8 .9z";
 
 const iconShapes = {
     // An upright barrel with a filler cap
@@ -21,7 +26,14 @@ const iconShapes = {
     // A rocket
     weapons: "<path d=\"M8 .8c2 1.7 2.6 4.2 2.6 6.7v4H5.4v-4c0-2.5.6-5 2.6-6.7z\"/><path d=\"M5.4 8.5L3 11v2.5L5.4 12zM10.6 8.5L13 11v2.5L10.6 12zM6.5 11.5h3L9 13H7z\"/>",
     // A four-pointed star
-    relics: "<path d=\"M8 .8C8.6 5.4 10.6 7.4 15.2 8 10.6 8.6 8.6 10.6 8 15.2 7.4 10.6 5.4 8.6.8 8 5.4 7.4 7.4 5.4 8 .8z\"/>"
+    relics: "<path d=\"M8 .8C8.6 5.4 10.6 7.4 15.2 8 10.6 8.6 8.6 10.6 8 15.2 7.4 10.6 5.4 8.6.8 8 5.4 7.4 7.4 5.4 8 .8z\"/>",
+    // The pieces (#264), after the ship piece and the starport token, not the game's artwork. A ship
+    // from the side, pointing left: its nose level with the deck, a notch under the hull, a stepped tower
+    ships: "<path d=\"M.4 8.6L5.2 8.6h2.4l.8-.8h1.2V6.2h1.4V4.6h1.6V3.4h1v1.2h1.8v3.6l-1.3.8v2.6H9.8l-1-1.3-1 1.3H4.2z\"/>",
+    // A starport: the triangle token with a dome and its mast cut out
+    starports: "<path fill-rule=\"evenodd\" d=\"" + pieceTriangle + "M3.4 12.9h9.2v-.5a4.6 3.6 0 0 0-9.2 0zM9.2 8.2V5.6h.8v2.6z\"/>",
+    // A city: the triangle with a skyline (its mask)
+    cities: "<path d=\"" + pieceTriangle + "\"/>"
 };
 
 function getIconShape(name) {
@@ -51,12 +63,16 @@ const gameIcons = {
     tyrant: getBootstrapIcon("bi-person-lock"),
     warlord: getBootstrapIcon("bi-trophy-fill"),
     keeper: getIconSvg(getIconShape("relics")),
-    empath: getBootstrapIcon("bi-eye-fill")
+    empath: getBootstrapIcon("bi-eye-fill"),
+    // The pieces on the board (#264)
+    ships: getIconSvg(getIconShape("ships")),
+    starports: getIconSvg(getIconShape("starports")),
+    cities: getIconSvg(getIconShape("cities"))
 };
 
 function getGameIcon(name) {
-    // e.g. "fuel", "citiesFuel" or "TYCOON". "" if it has none
-    const key = String(name).replace(/^cities/, "").toLowerCase();
+    // e.g. "fuel", "citiesFuel", "cities" or "TYCOON". "" if it has none
+    const key = String(name).replace(/^cities(?=.)/, "").toLowerCase();
     return gameIcons[key] || "";
 }
 
@@ -74,4 +90,21 @@ document.addEventListener("DOMContentLoaded", () => {
         label.classList.add("icononly");
         label.innerHTML = "<span class=\"tileicon\">" + getGameIcon(label.dataset.icon) + "</span><span class=\"visually-hidden\">" + word + "</span>";
     });
+    // The pieces on the board (#264): the word and the icon both, the Display option choosing which
+    // shows (sections.js). The icon carries the word for screen readers
+    document.querySelectorAll("[data-piece]").forEach(label => {
+        const name = label.dataset.pieceName;
+        label.innerHTML = "<span class=\"pieceword\">" + label.innerHTML + "</span>";
+        label.insertAdjacentHTML(label.dataset.pieceAt == "start" ? "afterbegin" : "beforeend", getPieceIconHtml(label.dataset.piece, name));
+    });
 });
+
+function getPieceIconHtml(piece, name) {
+    // An icon for ships, starports or cities, shown when the Display option is on (#264)
+    return "<span class=\"pieceicon\" title=\"" + name + "\">" + getGameIcon(piece) + "<span class=\"visually-hidden\">" + name + "</span></span>";
+}
+
+function getPieceLabelHtml(piece, word, name = word) {
+    // The word or the icon, whichever the Display option shows (#264)
+    return "<span class=\"pieceword\">" + word + "</span>" + getPieceIconHtml(piece, name);
+}
