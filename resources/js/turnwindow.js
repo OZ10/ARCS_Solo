@@ -163,7 +163,7 @@ function getSplitPlanStep(step, player) {
     return { name: name + at, reason: [split.reason ? split.reason + "." : "", why, at == "" ? target.where : ""].filter(text => text != null && text != "").join(" ") };
 }
 
-function getOfferRows(offers) {
+function getOfferRows(offers, weaponStep = null) {
     // Prelude or Guild actions carried out. Their tiles have already been updated
     // A bot's prelude Move, Build or ship placement has a place on the board, and a Completed
     // button like its plan's steps (#197)
@@ -181,7 +181,13 @@ function getOfferRows(offers) {
         const done = offer.applied === true || ((isPrelude || isGuild) && canCompleteBotStep(offer) ? false : turnActionTools[offer.action] == null);
         return done ? "<i class=\"bi bi-check-lg\"></i>" : String(index + 1);
     };
-    return offers.map((offer, index) => getTurnRow(marker(offer, index), offer.label, capitalise(offer.text), tool(offer) + complete(offer, index))).join("");
+    return offers.map((offer, index) => {
+        // A bot's Weapon: spent now, its Battle a step in the plan, with no button of its own (#262)
+        if (isPrelude && offer.converts && !player.isHuman) {
+            return getTurnRow("<i class=\"bi bi-check-lg\"></i>", offer.label, "One of its card's actions can Battle this turn" + (weaponStep != null ? ": step " + weaponStep + " below" : ""), "");
+        }
+        return getTurnRow(marker(offer, index), offer.label, capitalise(offer.text), tool(offer) + complete(offer, index));
+    }).join("");
 }
 
 function getCardHtml(player) {
@@ -234,6 +240,19 @@ function getMarketShortfallSection(offered) {
     return getTurnSection("The Court", getTurnRow("<i class=\"bi bi-exclamation-lg\"></i>", "The market is " + shortfall + " card" + (shortfall == 1 ? "" : "s") + " short", "Add " + (shortfall == 1 ? "the replacement" : "the replacements"), getToolButton("court")));
 }
 
+function isBotTurnDone(player) {
+    // Each step it shows with a number has been ticked off: Completed, a Battle saved, or counted in
+    // the Court window. Steps with nothing to do don't count. Not a turn Stone-Speakers ended, or
+    // with nothing in its plan at all
+    if (player.isHuman || player.turnPlan == null) { return false; }
+    const steps = player.turnPlan.filter(step => step.action != "none" && !step.skip);
+    const prelude = getBotPreludeSpent(player).filter(offer => !offer.converts && (canCompleteBotStep(offer) || offer.action == "secure" || offer.action == "influence" || offer.action == "battle"));
+    const guild = getBotGuildSpent(player).filter(canCompleteBotStep);
+    if (steps.length + prelude.length + guild.length == 0) { return false; }
+    const done = item => item.applied === true || item.battleDone === true;
+    return steps.every(done) && prelude.every(done) && guild.every(done);
+}
+
 function showTurnHtml(player, title, html) {
     const header = document.querySelector("#turnModal .modal-header");
     header.classList.remove("playerbanner1", "playerbanner2", "playerbanner3", "playerbanner4");
@@ -243,7 +262,8 @@ function showTurnHtml(player, title, html) {
 
     const next = getNextPlayerToPlay(player);
     // Every action used: Done stands out, with a tick (#251)
-    const allUsed = player.isHuman && typeof getHumanActionUse == "function" && getHumanActionUse(player).slots.length > 0 && getHumanActionUse(player).left.length == 0;
+    // A bot's: every step of its plan, prelude and Guild actions ticked (#261)
+    const allUsed = player.isHuman ? typeof getHumanActionUse == "function" && getHumanActionUse(player).slots.length > 0 && getHumanActionUse(player).left.length == 0 : isBotTurnDone(player);
     document.getElementById("turnDone").innerHTML = (allUsed ? "<i class=\"bi bi-check-circle\"></i> " : "") + ((next == null) ? "Done: end of turn" : "Done &rarr; Player " + next.number);
     document.getElementById("turnDone").classList.toggle("turndoneready", allUsed);
 
@@ -290,12 +310,14 @@ function renderTurn(player) {
 
     // The window. A tool is offered once, against the first step that needs it
     const offered = [];
+    // Its Guild and Lore actions come first, numbered with the plan: they were chosen on the board as
+    // it is now, and are carried out before its card's actions (#262)
     const planRows = plan.map((step, index) => {
         const name = turnActionTools[step.action];
         let button = (name != null && !offered.includes(name)) ? getToolButton(name) : "";
         if (name != null) { offered.push(name); }
         // Completed: the step goes on the board now, so the next one counts from it (#201)
-        const marker = step.applied ? "<i class=\"bi bi-check-lg\"></i>" : index + 1;
+        const marker = step.applied ? "<i class=\"bi bi-check-lg\"></i>" : guild.length + index + 1;
         if (canCompleteBotStep(step)) {
             button = step.applied ? "<span class=\"small text-secondary\">Done</span>"
                 : button + "<button type=\"button\" class=\"btn btn-outline-primary btn-sm turnact\" id=\"completeStep" + index + "\" onclick=\"completeBotStep(" + index + ")\"><i class=\"bi bi-check-lg\"></i> Completed</button>";
@@ -306,7 +328,11 @@ function renderTurn(player) {
 
     let html = getNewsSection();
     if (slotAdvice.length > 0) { html += getTurnSection("Resources gained", getSlotAdviceHtml()); }
-    if (prelude.length > 0) { html += getTurnSection("Prelude: spend first", getOfferRows(prelude)); }
+    // A Weapon's Battle is a step in the plan: which one (#262)
+    const battleAt = guild.findIndex(offer => /instead of a Battle/.test(offer.label || ""));
+    const planBattle = plan.findIndex(step => step.action == "battle");
+    const weaponStep = battleAt >= 0 ? battleAt + 1 : planBattle >= 0 ? guild.length + planBattle + 1 : null;
+    if (prelude.length > 0) { html += getTurnSection("Prelude: spend first", getOfferRows(prelude, weaponStep)); }
     html += getTurnSection("Card played", getCardHtml(player));
     // In a campaign, the Empire's laws for this plan (campaignhooks.js)
     html += runCampaignHook("turnSections", player, plan) || "";
@@ -316,8 +342,8 @@ function renderTurn(player) {
     if (player.farseersSwap != null) {
         html += getTurnSection("Farseers", getTurnRow("<i class=\"bi bi-arrow-left-right\"></i>", player.farseersSwap.title, player.farseersSwap.note));
     }
-    if (planRows != "") { html += getTurnSection("Plan", planRows); }
-    if (guild.length > 0) { html += getTurnSection(hasLoreOffers(guild) ? "Guild and Lore actions" : "Guild actions", getOfferRows(guild)); }
+    if (guild.length > 0) { html += getTurnSection("Plan, in order", getOfferRows(guild) + planRows); }
+    else if (planRows != "") { html += getTurnSection("Plan", planRows); }
     const shortfall = getMarketShortfallSection(offered);
     if (shortfall != "") { html += shortfall; planned.push("court"); }
     html += getTurnSection("Also", "<div class=\"turntools\">" + getAlsoTools(player, planned).map(getAlsoButton).join("") + "</div>");
