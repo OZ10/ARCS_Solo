@@ -601,21 +601,16 @@ function findCardToPlay(cards, actionToPlay) {
 // How much use a card's actions are this turn (#240): the bot checks the board before leading, so it
 // doesn't lead a 4-action card it can only use once. uses: a cache shared over one decision
 
-const earlyCampaignRounds = 2;
-
 function getActionUses(player, action, uses = {}) {
     if (uses[action] != null) { return uses[action]; }
     const n = player.number;
     let count = 0;
     if (action == "build") {
-        // In a campaign's first rounds it spreads out first, clearing Blight and finding room to
-        // build (the user, #240)
-        const early = typeof isCampaignOn == "function" && isCampaignOn() && typeof roundNumber != "undefined" && roundNumber <= earlyCampaignRounds;
-        if (!early) {
-            const ships = getShipSupply(player) > 0 ? getFreeShipStarports(player).length + (typeof hasFlagship == "function" && hasFlagship(player) && getFlagshipSystem(player) != null ? getFlagshipShipLimit(player) : 0) : 0;
-            const slots = wantsToBuild(player) ? getBuildableSystems(n).reduce((total, id) => total + (isPlanet(id) ? getEmptySlotCount(id) : 1), 0) : 0;
-            count = ships + Math.min(slots, 2);
-        }
+        // What the board lets it build now. With nowhere to build, a card's Moves out to open space
+        // count instead (getUsefulMoveCount), with no rule about the turn (#259, the user)
+        const ships = getShipSupply(player) > 0 ? getFreeShipStarports(player).length + (typeof hasFlagship == "function" && hasFlagship(player) && getFlagshipSystem(player) != null ? getFlagshipShipLimit(player) : 0) : 0;
+        const slots = wantsToBuild(player) ? getBuildableSystems(n).reduce((total, id) => total + (isPlanet(id) ? getEmptySlotCount(id) : 1), 0) : 0;
+        count = ships + Math.min(slots, 2);
     } else if (action == "repair") {
         count = getDamagedPieceCount(player);
     } else if (action == "move") {
@@ -666,22 +661,16 @@ function getWorthLeading(player, cards) {
     const uses = {};
     const useful = card => getUsefulActionCount(player, card, uses);
     const most = cards.length > 0 ? Math.max(...cards.map(useful)) : 0;
-    // A campaign's first rounds: moving out comes first, to battle the Blight and find room to build
-    // (the user, #240). A card with Moves it can use, if it has one
-    // Campaign only: the base game is as it was. After the first rounds, it keeps moving out while
-    // it's boxed in, with no empty slot where it has pieces (a Flagship builds on its board instead)
-    const campaignOn = typeof isCampaignOn == "function" && isCampaignOn();
-    const boxedIn = () => !(typeof hasFlagship == "function" && hasFlagship(player)) && !getBuildableSystems(player.number).some(id => isPlanet(id) && getEmptySlotCount(id) > 0);
-    const early = campaignOn && (roundNumber <= earlyCampaignRounds || boxedIn());
-    const moves = card => typeof card.actions == "string" && card.actions.split(",").includes("move") && getActionUses(player, "move", uses) > 0;
-    const moveFirst = early && cards.some(moves);
+    // No rule about the turn or a campaign (#259, the user): a card is worth what its actions can do
+    // on the board. Boxed in with nowhere to build, battle or tax, its Moves out to open space are
+    // what count, so a card that Moves comes first by itself
     // An ambition it's likely to win comes before all of that
     const strongCache = new Map();
     const strong = card => { if (!strongCache.has(card)) { strongCache.set(card, isStrongAmbitionLead(player, card)); } return strongCache.get(card); };
     return {
         strong: strong,
-        worth: card => strong(card) || (moveFirst ? moves(card) : useful(card) >= Math.ceil(card.pips / 2) || useful(card) >= most),
-        best: list => list.slice().sort((a, b) => Number(strong(b)) - Number(strong(a)) || (moveFirst ? Number(moves(b)) - Number(moves(a)) : 0) || useful(b) - useful(a) || b.number - a.number)[0] || ""
+        worth: card => strong(card) || useful(card) >= Math.ceil(card.pips / 2) || useful(card) >= most,
+        best: list => list.slice().sort((a, b) => Number(strong(b)) - Number(strong(a)) || useful(b) - useful(a) || b.number - a.number)[0] || ""
     };
 }
 

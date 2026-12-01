@@ -25,6 +25,11 @@ function canBattleFreely(player, rival) {
     return !isRegent(player) || !isRegent(rival);
 }
 
+function hasBlightOnBuildSpot(player) {
+    // A planet with its ships, an empty slot and Blight: where it's come to build (#259)
+    return getSystemsWithShips(player.number).some(id => isPlanet(id) && hasBlight(id) && getEmptySlotCount(id) > 0);
+}
+
 function getCampaignTargetOptions(player) {
     // What it could go after instead of a Rival, best first: [{ kind, reason, resource, value }]
     // None when its Fate rules out battles this Act (steering.js)
@@ -54,7 +59,8 @@ function getCampaignTargetOptions(player) {
         if (warlord && getFleetForBattle(player) >= blightFleet) { options.push({ kind: "blight", reason: "warlord", value: weights.warlordBlight }); }
         // Blight on its own buildings, at any time in the campaign (the user, 2026-11-27)
         else if (getBlightOnBuildings(player).length > 0) { options.push({ kind: "blight", reason: "threat", value: weights.threat }); }
-        else if (!warlord && isEarlyCampaign()) { options.push({ kind: "blight", reason: "clear", value: weights.clear }); }
+        // Its ships on a planet it's come to build on, with Blight there (#259): from the board, not the turn
+        else if (!warlord && hasBlightOnBuildSpot(player)) { options.push({ kind: "blight", reason: "clear", value: weights.clear }); }
         else if (!warlord && getUsefulRivalBattle(player) == null) { options.push({ kind: "blight", reason: "noRival", value: weights.noRival }); }
     }
 
@@ -151,7 +157,7 @@ registerCampaignHook("specialBattleTarget", player => {
         where = "A starport if there is one: destroying a Free city Provokes Outrage." + regent;
     } else if (target.kind == "blight") {
         why = target.reason == "warlord" ? "Chasing Warlord: Blight destroyed is a Trophy."
-            : target.reason == "clear" ? "Early in the Act: clearing the Blight opens the planet to build on, and keeps it from hitting its ships in a Crisis."
+            : target.reason == "clear" ? "Its ships are on a planet with room to build: clearing the Blight there keeps it from hitting them in a Crisis."
             : target.reason == "threat" ? "Blight is on its buildings: it hits the ships guarding them in each Crisis, and destroys them at the Intermission if no ships are left."
             : "No battle with a Rival is worth it now: clearing the Blight keeps it from hitting its ships in a Crisis.";
         where = "Each Blight takes 2 hits." + regent;

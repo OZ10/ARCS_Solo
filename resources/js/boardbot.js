@@ -15,8 +15,14 @@ function getRivalShipCount(id, playerNumber) {
 
 function hasRivalPieces(id, player) {
     // In a campaign, Blight, and the Empire's ships for an Outlaw, are something to battle too (#85)
+    return hasRivalPlayerPieces(id, player) || hasBlight(id);
+}
+
+function hasRivalPlayerPieces(id, player) {
+    // Other players' ships and buildings (Free ones too), and the Empire's ships for an Outlaw. Not
+    // Blight: a planet with Blight is open space to build on (#259, the user)
     return getRivalShipCount(id, player.number) > 0 || getBuildings(id).some(building => building.owner != player.number)
-        || hasBlight(id) || (isOutlawNumber(player.number) && hasImperialShips(id));
+        || (isOutlawNumber(player.number) && hasImperialShips(id));
 }
 
 // The campaign's own targets on the board (#85 stage 7b): the Free States, the Blight and the Empire
@@ -41,7 +47,8 @@ function findSpecialTargetSystem(player, option) {
     // Blight on its own buildings first: it hits the ships guarding them, and destroys them if none are left
     const own = id => option.kind == "blight" && getBuildings(id, player.number).length > 0 ? 1 : 0;
     // Clearing the Blight to build there: a planet, as no one builds in a gate (#256)
-    const isTarget = id => isSpecialTargetIn(id, option) && !(option.kind == "blight" && option.reason == "clear" && isGate(id));
+    // A planet with room to build (#259)
+    const isTarget = id => isSpecialTargetIn(id, option) && !(option.kind == "blight" && option.reason == "clear" && (isGate(id) || getEmptySlotCount(id) == 0));
     const here = getSystemIds().filter(id => isTarget(id) && getShips(id, player.number).fresh >= getSpecialTargetNeeded(id, option))
         .sort((a, b) => own(b) - own(a) || getShips(b, player.number).fresh - getShips(a, player.number).fresh)[0];
     if (here != null) { return here; }
@@ -97,11 +104,8 @@ function getBattleOdds(player, rival, id, extra = 0) {
     return odds;
 }
 
-function isEarlyCampaign() {
-    // The first two chapters of each Act: bots spread out, clear the Blight and build. Each Act's setup
-    // adds new Blight, and clearing it is everyone's job (the user, 2026-11-27)
-    return campaignMode && typeof campaign != "undefined" && campaign != null && roundNumber <= 2;
-}
+// (No "early in the campaign" rule any more, #259: bots spread out and clear Blight because the
+// board leaves them nowhere else to build, battle or tax: getExpansionMove, hasBlightOnBuildSpot)
 
 function getBlightOnBuildings(player) {
     // Systems with its buildings and Blight: the Blight hits the ships guarding them in each Crisis, and
@@ -517,11 +521,16 @@ function getImperialEscort(player, where, to = where.to) {
     if (own == 0) { return null; }
     const outlawThere = players.some(other => other !== player && isOutlawNumber(other.number) && hasLoyalPiece(to, other.number));
     const throughGate = !canMove(where.from, to, player.number) && canMove(where.from, to, player.number, null, true);
-    if (!outlawThere && !throughGate) { return null; }
+    // Where they help (#259, the user: bots ignored them): they join a Regent's attack on the Blight and
+    // the Free States too, and take a Blight Crisis's hits before its own ships
+    const helps = outlawThere || throughGate || hasBlight(to) || getBuildings(to, freeOwner).length > 0;
+    if (!helps) { return null; }
     const there = getImperial(where.from);
     // Imperial Officers ignores the Movement Law: all of them
     const most = hasImperialOfficers(player.number) ? Infinity : own;
-    const fresh = Math.min(there.fresh, most);
+    // One fresh one stays with its buildings there, so the Empire still holds them (the Truce Law)
+    const keep = getBuildings(where.from, player.number).length > 0 && !throughGate ? 1 : 0;
+    const fresh = Math.min(Math.max(there.fresh - keep, 0), most);
     const damaged = Math.min(there.damaged, most - fresh);
     return fresh + damaged > 0 ? { fresh: fresh, damaged: damaged } : null;
 }
@@ -646,28 +655,59 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
         const found = move(home, need);
         if (found != null && need > 0 && found.count >= need) { return { ...found, why: "to hold " + getSystemName(home) + ", guarding its buildings in cluster " + getCluster(home) }; }
     }
-    // Early in a campaign, a planet with a free slot and only damaged Blight: clear it, then build
-    // there (the user, 2026-11-27). Enough ships to battle it. Before an empty planet when it holds a
-    // card that can Battle (or a Weapon), otherwise after
-    const blightFirst = isEarlyCampaign() && (getBotCards(player).some(card => card.actions.includes("battle")) || player.weaponsValue > 0);
-    const blightMove = () => {
-        if (!isEarlyCampaign() || blightFriends.includes(getFateNumber(player))) { return null; }
-        const blighted = getSystemIds().filter(id => ok(id) && isPlanet(id) && getEmptySlotCount(id) > 0 && getBlight(id).fresh == 0 && getBlight(id).damaged > 0
-            && getRivalShipCount(id, player.number) == 0 && !getBuildings(id).some(building => building.owner != player.number) && !(isOutlawNumber(player.number) && hasImperialShips(id))
-            && !hasLoyalPiece(id, player.number) && getMoveSources(player, id).length > 0)
-            .sort((a, b) => getBlight(a).damaged - getBlight(b).damaged)[0];
-        if (blighted != null) {
-            const need = getBlight(blighted).damaged + 1;
-            const found = move(blighted, need);
-            if (found != null && found.count >= need) { return { ...found, why: "to spread out to a planet with damaged Blight, to clear it and build there" }; }
-        }
+    // The base game, as it was: an empty planet with a free slot and no Rival pieces, to build on later (#200 phase 3)
+    if (!campaignMode) {
+        const open = getSystemIds().find(id => ok(id) && isPlanet(id) && getEmptySlotCount(id) > 0 && !hasRivalPieces(id, player) && !hasLoyalPiece(id, player.number) && getMoveSources(player, id).length > 0);
+        if (open != null) { const found = move(open, 2); if (found != null && found.count > 0) { return { ...found, why: "to spread out to an open planet, to build there later" }; } }
         return null;
-    };
-    if (blightFirst) { const found = blightMove(); if (found != null) { return found; } }
-    // Spread out: an empty planet with a free slot and no Rival pieces, to build on later (#200 phase 3)
-    const open = getSystemIds().find(id => ok(id) && isPlanet(id) && getEmptySlotCount(id) > 0 && !hasRivalPieces(id, player) && !hasLoyalPiece(id, player.number) && getMoveSources(player, id).length > 0);
-    if (open != null) { const found = move(open, 2); if (found != null && found.count > 0) { return { ...found, why: "to spread out to an open planet, to build there later" }; } }
-    if (!blightFirst) { const found = blightMove(); if (found != null) { return found; } }
+    }
+    // A campaign: out into open space (#259, the user): a planet with an empty slot and no Rival pieces,
+    // to build on, Blight or not. Blight only means bringing enough ships to stand a Crisis there, and
+    // to fight it later. One Move away, or the first of two Moves towards it. Nothing about the turn
+    // or chapter: while it has open space it can still reach, this is a Move worth making
+    return getExpansionMove(player, ok, move);
+}
+
+function getExpansionTargets(player) {
+    // Planets it could build on once its ships are there, best first: a type it needs, then less Blight
+    const n = player.number;
+    return getSystemIds().filter(id => isPlanet(id) && getEmptySlotCount(id) > 0 && !hasRivalPlayerPieces(id, player) && !hasLoyalPiece(id, n)
+        && !isControlledByOther(id, n) && !(isOutlawNumber(n) && hasImperialShips(id)))
+        .sort((a, b) => getResourceNeed(player, getPlanetResource(b)) - getResourceNeed(player, getPlanetResource(a)) || getExpansionNeed(a) - getExpansionNeed(b));
+}
+
+function getExpansionNeed(id) {
+    // Ships to send: 2, and more for Blight there (each fresh Blight deals 3 hits in a Crisis, each
+    // damaged 1; Imperial ships there take hits first), at most 6
+    const blight = getBlight(id);
+    const imperial = getSystem(id).imperial != null ? getImperial(id).fresh : 0;
+    return Math.min(Math.max(2 + blight.fresh * 2 + blight.damaged - imperial, 2), 6);
+}
+
+function getExpansionMove(player, ok, move) {
+    const n = player.number;
+    const targets = getExpansionTargets(player).filter(ok);
+    if (targets.length == 0) { return null; }
+    const name = id => getSystemName(id) + (hasBlight(id) ? " (with Blight)" : "");
+    // One Move away, with enough ships (any, without Blight, as the base game always did)
+    for (const id of targets) {
+        const found = move(id, getExpansionNeed(id));
+        if (found != null && found.count >= (hasBlight(id) ? getExpansionNeed(id) : 1)) { return { ...found, why: "out to open space at " + name(id) + ", to build there" }; }
+    }
+    // Two Moves away, in a campaign (the base game is as it was): the first, to a system it can reach
+    // it from next turn, with the ships it needs there. Its biggest groups first, never from a spot
+    // it's settled on
+    if (!campaignMode) { return null; }
+    const sources = getSystemsWithShips(n).filter(from => getShips(from, n).fresh > 0 && !isSettledSpot(player, from)).sort((a, b) => getShips(b, n).fresh - getShips(a, n).fresh);
+    for (const id of targets) {
+        const need = getExpansionNeed(id);
+        for (const from of sources) {
+            const mid = getMoveDestinationsWithImperial(from, n).find(step => step != id && ok(step) && getMoveDestinations(step, n).includes(id));
+            if (mid == null) { continue; }
+            const found = move(mid, need);
+            if (found != null && found.from == from && found.count >= need) { return { ...found, why: "heading out to open space at " + name(id) + ", to build there next turn" }; }
+        }
+    }
     return null;
 }
 
@@ -677,7 +717,11 @@ function isSettledSpot(player, id) {
     const ships = getShips(id, player.number);
     // Ships holding a gate that stops Rival Catapults to its buildings stay while that's so (the user)
     if (isGate(id)) { return getController(id) == player.number && getGateHoldValue(player, id).count > 0; }
-    return isPlanet(id) && getEmptySlotCount(id) > 0 && !hasRivalPieces(id, player) && ships.fresh + ships.damaged > 0 && ships.fresh + ships.damaged <= 2;
+    // The base game, as it was
+    if (!campaignMode) { return isPlanet(id) && getEmptySlotCount(id) > 0 && !hasRivalPieces(id, player) && ships.fresh + ships.damaged > 0 && ships.fresh + ships.damaged <= 2; }
+    // A campaign: ships sent out to open space (#259) stay until they've built there, as many as it sent
+    const settlers = getBuildings(id, player.number).length == 0 ? getExpansionNeed(id) : 2;
+    return isPlanet(id) && getEmptySlotCount(id) > 0 && !hasRivalPlayerPieces(id, player) && ships.fresh + ships.damaged > 0 && ships.fresh + ships.damaged <= settlers;
 }
 
 function getMoveWhy(where) {

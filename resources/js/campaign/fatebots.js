@@ -1142,9 +1142,9 @@ function getBotGolemUse(player, golem) {
         return getResourceNeed(player, resource) > 0 && getResourceSupply(resource) > 0 ? { choice: resource, text: "gain 1 " + preludeResourceNames[resource], why: "A resource it needs." } : null;
     }
     if (golem.type == "seeker") {
-        // Moving out: early in a campaign or while it's boxed in (bot.js, #240)
+        // Moving out while it has nowhere to build where its pieces are, from the board (#259)
         const boxed = !getBuildableSystems(n).some(id => isPlanet(id) && getEmptySlotCount(id) > 0);
-        if (!(roundNumber <= earlyCampaignRounds || boxed)) { return null; }
+        if (!boxed) { return null; }
         botSeeker = { player: n };
         let move;
         try { move = getFallbackMove(player); } finally { botSeeker = null; }
