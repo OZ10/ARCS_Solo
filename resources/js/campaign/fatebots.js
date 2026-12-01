@@ -222,12 +222,10 @@ function nextFateEdict() {
 function showImperialFoundries() {
     // Use Imperial Foundries: the holder of Imperial Officers may replace 1 Loyal ship at each of
     // its Loyal starports with an Imperial ship
+    // From the board (#259): a human player ticks the starports, a bot's are chosen for it
     const holder = players.find(player => (player.guildCards || []).includes(201));
-    const most = holder == null ? 0 : Math.min(holder.starportsValue || 0, holder.shipsBoardValue);
-    if (holder == null || most == 0) { nextFateEdict(); return; }
-    // A human player sets how many they replace (#178). A bot's come from the board (#259)
-    roundEvent.foundries = 0;
-    showFoundries(holder, most);
+    if (holder == null || getBoardBuildings(holder.number, "starport").length == 0) { nextFateEdict(); return; }
+    showFoundries(holder);
 }
 
 function getFoundrySystems(holder) {
@@ -244,38 +242,56 @@ function getBotFoundries(holder) {
     return Math.min(eligible, Math.max(holder.shipsBoardValue - 3, 0));
 }
 
-function showFoundries(holder, most) {
-    const stepper = label => "<div class=\"neutralsteps mb-2\"><span class=\"neutralstep\"><span>" + label + "</span><button type=\"button\" onclick=\"stepFoundries(-1, " + most + ")\" aria-label=\"One fewer\"><i class=\"bi bi-dash\"></i></button><b>" + roundEvent.foundries
-        + "</b><button type=\"button\" onclick=\"stepFoundries(1, " + most + ")\" aria-label=\"One more\"><i class=\"bi bi-plus\"></i></button></span></div>";
-    const replaces = holder.isHuman ? null : getBotFoundries(holder);
-    // A bot: from the board, where (#259)
-    const where = holder.isHuman ? [] : getFoundrySystems(holder).slice(0, replaces);
-    const choice = holder.isHuman
-        ? stepper("Ships to replace")
-        : "<p class=\"mb-2\">Player " + holder.number + " (bot) replaces <b>" + replaces + "</b>" + (where.length > 0 ? ": 1 of its ships at " + where.map(getSystemName).join(", ") + " becomes an Imperial ship" : "")
-            + (replaces < getFoundrySystems(holder).length ? ", keeping enough ships of its own" : "") + ".</p>";
-    showCampaignWindow("Edicts", "<div class=\"turnsection\"><div class=\"turnlabel\">55 &middot; Use Imperial Foundries</div>"
-        + "<p class=\"mb-2\">Player " + holder.number + " holds Imperial Officers: for each of its Loyal starports (" + (holder.starportsValue || 0) + "), it may replace 1 of its ships in that system with an Imperial ship.</p>"
-        + choice + "</div><button type=\"button\" class=\"btn btn-primary w-100 mt-2\" onclick=\"applyFoundries(" + holder.number + ")\">OK</button>", holder, true);
+function showFoundries(holder) {
+    const eligible = getFoundrySystems(holder);
+    const empty = [...new Set(getBoardBuildings(holder.number, "starport").map(port => port.system))].filter(id => !eligible.includes(id));
+    const name = id => getSystemName(id);
+    let body;
+    if (holder.isHuman) {
+        // A human player ticks where (#259, mock-up approved): all ticked to start
+        const row = id => { const ships = getShips(id, holder.number).fresh;
+            return "<label class=\"setstep\"><input class=\"form-check-input\" type=\"checkbox\" id=\"foundry-" + id + "\" data-system=\"" + id + "\" checked onchange=\"updateFoundriesButton()\"><span>" + name(id)
+                + "<small>" + ships + " of your ship" + (ships == 1 ? "" : "s") + " there: 1 becomes a fresh Imperial ship</small></span></label>"; };
+        body = "<p class=\"mb-2\">You hold Imperial Officers: at each of your Loyal starports, you may replace 1 of your ships there with an Imperial ship." + (eligible.length > 0 ? " Tick where:" : "") + "</p>"
+            + eligible.map(row).join("")
+            + (empty.length > 0 ? "<p class=\"small text-secondary mb-0 mt-1\">Your starport" + (empty.length == 1 ? "" : "s") + " at " + empty.map(name).join(", ") + (empty.length == 1 ? " has" : " have") + " none of your ships there.</p>" : "");
+    } else {
+        // A bot: from the board, where (#259)
+        const replaces = getBotFoundries(holder);
+        const where = eligible.slice(0, replaces);
+        body = "<p class=\"mb-2\">Player " + holder.number + " holds Imperial Officers: for each of its Loyal starports, it may replace 1 of its ships in that system with an Imperial ship.</p>"
+            + "<p class=\"mb-2\">Player " + holder.number + " (bot) replaces <b>" + replaces + "</b>" + (where.length > 0 ? ": 1 of its ships at " + where.map(name).join(", ") + " becomes an Imperial ship" : "")
+            + (replaces < eligible.length ? ", keeping enough ships of its own" : "") + ".</p>";
+    }
+    // Prove Yourself as a New Admiral: each Imperial ship placed advances it (imperialShipsPlaced)
+    const admiral = campaign.act == 1 && hasFate(holder, 7) && isRegent(holder) ? declaredAmbitions.find(ambition => wouldWinAmbition(holder, ambition)) : null;
+    const objective = getCampaignPlayer(holder).objective;
+    const note = admiral == null ? "" : "<div class=\"empirenote mb-2\">Prove Yourself as a New Admiral: " + (holder.isHuman ? "you're" : "it's") + " winning <b>" + capitalise(admiral)
+        + "</b>, so each Imperial ship placed advances " + (holder.isHuman ? "your" : "its") + " objective (" + objective + " now).</div>";
+    showCampaignWindow("Edicts", "<div class=\"turnsection\"><div class=\"turnlabel\">55 &middot; Use Imperial Foundries</div>" + body + "</div>" + note
+        + "<button type=\"button\" id=\"foundriesButton\" class=\"btn btn-primary w-100 mt-1\" onclick=\"applyFoundries(" + holder.number + ")\">OK</button>", holder, true);
+    if (holder.isHuman) { updateFoundriesButton(); }
 }
 
-function stepFoundries(change, most) {
-    roundEvent.foundries = Math.min(Math.max(roundEvent.foundries + change, 0), most);
-    const holder = players.find(player => (player.guildCards || []).includes(201));
-    showFoundries(holder, most);
+function getTickedFoundries() {
+    return [...document.querySelectorAll("#campaignBody input[id^='foundry-']:checked")].map(box => box.dataset.system);
+}
+
+function updateFoundriesButton() {
+    const button = document.getElementById("foundriesButton");
+    if (button == null) { return; }
+    const count = getTickedFoundries().length;
+    button.textContent = count == 0 ? "Replace none" : "Replace " + count + " ship" + (count == 1 ? "" : "s");
 }
 
 function applyFoundries(playerNumber) {
     const holder = getPlayer(playerNumber);
-    const count = holder.isHuman ? roundEvent.foundries : getBotFoundries(holder);
-    if (count > 0) {
-        if (holder.isHuman) { adjustCounter(holder, "shipsBoard", -count); }
-        else {
-            // On the board: 1 of its ships at each starport becomes a fresh Imperial ship (#259)
-            getFoundrySystems(holder).slice(0, count).forEach(id => { removeShips(id, holder.number, 1); const imperial = getImperial(id); setImperial(id, imperial.fresh + 1, imperial.damaged); });
-            syncPanelFromBoard(holder);
-        }
-        imperialShipsPlaced(count, "Use Imperial Foundries");
+    // On the board (#259): 1 of its ships at each starport becomes a fresh Imperial ship
+    const where = holder.isHuman ? getTickedFoundries() : getFoundrySystems(holder).slice(0, getBotFoundries(holder));
+    if (where.length > 0) {
+        where.forEach(id => { removeShips(id, holder.number, 1); const imperial = getImperial(id); setImperial(id, imperial.fresh + 1, imperial.damaged); });
+        syncPanelFromBoard(holder);
+        imperialShipsPlaced(where.length, "Use Imperial Foundries");
         SaveAllSettings();
     }
     nextFateEdict();

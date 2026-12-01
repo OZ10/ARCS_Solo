@@ -697,13 +697,17 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
     // A Rival's city it doesn't control, only with enough fresh ships to control it once they're
     // there: more than any Rival's (#209). Otherwise it can't tax it, so the Move is no use
     const controlsAfter = (id, found) => getShips(id, player.number).fresh + found.count > Math.max(0, ...getRivalNumbers(player).map(number => getShips(id, number).fresh));
-    // Only with a Tax to use this turn (#259, the user's save: Moves "to tax it" with a Move/Influence
-    // card). Before its card is played (choosing one), any card might have one
+    // With a Tax to use this turn (before its card is played, any card might have one), any city it
+    // could tax. Or setting up a Tax on a later turn, as no card both Moves and Taxes (the user, #259):
+    // holding a card that Taxes, for a city of a resource it needs, or to capture an agent (Tyrant)
     const canTaxThisTurn = getBotPlay(player) == null || canBotTakeAction(player, "tax");
-    if (battleTarget == null && canTaxThisTurn) {
+    const canTaxLater = getBotCards(player).some(card => card.actions.includes("tax"));
+    const wantsCaptives = declaredAmbitions.includes("tyrant") && isChasingAmbition(player, "tyrant");
+    const worthTaxing = (id, city) => canTaxThisTurn || (canTaxLater && (getCityTypes(id).some(resource => getResourceNeed(player, resource) > 0) || (wantsCaptives && typeof city.owner == "number")));
+    if (battleTarget == null && (canTaxThisTurn || canTaxLater)) {
         // Only a city it could tax there: not a Rival Regent's where there are Imperial ships (the Truce
         // Law, #259, the user)
-        const taxable = (id, city) => city.owner != player.number && (typeof city.owner != "number" || canHarmIn(id, player.number, city.owner));
+        const taxable = (id, city) => city.owner != player.number && worthTaxing(id, city) && (typeof city.owner != "number" || canHarmIn(id, player.number, city.owner));
         for (const id of getSystemIds().filter(id => ok(id) && getController(id) != player.number && getBuildings(id, null, "city").some(city => taxable(id, city)) && getMoveSources(player, id).length > 0)) {
             const found = move(id, null);
             if (found != null && found.count > 0 && controlsAfter(id, found)) { return { ...found, why: "to a Rival's city" }; }
