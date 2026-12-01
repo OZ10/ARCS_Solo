@@ -2473,6 +2473,38 @@ body.hideresourcenames .resname {
   display: none;
 }
 
+/* Piece icons (#264): icons for ships, starports and cities, or the words (body.piecewords) */
+body:not(.piecewords) .pieceword,
+body:not(.piecewords) .pieceheading {
+  display: none;
+}
+body.piecewords .pieceicon {
+  display: none;
+}
+.resourcelabel .pieceicon {
+  display: block;
+  font-size: 1.7rem;
+  line-height: 1;
+}
+/* The city icon bigger, so it stands out above the city tiles, and its count in brackets */
+.citiesheading .pieceicon {
+  font-size: 2.1rem;
+  line-height: 1;
+  vertical-align: -0.2em;
+}
+body:not(.piecewords) .citiesheading .citiescount {
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+.sectmini .pieceicon {
+  margin-right: 0.15em;
+}
+/* The closed header's spans are inline-flex (.secthead .sectmini span): hidden here too */
+body:not(.piecewords) .secthead .sectmini .pieceword,
+body.piecewords .secthead .sectmini .pieceicon {
+  display: none;
+}
+
 /* The panel header's Draw and Seize, labelled so they're found on a phone (the user) */
 .headertool {
   display: inline-flex;
