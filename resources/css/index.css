@@ -2499,6 +2499,13 @@ body:not(.piecewords) .citiesheading .citiescount {
 .sectmini .pieceicon {
   margin-right: 0.15em;
 }
+/* The Imperial ship in the battle window's headings (#264) */
+.boardgrouplabel [data-piece="imperial"] .pieceicon,
+.boardgrouplabel > .pieceicon {
+  font-size: 1.6rem;
+  line-height: 1;
+  vertical-align: -0.3em;
+}
 /* The closed header's spans are inline-flex (.secthead .sectmini span): hidden here too */
 body:not(.piecewords) .secthead .sectmini .pieceword,
 body.piecewords .secthead .sectmini .pieceicon {

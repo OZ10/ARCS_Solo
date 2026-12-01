@@ -33,7 +33,9 @@ const iconShapes = {
     // A starport: the triangle token with a dome and its mast cut out
     starports: "<path fill-rule=\"evenodd\" d=\"" + pieceTriangle + "M3.4 12.9h9.2v-.5a4.6 3.6 0 0 0-9.2 0zM9.2 8.2V5.6h.8v2.6z\"/>",
     // A city: the triangle with a skyline (its mask)
-    cities: "<path d=\"" + pieceTriangle + "\"/>"
+    cities: "<path d=\"" + pieceTriangle + "\"/>",
+    // An Imperial ship (Blighted Reach): bulkier, with a raised pointed bow and a tall jagged tower
+    imperial: "<path d=\"M.4 9.8L2.4 7.6 3.8 5.6l1.5 2.2h2.9l.8-1h1.2V5.2l.9-.9V3.1h.9v1l1.2-.7.4 1.2 1.2.6v2.3l.8 1.1v2l-1.3 1.4H9.6l-.9-1.1-.9 1.1H3.2z\"/>"
 };
 
 function getIconShape(name) {
@@ -67,7 +69,8 @@ const gameIcons = {
     // The pieces on the board (#264)
     ships: getIconSvg(getIconShape("ships")),
     starports: getIconSvg(getIconShape("starports")),
-    cities: getIconSvg(getIconShape("cities"))
+    cities: getIconSvg(getIconShape("cities")),
+    imperial: getIconSvg(getIconShape("imperial"))
 };
 
 function getGameIcon(name) {

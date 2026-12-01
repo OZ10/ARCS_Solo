@@ -605,7 +605,9 @@ function updateBattleCounts() {
     showImperialBattleCounts();
     // "Defender Blight" or "Defender Imperial ships" in a campaign (#164)
     const label = document.getElementById("battleDefenderShipsLabel");
-    if (label != null && battle.defender != null) { label.innerHTML = "Defender " + getDefenderPieces(); }
+    // The Empire defending: its icon, unless the Display option says words (#264)
+    const pieces = battle.defender != null ? getDefenderPieces() : null;
+    if (label != null && pieces != null) { label.innerHTML = "Defender " + (battle.defender.campaignDefender == "empire" ? getPieceLabelHtml("imperial", pieces) : pieces); }
     showBattleRaid();
     clearBattleDecision();
     // Predictive Sensors for a human defender, before the dice (leaderrules.js)
