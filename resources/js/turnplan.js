@@ -24,6 +24,14 @@ function getResourceSupply(resource) {
     return Math.max(resourceTokens - players.reduce((total, player) => total + player[resource + "Value"], 0), 0);
 }
 
+function getCaptureTaxCities(player) {
+    // Rival cities it can tax and take a Captive from, each once: not a Free city, nor one taxed
+    // without Captives (Imperial Authority)
+    if (typeof getTaxableCities != "function") { return []; }
+    return [...new Set(getTaxableCities(player.number).filter(city => typeof city.owner == "number" && city.owner != player.number && !city.noCapture && !city.slot)
+        .map(city => city.system + ":" + city.owner))];
+}
+
 function getCitiesToTax(player) {
     // Its cities it can gain a resource from: there's one left, and it wasn't told it can't
     const ruledOut = (player.noTax || []).flatMap(ambition => ambitionTaxResources[ambition] || []);
@@ -330,7 +338,8 @@ function getActionPlanScore(player, action, focus) {
 
         case "tax": {
             const targets = getCitiesToTax(player);
-            if (chasing("tyrant") && !(player.noTax || []).includes("TYRANT")) { score += weights.taxTyrant; reason = rivalTaxReason; break; }
+            // Only with a Rival city it can tax and capture from (#255)
+            if (chasing("tyrant") && !(player.noTax || []).includes("TYRANT") && getCaptureTaxCities(player).length > 0) { score += weights.taxTyrant; reason = rivalTaxReason; break; }
             // No room for the resource, even if it played the card for Tax (#187)
             if (getEmptySlots(player) == 0) { return { score: planImpossible }; }
             if (action != focus && targets.length == 0 && !player.startingCity) { return { score: planImpossible }; }
@@ -444,7 +453,9 @@ function getTurnPlan(player) {
             - (action == "battle" && repeatBattle ? 0 : chosen.filter(pick => pick.action == action).length * turnPlanWeights.repeat)
             + (action == "move" && chosen.some(pick => pick.action == "battle") && !chosen.some(pick => pick.action == "move") ? turnPlanWeights.moveForBattle : 0);
         // No more Taxes than it has cities to tax, unless it's taxing Rivals to capture
-        const canTaxAgain = scores.tax == null || scores.tax.reason == rivalTaxReason || canTaxCityAgain(player)
+        // Taxing Rivals to capture: once for each of their cities it can reach (#255)
+        const canTaxAgain = scores.tax == null || canTaxCityAgain(player)
+            || (scores.tax.reason == rivalTaxReason && chosen.filter(pick => pick.action == "tax").length < getCaptureTaxCities(player).length)
             || chosen.filter(pick => pick.action == "tax").length < Math.max(getCitiesToTax(player).length + Number(player.startingCity || 0), 1);
         // No more Secures than there are cards it can secure
         const canSecureAgain = !isMarketKnown() || chosen.filter(pick => pick.action == "secure").length < Math.max(getCardsToSecure(player).length, 1);

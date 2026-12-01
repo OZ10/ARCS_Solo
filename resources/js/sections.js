@@ -146,14 +146,15 @@ document.addEventListener("DOMContentLoaded", () => {
     showPanelSectionMode();
 });
 
-// Display (#249): the planets' labels (1 ⬢) and the resource names beside icons in systems' names,
-// each on or off, saved on this device. Hidden by a class on the page (index.css)
-const displayOptionClasses = { systemLabels: "hidesystemlabels", resourceNames: "hideresourcenames" };
+// Display (#249): the resource names beside icons in systems' names, on or off, saved on this device.
+// Hidden by a class on the page (index.css). The planets' labels (1 ⬢) always show: their switch
+// hid the whole name (the user, #249)
+const displayOptionClasses = { resourceNames: "hideresourcenames" };
 
 function getDisplayOptions() {
     let saved = null;
     try { saved = getSettingObject("displayOptions"); } catch (error) { saved = null; }
-    return { systemLabels: true, resourceNames: true, ...(saved || {}) };
+    return { resourceNames: true, ...(saved || {}) };
 }
 
 function setDisplayOption(key, on) {
@@ -165,8 +166,7 @@ function setDisplayOption(key, on) {
 function applyDisplayOptions() {
     const options = getDisplayOptions();
     Object.entries(displayOptionClasses).forEach(([key, className]) => document.body.classList.toggle(className, options[key] === false));
-    const labels = document.getElementById("displaySystemLabels"), names = document.getElementById("displayResourceNames");
-    if (labels != null) { labels.checked = options.systemLabels !== false; }
+    const names = document.getElementById("displayResourceNames");
     if (names != null) { names.checked = options.resourceNames !== false; }
 }
 

@@ -118,7 +118,9 @@ function getHumanActionSections(player, offered) {
         }).join(""));
     }
     if (use.slots.length == 0) {
-        return html + getTurnSection("Your actions", "<div class=\"small text-muted\">No actions this turn.</div>");
+        // An Event that gives none: why (campaign/events.js, #254)
+        const why = typeof getEventNoActionsReason == "function" ? getEventNoActionsReason(player) : null;
+        return html + getTurnSection("Your actions", "<div class=\"small text-muted\">" + (why != null ? why : "No actions this turn.") + "</div>");
     }
     // Every kind the card and prelude give, greyed out once there's no action left for it
     // Prelude actions come first (#192): while one is left, only its kinds are open, listed at the top

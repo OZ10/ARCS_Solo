@@ -177,7 +177,8 @@ function getOfferRows(offers) {
     // A tick only once it's done (#243): with a Completed button, when it's tapped; with an action still
     // to carry out at the table (a Build, a Battle), never, so its number shows instead
     const marker = (offer, index) => {
-        const done = (isPrelude || isGuild) && canCompleteBotStep(offer) ? offer.applied === true : turnActionTools[offer.action] == null;
+        // A prelude Secure or Influence is ticked once the Court window counts it (#260)
+        const done = offer.applied === true || ((isPrelude || isGuild) && canCompleteBotStep(offer) ? false : turnActionTools[offer.action] == null);
         return done ? "<i class=\"bi bi-check-lg\"></i>" : String(index + 1);
     };
     return offers.map((offer, index) => getTurnRow(marker(offer, index), offer.label, capitalise(offer.text), tool(offer) + complete(offer, index))).join("");
@@ -226,10 +227,11 @@ function getAlsoButton(name) {
 }
 
 function getMarketShortfallSection(offered) {
-    // A card has left the market: add its replacement
+    // A card has left the market: add its replacement. Always with the Court button, so it's found
+    // even when no action of the card can use the Court (#263)
     const shortfall = getMarketShortfall();
     if (shortfall <= 0) { return ""; }
-    return getTurnSection("The Court", getTurnRow("<i class=\"bi bi-exclamation-lg\"></i>", "The market is " + shortfall + " card" + (shortfall == 1 ? "" : "s") + " short", "Add " + (shortfall == 1 ? "the replacement" : "the replacements"), offered.includes("court") ? "" : getToolButton("court")));
+    return getTurnSection("The Court", getTurnRow("<i class=\"bi bi-exclamation-lg\"></i>", "The market is " + shortfall + " card" + (shortfall == 1 ? "" : "s") + " short", "Add " + (shortfall == 1 ? "the replacement" : "the replacements"), getToolButton("court")));
 }
 
 function showTurnHtml(player, title, html) {

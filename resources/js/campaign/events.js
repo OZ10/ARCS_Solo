@@ -105,12 +105,24 @@ registerCampaignHook("botPlay", (card, lead) => {
     return { actions: lead.actions, count: doesEventGiveActions(card) ? lead.pips : 0, leading: false };
 });
 
+function getEventNoActionReason(card) {
+    // Why an Event played gives no actions: another Event, or the Imperial Council secured, came first
+    const first = getEventsPlayedThisRound()[0];
+    return (first != null && getCardFullName(first) != getCardFullName(card)) ? "another Event was played first this chapter" : "the Imperial Council was secured first this chapter";
+}
+
+function getEventNoActionsReason(player) {
+    // A human player's Event with no actions, for their turn window (#254), or null
+    if (campaign == null) { return null; }
+    const card = playedCardList.find(played => played.playedByPlayerNumber == player.number);
+    if (!isEventCard(card) || doesEventGiveActions(card)) { return null; }
+    return "No actions: " + getEventNoActionReason(card) + " (campaign rulebook p.12). Your Event still sets off an event at the end of the chapter.";
+}
+
 registerCampaignHook("describePlay", (card, lead) => {
     if (!isEventCard(card)) { return undefined; }
     if (!doesEventGiveActions(card)) {
-        const first = getEventsPlayedThisRound()[0];
-        const reason = (first != null && getCardFullName(first) != getCardFullName(card)) ? "another Event" : "the Imperial Council";
-        return "Played an Event: no actions, as " + reason + " came first this round. It still sets off an event at the end of the round";
+        return "Played an Event: no actions, as " + getEventNoActionReason(card) + ". It still sets off an event at the end of the chapter";
     }
-    return "Played an Event: the lead card's actions, " + describeActions(lead.pips, lead.actions) + ". It sets off an event at the end of the round";
+    return "Played an Event: the lead card's actions, " + describeActions(lead.pips, lead.actions) + ". It sets off an event at the end of the chapter";
 });

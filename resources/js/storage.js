@@ -18,6 +18,8 @@ function loadPlayers() {
             clonePlayerNodeAndSetup(player);
         }
     }
+    // Only settings saved on this device (the Display options), no game: nothing to load
+    if (players.length == 0) { return; }
     if (awaitingDone != null) {
         // A player had played their card and was carrying out their actions, so they're
         // still the current player until Done is tapped

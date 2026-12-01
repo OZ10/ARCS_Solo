@@ -40,12 +40,14 @@ function findSpecialTargetSystem(player, option) {
     // can Move), or null: the board answers "Is it in reach?"
     // Blight on its own buildings first: it hits the ships guarding them, and destroys them if none are left
     const own = id => option.kind == "blight" && getBuildings(id, player.number).length > 0 ? 1 : 0;
-    const here = getSystemIds().filter(id => isSpecialTargetIn(id, option) && getShips(id, player.number).fresh >= getSpecialTargetNeeded(id, option))
+    // Clearing the Blight to build there: a planet, as no one builds in a gate (#256)
+    const isTarget = id => isSpecialTargetIn(id, option) && !(option.kind == "blight" && option.reason == "clear" && isGate(id));
+    const here = getSystemIds().filter(id => isTarget(id) && getShips(id, player.number).fresh >= getSpecialTargetNeeded(id, option))
         .sort((a, b) => own(b) - own(a) || getShips(b, player.number).fresh - getShips(a, player.number).fresh)[0];
     if (here != null) { return here; }
     const canMoveFirst = getBotPlay(player) != null ? canBotTakeAction(player, "move")
         : getFleetMove(player) != null || getBotCards(player).some(card => card.actions.includes("move"));
-    return canMoveFirst ? (getReachableTargets(player, id => isSpecialTargetIn(id, option), id => getSpecialTargetNeeded(id, option))[0] || null) : null;
+    return canMoveFirst ? (getReachableTargets(player, isTarget, id => getSpecialTargetNeeded(id, option))[0] || null) : null;
 }
 
 function getSpecialTargetSystem(player) {

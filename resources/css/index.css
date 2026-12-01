@@ -2469,7 +2469,6 @@ header, .footerstyle {
 }
 
 /* Options, Display (#249, sections.js) */
-body.hidesystemlabels .syslabel,
 body.hideresourcenames .resname {
   display: none;
 }

@@ -375,8 +375,10 @@ function getCourtAdviceHtml(player) {
 function countBotCourtStep(player, action, change) {
     // On a bot's turn, an agent placed (or a card secured) in the Court window is its next Influence
     // (or Secure) step done; an agent taken off puts the last one back (#224)
-    const steps = getCourtPlanSteps(player);
-    if (steps == null) { return; }
+    const plan = getCourtPlanSteps(player);
+    if (plan == null) { return; }
+    // Its prelude's Secure or Influence first, as the prelude comes first (#260)
+    const steps = getBotPreludeSpent(player).filter(offer => offer.action == "secure" || offer.action == "influence").concat(plan);
     if (change > 0) {
         const step = steps.find(item => item.action == action && !item.applied && !item.skip);
         if (step != null) { step.applied = true; }
