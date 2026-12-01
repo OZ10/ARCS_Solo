@@ -474,8 +474,9 @@ function isEmpireControlled(id) {
 
 function getControllerFor(id, playerNumber) {
     // Who controls it on this player's turn: the Empire's systems are theirs if they're a Regent
-    // with Loyal pieces there (the Presence Law), otherwise "empire"
-    if (isEmpireControlled(id)) { return isRegentNumber(playerNumber) && hasLoyalPiece(id, playerNumber) ? playerNumber : "empire"; }
+    // with Loyal pieces there (the Presence Law), otherwise "empire". Imperial Officers: "you control
+    // all Empire-controlled systems", Loyal pieces or not (the card, F7 02)
+    if (isEmpireControlled(id)) { return isRegentNumber(playerNumber) && (hasLoyalPiece(id, playerNumber) || hasImperialOfficers(playerNumber)) ? playerNumber : "empire"; }
     return getController(id);
 }
 

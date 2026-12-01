@@ -225,25 +225,35 @@ function showImperialFoundries() {
     const holder = players.find(player => (player.guildCards || []).includes(201));
     const most = holder == null ? 0 : Math.min(holder.starportsValue || 0, holder.shipsBoardValue);
     if (holder == null || most == 0) { nextFateEdict(); return; }
-    // The app can't see which starports have one of its ships, so it starts at 0 (#178): a human
-    // player sets how many they replace; for a bot, how many of its starports have one of its ships
+    // A human player sets how many they replace (#178). A bot's come from the board (#259)
     roundEvent.foundries = 0;
     showFoundries(holder, most);
 }
 
+function getFoundrySystems(holder) {
+    // Its Loyal starports with one of its fresh ships there: where one can become an Imperial ship
+    return [...new Set(getBoardBuildings(holder.number, "starport").map(port => port.system))].filter(id => getShips(id, holder.number).fresh > 0);
+}
+
 function getBotFoundries(holder) {
-    // A bot replaces one at each starport with a ship there, keeping a few ships of its own
-    return Math.min(roundEvent.foundries, Math.max(holder.shipsBoardValue - 3, 0));
+    // From the board (#259): one at each starport with its ship there. The Admiral, a Regent winning an
+    // ambition, replaces all it can, as each Imperial ship placed advances its objective (Prove Yourself
+    // as a New Admiral); otherwise it keeps at least 3 ships of its own
+    const eligible = getFoundrySystems(holder).length;
+    if (campaign.act == 1 && hasFate(holder, 7) && isRegent(holder) && isWinningAnAmbition(holder)) { return eligible; }
+    return Math.min(eligible, Math.max(holder.shipsBoardValue - 3, 0));
 }
 
 function showFoundries(holder, most) {
     const stepper = label => "<div class=\"neutralsteps mb-2\"><span class=\"neutralstep\"><span>" + label + "</span><button type=\"button\" onclick=\"stepFoundries(-1, " + most + ")\" aria-label=\"One fewer\"><i class=\"bi bi-dash\"></i></button><b>" + roundEvent.foundries
         + "</b><button type=\"button\" onclick=\"stepFoundries(1, " + most + ")\" aria-label=\"One more\"><i class=\"bi bi-plus\"></i></button></span></div>";
     const replaces = holder.isHuman ? null : getBotFoundries(holder);
+    // A bot: from the board, where (#259)
+    const where = holder.isHuman ? [] : getFoundrySystems(holder).slice(0, replaces);
     const choice = holder.isHuman
         ? stepper("Ships to replace")
-        : stepper("Its starports with one of its ships there")
-            + "<p class=\"mb-2\">Player " + holder.number + " (bot) replaces <b>" + replaces + "</b>" + (replaces < roundEvent.foundries ? ", keeping enough ships of its own" : "") + ".</p>";
+        : "<p class=\"mb-2\">Player " + holder.number + " (bot) replaces <b>" + replaces + "</b>" + (where.length > 0 ? ": 1 of its ships at " + where.map(getSystemName).join(", ") + " becomes an Imperial ship" : "")
+            + (replaces < getFoundrySystems(holder).length ? ", keeping enough ships of its own" : "") + ".</p>";
     showCampaignWindow("Edicts", "<div class=\"turnsection\"><div class=\"turnlabel\">55 &middot; Use Imperial Foundries</div>"
         + "<p class=\"mb-2\">Player " + holder.number + " holds Imperial Officers: for each of its Loyal starports (" + (holder.starportsValue || 0) + "), it may replace 1 of its ships in that system with an Imperial ship.</p>"
         + choice + "</div><button type=\"button\" class=\"btn btn-primary w-100 mt-2\" onclick=\"applyFoundries(" + holder.number + ")\">OK</button>", holder, true);
@@ -259,7 +269,12 @@ function applyFoundries(playerNumber) {
     const holder = getPlayer(playerNumber);
     const count = holder.isHuman ? roundEvent.foundries : getBotFoundries(holder);
     if (count > 0) {
-        adjustCounter(holder, "shipsBoard", -count);
+        if (holder.isHuman) { adjustCounter(holder, "shipsBoard", -count); }
+        else {
+            // On the board: 1 of its ships at each starport becomes a fresh Imperial ship (#259)
+            getFoundrySystems(holder).slice(0, count).forEach(id => { removeShips(id, holder.number, 1); const imperial = getImperial(id); setImperial(id, imperial.fresh + 1, imperial.damaged); });
+            syncPanelFromBoard(holder);
+        }
         imperialShipsPlaced(count, "Use Imperial Foundries");
         SaveAllSettings();
     }
@@ -274,8 +289,11 @@ registerCampaignHook("battleDefenders", () => {
     if (check != null) { check.remove(); }
     if (!(campaign.act == 1 && hasFate(attacker, 7) && isRegent(attacker))) { return undefined; }
     const note = document.getElementById("battleCampaignNote");
-    note.insertAdjacentHTML("afterend", "<div class=\"form-check d-flex justify-content-center gap-2 mt-1\" id=\"battleFateCheck\"><input class=\"form-check-input\" type=\"checkbox\" id=\"battleWithImperials\""
-        + (attacker.isHuman ? "" : " checked") + "><label class=\"form-check-label small\" for=\"battleWithImperials\">Imperial ships attacked with Player " + attacker.number + " (Admiral: each Trophy advances its objective)</label></div>");
+    // A bot's comes from the Imperial ships its battle counts (#238), so no tick of its own: only a
+    // human player may tick it, for Imperial ships not counted in the window
+    if (!attacker.isHuman) { return undefined; }
+    note.insertAdjacentHTML("afterend", "<div class=\"form-check d-flex justify-content-center gap-2 mt-1\" id=\"battleFateCheck\"><input class=\"form-check-input\" type=\"checkbox\" id=\"battleWithImperials\">"
+        + "<label class=\"form-check-label small\" for=\"battleWithImperials\">Imperial ships attacked with Player " + attacker.number + " (Admiral: each Trophy advances its objective)</label></div>");
     return undefined;
 });
 
@@ -289,8 +307,10 @@ registerCampaignHook("modeChanged", () => {
 registerCampaignHook("afterBattle", losses => {
     const box = document.getElementById("battleWithImperials");
     const attacker = battle.attacker;
-    // Imperial ships counted as attacking in the window count too (battle.js, #238)
-    const withImperials = (box != null && box.checked) || (battle.start != null && (battle.start.impAttFresh || 0) + (battle.start.impAttDamaged || 0) > 0);
+    // Imperial ships counted as attacking in the window (battle.js, #238); a human player's tick too.
+    // A bot only with Imperial ships really attacking ("Trophy you take in battle with attacking
+    // Imperial ships", the card)
+    const withImperials = (attacker.isHuman && box != null && box.checked) || (battle.start != null && (battle.start.impAttFresh || 0) + (battle.start.impAttDamaged || 0) > 0);
     if (!withImperials || campaign.act != 1 || !hasFate(attacker, 7) || !isRegent(attacker)) { return undefined; }
     const trophies = losses.defenderShips + losses.defenderBuildings;
     advanceObjective(attacker, trophies, trophies + " Troph" + (trophies == 1 ? "y" : "ies") + " taken in battle with attacking Imperial ships");
