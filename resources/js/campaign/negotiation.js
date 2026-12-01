@@ -14,8 +14,15 @@ const dealValues = {
     promise: { get: 0.8, give: 1.2 }, favorBack: { get: 1, give: 0.6 },
     ship: { get: 0.8, give: 1 }, starport: { get: 2.5, give: 3 }, city: { get: 3, give: 4 }, cityChased: 1,
     delegate: 0.4, inviteGive: 1,
-    want: 0.1, leader: 1, leaderPerPower: 0.15, goodwill: 0.25, goodwillMost: 1, counterRange: 4, counterMost: 3
+    want: 0.1, leader: 1, leaderPerPower: 0.3, goodwill: 0.25, goodwillMost: 1, counterRange: 4, counterMost: 3
 };
+// The Power leader (#259 Summits, the user): a deal with them only when it's worth it, not for the sake
+// of a deal. The bar rises with their lead (leaderPerPower, was 0.15), and the bot doesn't ask them for
+// a resource it could merely use: only one it's chasing, or a Favor to force them later
+
+function isPowerLeader(player) {
+    return players.every(other => other === player || player.powerValue > other.powerValue);
+}
 const dealCounters = preludeResources.concat(["captives", "trophies"]);
 const cedeKinds = ["ship", "starport"].concat(cityCounters);
 
@@ -188,10 +195,22 @@ function setDealHuman(number) {
 
 // How the bot weighs it
 
-function getDealPartValue(bot, key, count, getting) {
-    // What count of this is worth to the bot, getting it or giving it
+// A Rival's Favor is worth what the bot could force with it in a later Summit, discounted as it
+// must call one first (#259 Summits, the user: "summits are central part of the campaign")
+const favorFutureShare = 0.4;
+
+function getFavorWorth(bot, rival) {
+    // Getting one of this Rival's Favors: at least a Promise's worth, more when it could force something
+    if (rival == null) { return dealValues.promise.get; }
+    const best = getFavorOptions(bot, rival)[0];
+    return Math.max(dealValues.promise.get, best == null ? 0 : best.value * favorFutureShare);
+}
+
+function getDealPartValue(bot, key, count, getting, other = null) {
+    // What count of this is worth to the bot, getting it or giving it. other: the Rival in the deal
     const v = dealValues;
     const way = getting ? "get" : "give";
+    if (key == "promise" && getting) { return count * getFavorWorth(bot, other); }
     // Merchant League's resources are frozen: worth a resource to whoever gets one, little to the Magnate
     if (key.startsWith("league:")) { return getting ? getDealPartValue(bot, key.slice(7), count, true) : count * magnateValues.league; }
     if (preludeResources.includes(key)) { return count * v.resource[way][getResourceNeed(bot, key)]; }
@@ -213,7 +232,7 @@ function getDealReasons(deal) {
     const reasons = [];
     let net = 0;
     Object.entries(deal.give).filter(([, count]) => count > 0).forEach(([key, count]) => {
-        const value = getDealPartValue(bot, key, count, true);
+        const value = getDealPartValue(bot, key, count, true, human);
         net += value;
         if (preludeResources.includes(key)) {
             const need = getResourceNeed(bot, key);
@@ -228,7 +247,10 @@ function getDealReasons(deal) {
         }
         if ((key == "starport" || cityCounters.includes(key)) && count > 0) { reasons.push("Ceding a building costs it a lot."); }
     });
-    if ((deal.give.promise || 0) > 0) { reasons.push("A Favor from you is worth a little to it."); }
+    if ((deal.give.promise || 0) > 0) {
+        const use = getFavorOptions(bot, human)[0];
+        reasons.push(use != null && use.value * favorFutureShare > dealValues.promise.get ? "A Favor from you is worth something to it: in a later Summit it could force you (" + use.why + ")." : "A Favor from you is worth a little to it.");
+    }
     // The Magnate's objective advances for each resource or Favor a Rival gives it
     const forMagnate = isMagnate(bot) ? countMagnateItems(deal.give) : 0;
     if (forMagnate > 0) {
@@ -247,8 +269,7 @@ function getDealReasons(deal) {
 
     // It asks more of the Power leader, and less of those who kept their deals with it
     let required = dealValues.want;
-    const others = players.filter(other => other !== human);
-    if (others.every(other => human.powerValue > other.powerValue)) {
+    if (isPowerLeader(human)) {
         required += dealValues.leader + Math.max(human.powerValue - bot.powerValue, 0) * dealValues.leaderPerPower;
         reasons.push("You lead on Power (" + human.powerValue + " to its " + bot.powerValue + "), so it asks more of you.");
     }
@@ -269,7 +290,7 @@ function findCounterOffer(deal, gap) {
     const { bot, human } = deal;
     // Not anything it's giving you in this deal (#177)
     const options = dealCounters.concat(["promise", "ship"]).filter(key => !((deal.want[key] || 0) > 0) && !((deal.want["league:" + key] || 0) > 0))
-        .map(key => ({ key: key, left: getDealMost(human, key) - (deal.give[key] || 0), value: getDealPartValue(bot, key, 1, true) }))
+        .map(key => ({ key: key, left: getDealMost(human, key) - (deal.give[key] || 0), value: getDealPartValue(bot, key, 1, true, human) }))
         .filter(option => option.left > 0 && option.value > 0);
     // One item that covers it, the smallest
     const single = options.filter(option => option.value >= gap).sort((a, b) => a.value - b.value)[0];
@@ -432,21 +453,35 @@ function getBotOffer(bot) {
     players.filter(rival => rival !== bot && !dealt.includes(rival.number)).forEach(rival => {
         // The Magnate wants any resource a Rival gives it: its objective advances for each
         const magnate = isMagnate(bot);
-        preludeResources.filter(resource => (getResourceNeed(bot, resource) == 2 || magnate) && rival[resource + "Value"] > 0 && getResourceNeed(rival, resource) < 2).forEach(ask => {
+        // A resource it's chasing, or could still use for an ambition not yet declared (#259 Summits);
+        // or one of their Favors, when it could later force them with it
+        const favorAsk = getDealMost(rival, "promise") > 0 && getFavorWorth(bot, rival) > dealValues.promise.get ? ["promise"] : [];
+        const least = isPowerLeader(rival) ? 2 : 1;
+        preludeResources.filter(resource => (getResourceNeed(bot, resource) >= least || magnate) && rival[resource + "Value"] > 0 && getResourceNeed(rival, resource) < 2).concat(favorAsk).forEach(ask => {
             // Merchant League's frozen resources first: they're only good for trading
             const byNeed = (a, b) => getResourceNeed(rival, b.replace("league:", "")) - getResourceNeed(rival, a.replace("league:", ""));
             const league = preludeResources.filter(resource => resource != ask && (getLeague(bot)[resource] || 0) > 0).map(resource => "league:" + resource).sort(byNeed);
             const spareOwn = preludeResources.filter(resource => resource != ask && bot[resource + "Value"] > 0 && getResourceNeed(bot, resource) == 0).sort(byNeed);
             // A Favor of theirs it holds: their agent back is worth more to them than it costs the bot (the user, 2026-11-27)
             const favorsHeld = ((getCampaignPlayer(bot).favors || {})[rival.number]) || 0;
-            const spare = league.concat(favorsHeld > 0 ? ["favorBack"] : [], spareOwn)[0];
-            if (spare == null && getDealMost(bot, "promise") == 0) { return; }
+            // A Favor for a Favor is no deal: for one of theirs, it gives a resource it can spare
+            const spare = league.concat(favorsHeld > 0 && ask != "promise" ? ["favorBack"] : [], spareOwn)[0];
+            if (spare == null && (ask == "promise" || getDealMost(bot, "promise") == 0)) { return; }
             const give = spare != null ? { [spare]: 1 } : { promise: 1 };
             // From its own side: it gets the resource it asks for, and gives the rest
             const own = getDealReasons({ bot: bot, human: rival, give: { [ask]: 1 }, want: give, giveDelegate: null, wantDelegate: null, invite: null });
             if (own.net < own.required) { return; }
-            const holds = (rival.isHuman ? "you hold " : "Player " + rival.number + " holds ") + rival[ask + "Value"] + " " + preludeResourceNames[ask] + (rival[ask + "Value"] > 1 && ask != "fuel" ? "s" : "");
-            const reasons = [getResourceNeed(bot, ask) == 2 ? "It's chasing " + capitalise(preludeAmbitions[ask] || "warlord") + ", and " + holds + "." : "Close Deals with Rivals: each resource or Favor you give it advances its objective by 2, and " + holds + "."];
+            let reasons;
+            if (ask == "promise") {
+                const use = getFavorOptions(bot, rival)[0];
+                reasons = ["A Favor from " + (rival.isHuman ? "you" : "Player " + rival.number) + " lets it force " + (rival.isHuman ? "you" : "them") + " in a later Summit: " + use.why + "."];
+            } else {
+                const holds = (rival.isHuman ? "you hold " : "Player " + rival.number + " holds ") + rival[ask + "Value"] + " " + preludeResourceNames[ask] + (rival[ask + "Value"] > 1 && ask != "fuel" ? "s" : "");
+                const need = getResourceNeed(bot, ask);
+                reasons = [need == 2 ? "It's chasing " + capitalise(preludeAmbitions[ask] || "warlord") + ", and " + holds + "."
+                    : magnate ? "Close Deals with Rivals: each resource or Favor you give it advances its objective by 2, and " + holds + "."
+                    : capitalise(preludeAmbitions[ask] || "warlord") + " could still be declared, and " + holds + "."];
+            }
             reasons.push(spare == null ? "It has nothing to spare, so it offers a Favor: one of its agents on your Fate card."
                 : spare == "favorBack" ? "It holds " + favorsHeld + " of " + (rival.isHuman ? "your" : "Player " + rival.number + "'s") + " Favors, and gives one back: an agent back in " + (rival.isHuman ? "your" : "their") + " supply."
                 : spare.startsWith("league:") ? "The " + preludeResourceNames[spare.slice(7)] + " is frozen on Merchant League: it can only give it away in a Summit."
@@ -523,7 +558,7 @@ function settleBotDeal(bot, offer) {
         return;
     }
     roundEvent.offerResults.push("Player " + bot.number + " offered Player " + rival.number + " " + gives + " for " + asks + ": <b>Player " + rival.number + " refused</b>"
-        + (getResourceNeed(rival, offer.ask) > 0 ? " (it needs it)." : "."));
+        + (offer.ask != "promise" && getResourceNeed(rival, offer.ask) > 0 ? " (it needs it)." : "."));
 }
 
 function showBotOffer() {

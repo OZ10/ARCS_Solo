@@ -151,7 +151,9 @@ function reviveEmpire(playerNumber) {
 
 // What a Fate wants its holder's title to be, by Act
 const fateTitleWants = { 1: { 1: "regent", 2: "regent", 3: "regent" }, 2: { 1: "outlaw" }, 7: { 1: "regent", 2: "regent", 3: "regent" } };
-const summitWeights = { fate: 4, perSteal: 0.75, perStealChased: 0.5, edictCost: 1, truce: 1, firstRegent: 3, imperialShips: 1, targeted: 1, petition: 1.5, variation: 1, callForDeal: 1, empireRival: 1.5 };
+// callForDeal: a deal worth this much is reason enough to call a Summit (0.5, was 1: #259 Summits, the
+// user: central to the campaign, but not so common they make no sense)
+const summitWeights = { fate: 4, perSteal: 0.75, perStealChased: 0.5, edictCost: 1, truce: 1, firstRegent: 3, imperialShips: 1, targeted: 1, petition: 1.5, variation: 1, callForDeal: 0.5, empireRival: 1.5 };
 
 function getFateTitleWant(player) {
     return (fateTitleWants[getCampaignPlayer(player).fate] || {})[campaign.act] || null;
@@ -239,8 +241,9 @@ function botSummit(player) {
     // The Magnate calls one for any good deal: each one advances its objective
     if (offer != null && offer.gain >= (isMagnate(player) ? 0 : summitWeights.callForDeal)) {
         called = true;
-        notes.push("Player " + player.number + " (bot) calls a Summit <b>to make deals</b>: it wants " + preludeResourceNames[offer.ask]
-            + (getResourceNeed(player, offer.ask) == 2 ? " for " + capitalise(preludeAmbitions[offer.ask] || "warlord") : "") + ".");
+        const wants = offer.ask == "promise" ? "a Favor from Player " + offer.rival.number + ", to force them in a later Summit"
+            : preludeResourceNames[offer.ask] + (getResourceNeed(player, offer.ask) >= 1 ? " for " + capitalise(preludeAmbitions[offer.ask] || "warlord") : "");
+        notes.push("Player " + player.number + " (bot) calls a Summit <b>to make deals</b>: it wants " + wants + ".");
     }
     // Rivals' Favors it holds: it calls them in to force what it's chasing
     roundEvent.callIns = getFavorCallIns(player);
