@@ -200,15 +200,15 @@ let fateChoice = null;
 function chooseFates(act, then) {
     const set = { 1: "A", 2: "B", 3: "C" }[act];
     fateChoice = { set: set, act: act, then: then, deck: shuffleCards(getFatesInSet(set).map(fate => fate.number)), queue: [], keeping: {} };
-    // Everyone is dealt at once, as at the table: 2 cards each. After an Act, a player who completed
-    // their objective draws 1 and chooses between it and their own Fate (rulebook p.29)
+    // The human players are dealt first: 2 cards each. After an Act, a player who completed their
+    // objective draws 1 and chooses between it and their own Fate (rulebook p.29). The bots are dealt
+    // once the human players have chosen, so every Fate is open to them (the user, 2026-12-01)
     const dealt = {};
     players.forEach(player => {
-        const mode = player.isHuman ? campaign.fateMode.humans : campaign.fateMode.bots;
         const state = getCampaignPlayer(player);
         const keeping = act > 1 && state.completed === true ? state.fate : null;
         fateChoice.keeping[player.number] = keeping;
-        if (mode == "deal") { dealt[player.number] = keeping != null ? [dealFate(player), keeping] : [dealFate(player), dealFate(player)]; }
+        if (player.isHuman && campaign.fateMode.humans == "deal") { dealt[player.number] = keeping != null ? [dealFate(player), keeping] : [dealFate(player), dealFate(player)]; }
         state.previousFate = state.fate;
         state.fate = null;
     });
@@ -221,16 +221,19 @@ function chooseFates(act, then) {
         showFatesChosen();
         return;
     }
-    // The human players first, in seat order, then any bots someone picks for. Bots dealt 2 choose now
+    // The human players first, in seat order, then the bots: dealt 2 from what's left and choosing
+    // one, or picked for by a human player
     players.filter(player => player.isHuman).forEach(player => fateChoice.queue.push({ player: player, picker: "self" }));
-    players.filter(player => !player.isHuman).forEach(player => {
-        if (dealt[player.number] != null) {
-            getCampaignPlayer(player).fate = dealt[player.number][Math.floor(Math.random() * 2)];
-        } else {
-            fateChoice.queue.push({ player: player, picker: "human" });
-        }
-    });
+    players.filter(player => !player.isHuman).forEach(player => fateChoice.queue.push({ player: player, picker: campaign.fateMode.bots == "deal" ? "deal" : "human" }));
     nextFateChoice();
+}
+
+function dealBotFate(player) {
+    // A bot dealt 2 Fates no one has taken (or 1 and its own, after completing its objective), choosing one
+    const keeping = fateChoice.keeping[player.number];
+    const cards = keeping != null ? [dealFate(player), keeping] : [dealFate(player), dealFate(player)];
+    fateChoice.dealt[player.number] = cards;
+    getCampaignPlayer(player).fate = cards[Math.floor(Math.random() * 2)];
 }
 
 // The Fates being chosen are saved with the campaign, so reloading the app carries on with the same
@@ -257,8 +260,9 @@ function resumeFateChoice(then) {
 }
 
 function dealFate(player) {
-    // The top Fate of the deck. A bot isn't dealt one the bots can't play yet (fatebots.js)
-    const index = fateChoice.deck.findIndex(number => player.isHuman || !botsNotDealt.includes(number));
+    // The top Fate of the deck no one has taken. A bot isn't dealt one the bots can't play yet (fatebots.js)
+    const taken = players.map(other => getCampaignPlayer(other).fate).filter(fate => fate != null);
+    const index = fateChoice.deck.findIndex(number => !taken.includes(number) && (player.isHuman || !botsNotDealt.includes(number)));
     return fateChoice.deck.splice(index, 1)[0];
 }
 
@@ -275,6 +279,8 @@ function getFatesLeftToPick() {
 function nextFateChoice() {
     const next = fateChoice.queue.shift();
     if (next == null) { showFatesChosen(); return; }
+    // A bot dealt its Fates, now the human players have chosen theirs
+    if (next.picker == "deal") { dealBotFate(next.player); nextFateChoice(); return; }
     fateChoice.current = next;
     fateChoice.selected = null;
     saveFateChoice();
