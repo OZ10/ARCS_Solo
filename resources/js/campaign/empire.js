@@ -10,7 +10,8 @@
 const empireTargetWeights = { outlaw: 2.5, rivalRegent: -1 };
 // What the Imperial Council is worth to a bot in the Court (rules.js marketValues)
 // perTrustChased, edictsSpared: what becoming First Regent gains it now (getFirstRegentGain, #259)
-const councilValues = { becomeFirstRegent: 1.5, alreadyFirstRegent: 0.5, perStolen: 0.75, perTrustChased: 0.5, edictsSpared: 0.75 };
+// summitToLeave, summitFavors: calling the Summit itself (getSummitWant, #259)
+const councilValues = { becomeFirstRegent: 1.5, alreadyFirstRegent: 0.5, perStolen: 0.75, perTrustChased: 0.5, edictsSpared: 0.75, summitToLeave: 1, summitFavors: 0.5 };
 
 function isRegent(player) {
     return campaign != null && campaign.players[player.number] != null && campaign.players[player.number].title == "regent";
@@ -90,10 +91,30 @@ registerCampaignHook("turnSections", (player, plan) => {
 registerCampaignHook("marketValue", (player, entry) => {
     // Other cards: what its Fate makes them worth (fatebots.js)
     if (entry.number != councilNumber) { return getFateMarketBonus(player, entry); }
-    // The Steward wants to be First Regent all the more (fatebots.js)
-    if (isRegent(player)) { return isFirstRegent(player) ? councilValues.alreadyFirstRegent : councilValues.becomeFirstRegent + (hasFate(player, 1) ? 1 : 0) + getFirstRegentGain(player).value; }
-    return Math.min(getTrustTotal(), getEmptySlots(player)) * councilValues.perStolen;
+    // The Steward wants to be First Regent all the more (fatebots.js). And whoever secures it calls the
+    // Summit (the guide: "make your own luck"), to leave the Empire or call in Favors (getSummitWant)
+    const summit = getSummitWant(player).value;
+    if (isRegent(player)) { return (isFirstRegent(player) ? councilValues.alreadyFirstRegent : councilValues.becomeFirstRegent + (hasFate(player, 1) ? 1 : 0) + getFirstRegentGain(player).value) + summit; }
+    return Math.min(getTrustTotal(), getEmptySlots(player)) * councilValues.perStolen + summit;
 });
+
+function getSummitWant(player) {
+    // What calling a Summit is worth to it now (the guide, #259): a Regent that would rather be an
+    // Outlaw can leave the Empire there; Favors it holds can be called in. { value, reasons }
+    const reasons = [];
+    let value = 0;
+    // Wanting to leave: its Fate wants it to be an Outlaw, or a Rival's Fate runs the Empire (the same
+    // signals the Summit weighs, endofround.js; not getLeaveEmpireCase itself, which is for the
+    // chapter's end)
+    const empireRival = players.some(other => other !== player && typeof getFateTitleWant == "function" && getFateTitleWant(other) == "regent" && isRegent(other));
+    const wantsOut = typeof getFateTitleWant == "function" && getFateTitleWant(player) != "regent" && (getFateTitleWant(player) == "outlaw" || empireRival);
+    if (isRegent(player) && !isFirstRegent(player) && wantsOut) {
+        value += councilValues.summitToLeave; reasons.push("it would call a Summit to leave the Empire");
+    }
+    const favors = Object.values(getCampaignPlayer(player).favors || {}).reduce((total, count) => total + count, 0);
+    if (favors >= 2) { value += councilValues.summitFavors; reasons.push("it would call a Summit to call in the " + favors + " Favors it holds"); }
+    return { value: value, reasons: reasons };
+}
 
 function getFirstRegentGain(player) {
     // What becoming First Regent is worth to a Regent now (the guide, #259): the Imperial Trust counts
@@ -112,12 +133,14 @@ function getFirstRegentGain(player) {
 
 registerCampaignHook("marketReason", (player, entry) => {
     if (entry.number != councilNumber) { return undefined; }
+    const summit = getSummitWant(player).reasons;
+    const also = summit.length > 0 ? "; " + summit.join(", and ") : "";
     if (isRegent(player)) {
-        if (isFirstRegent(player)) { return "it would choose Crises or Edicts"; }
+        if (isFirstRegent(player)) { return "it would choose Crises or Edicts" + also; }
         const gain = getFirstRegentGain(player).reasons;
-        return "it would become First Regent and choose the Edicts" + (gain.length > 0 ? ": " + gain.join(", and ") : "");
+        return "it would become First Regent and choose the Edicts" + (gain.length > 0 ? ": " + gain.join(", and ") : "") + also;
     }
-    return getTrustTotal() > 0 && getEmptySlots(player) > 0 ? "it would steal from the Imperial Trust" : "it would choose Crises or Edicts";
+    return (getTrustTotal() > 0 && getEmptySlots(player) > 0 ? "it would steal from the Imperial Trust" : "it would choose Crises or Edicts") + also;
 });
 
 // Battles: the Empire, the Free States and the Blight as defenders
