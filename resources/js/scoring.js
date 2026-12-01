@@ -35,12 +35,9 @@ function returnHighestDeclaredMarker() {
     if (indexes.length == 0) { return null; }
     const at = indexes.indexOf(Math.min(...indexes));
     const ambition = declaredAmbitions[at];
-    const marker = getRoundMarkers(roundNumber)[indexes[at]];
-    declaredAmbitions.splice(at, 1);
-    ambitionMarkerIndexes.splice(at, 1);
-    updateAmbitionsDisplay();
-    SaveAllSettings();
-    return { ambition: ambition, marker: marker, stillDeclared: declaredAmbitions.includes(ambition) };
+    const index = indexes[at];
+    returnAmbitionMarker(ambition, index);
+    return { ambition: ambition, marker: getRoundMarkers(roundNumber)[index], stillDeclared: declaredAmbitions.includes(ambition) };
 }
 
 function getDeclaredAmbitionMarkers() {
@@ -141,9 +138,58 @@ function createAmbitionChip(name, points, style, info, onTap = null) {
     return chip;
 }
 
-function showAmbitionWindow(ambition) {
+function getAmbitionMarkerChoices(ambition) {
+    // The markers this ambition holds, as [{ index, marker }], highest first
+    const markers = getRoundMarkers(roundNumber);
+    const indexes = getAmbitionMarkerIndexes();
+    return declaredAmbitions.map((declared, at) => declared == ambition && indexes[at] < markers.length ? { index: indexes[at], marker: markers[indexes[at]] } : null)
+        .filter(choice => choice != null).sort((a, b) => a.index - b.index);
+}
+
+function getReturnMarkerHtml(ambition, confirming) {
+    // Declared by mistake: return a marker to Available Ambitions, asked first (the user's mock-up)
+    const choices = getAmbitionMarkerChoices(ambition);
+    if (choices.length == 0) { return ""; }
+    const name = capitalise(ambition);
+    const chosen = choices.find(choice => choice.index === confirming);
+    if (chosen != null) {
+        const other = choices.find(choice => choice !== chosen);
+        return "<div class=\"turnsection mt-3\" id=\"ambitionReturnConfirm\"><div class=\"turnlabel\">Return a marker</div>"
+            + "<p class=\"small mb-2\">Return " + name + "'s <b>" + chosen.marker.join("/") + "</b> marker to Available Ambitions? "
+            + (other != null ? name + " keeps its " + other.marker.join("/") + " marker." : name + " is no longer declared.") + " The next ambition declared takes the " + chosen.marker.join("/") + ".</p>"
+            + "<div class=\"d-flex gap-2\"><button type=\"button\" class=\"btn btn-secondary flex-fill\" onclick=\"showAmbitionWindow('" + ambition + "')\">Cancel</button>"
+            + "<button type=\"button\" class=\"btn btn-primary flex-fill\" id=\"ambitionReturnDone\" onclick=\"confirmReturnMarker('" + ambition + "', " + chosen.index + ")\">Return the " + chosen.marker.join("/") + "</button></div></div>";
+    }
+    return "<div class=\"turnsection mt-3\"><div class=\"turnlabel\">Declared by mistake?</div><div class=\"d-grid gap-2\">"
+        + choices.map(choice => "<button type=\"button\" class=\"btn btn-outline-secondary text-start\" id=\"ambitionReturn_" + choice.index + "\" onclick=\"showAmbitionWindow('" + ambition + "', " + choice.index + ")\">"
+            + "<i class=\"bi bi-arrow-counterclockwise\"></i> Return its " + choice.marker.join("/") + " marker"
+            + "<small class=\"d-block text-secondary\">" + (choices.length > 1 ? name + " keeps its other marker" : name + " is no longer declared") + "</small></button>").join("") + "</div></div>";
+}
+
+function returnAmbitionMarker(ambition, markerIndex) {
+    // That marker back to Available Ambitions: the others keep theirs, and the next declared takes it
+    const indexes = getAmbitionMarkerIndexes();
+    const at = declaredAmbitions.findIndex((declared, position) => declared == ambition && indexes[position] == markerIndex);
+    if (at < 0) { return false; }
+    declaredAmbitions.splice(at, 1);
+    ambitionMarkerIndexes.splice(at, 1);
+    updateAmbitionsDisplay();
+    SaveAllSettings();
+    return true;
+}
+
+function confirmReturnMarker(ambition, markerIndex) {
+    const marker = getRoundMarkers(roundNumber)[markerIndex];
+    bootstrap.Modal.getOrCreateInstance(document.getElementById("ambitionWindow")).hide();
+    if (!returnAmbitionMarker(ambition, markerIndex)) { return; }
+    showMessageToast(capitalise(ambition), "Its " + marker.join("/") + " marker is back in Available Ambitions." + (declaredAmbitions.includes(ambition) ? "" : " " + capitalise(ambition) + " is no longer declared."));
+    // A turn's summary follows what's declared
+    if (awaitingDone != null && getPlayer(awaitingDone) != null) { showTurnDone(getPlayer(awaitingDone)); }
+}
+
+function showAmbitionWindow(ambition, confirming = null) {
     // How it's won, what it's worth, and a button for each player to declare it: on a turn, or
-    // outside one, such as with Populist Demands (#174)
+    // outside one, such as with Populist Demands (#174). Once declared, its markers can be returned
     const group = getDeclaredAmbitionMarkers().find(g => g.ambition == ambition);
     const next = getNextAmbitionMarker();
     const name = capitalise(ambition);
@@ -156,6 +202,7 @@ function showAmbitionWindow(ambition) {
             + "<div class=\"d-grid gap-2\">" + players.map(player => "<button type=\"button\" class=\"btn btn-outline-secondary text-start\" onclick=\"declareFromTopBar('" + ambition + "', " + player.number + ")\">"
                 + getPlayerTag(player) + " declares " + name + "</button>").join("") + "</div>";
     }
+    html += getReturnMarkerHtml(ambition, confirming);
     document.getElementById("ambitionWindowTitle").innerHTML = (getGameIcon(ambition) != "" ? getGameIcon(ambition) + " " : "") + name;
     document.getElementById("ambitionWindowBody").innerHTML = html;
     bootstrap.Modal.getOrCreateInstance(document.getElementById("ambitionWindow")).show();
