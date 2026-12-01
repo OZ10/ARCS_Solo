@@ -112,6 +112,21 @@ function getCityToReturn(player) {
     return getTaxTargets(player).slice(-1)[0] || null;
 }
 
+function isVoxUsable(player, card) {
+    // Whether securing this Vox card now would let it do anything (the user, #267: a bot weighs
+    // whether it can carry out the When Secured). A campaign's own Vox cards: campaign/campvox.js
+    switch (card.number) {
+        case 26: return getShipSupply(player) > 0;
+        case 27: return declaredAmbitions.length < 3 && getBestAmbitionToDeclare(player) != null;
+        case 28: return getBestOutrageType(player) != null;
+        case 29: return !player.hasInitiative && !hasInitiativeBeenClaimedThisTurn
+            && (getSongCities(player).some(city => city.owner != player.number) || getBoardCities(player.number).length >= 2);
+        case 30: return getBestGuildCardToSteal(player) != null;
+        case 31: return getDiscardedCards().length > 0;
+        default: return runCampaignHook("voxUsable", player, card) !== false;
+    }
+}
+
 function seizeWithSong(player) {
     hasInitiativeBeenClaimedThisTurn = true;
     changeInitiative(player);
