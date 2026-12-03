@@ -213,18 +213,38 @@ function createCardButtonsForHumanPlayer() {
     updateHandCovers();
 }
 
+function showHandCardTile(card, label) {
+    // A card in hand as a square tile in its suit's colour (the user): its number and the actions it
+    // gives when it leads (stars), its suit, and the ambition it can declare. Events are black
+    if (label == null || label.tagName != "LABEL") { return; }
+    const event = typeof isEventCard == "function" && isEventCard(card);
+    const pips = event ? 0 : Math.max(Number(card.pips) || 0, 0);
+    const ambition = String(card.ambition || "").toLowerCase();
+    const declares = event || ambition == "" || ambition == "null" ? "<span class=\"handamb handnone\">NO AMBITION</span>"
+        : ambition == "any" || ambition == "anything" ? "<span class=\"handamb\"><i class=\"bi bi-asterisk\"></i> ANY</span>"
+        : "<span class=\"handamb\">" + getGameIcon(ambition) + " " + ambition.toUpperCase() + "</span>";
+    label.classList.remove("btn-dark");
+    label.classList.add("handcard");
+    label.style.setProperty("--suit", event ? "#111" : (suitColours[card.name] || "#3d4451"));
+    label.setAttribute("aria-label", card.name + " " + card.number);
+    label.innerHTML = "<span class=\"handtop\"><span class=\"handnum\">" + card.number + "</span>" + (pips > 0 ? "<span class=\"handstars\">" + "&#9733;".repeat(pips) + "</span>" : "") + "</span>"
+        + "<span class=\"handsuit\">" + String(card.name).toUpperCase() + "</span>" + declares;
+}
+
 function createCardButtonsFor(player) {
     const playerhandDiv = document.getElementById("playerhand" + player.number);
     if (playerhandDiv == null) { return; }
     disposeTooltips(playerhandDiv);
     playerhandDiv.replaceChildren();
 
-    player.cards.forEach(card => {
+    // In order: by suit, then number (the user)
+    [...player.cards].sort((a, b) => String(a.name).localeCompare(String(b.name)) || a.number - b.number).forEach(card => {
 
         let btn = createRadioButtons(getCardFullName(card), playerhandDiv, "cards" + (player.number == 1 ? "" : player.number), "btn-dark");
 
         btn.classList.add("p" + player.number);
         btn.value = card.number;
+        showHandCardTile(card, btn.nextElementSibling);
 
         // Add tooltip which displays the number of pips and ambition
         createTooltip('label[for="' + btn.id + '"]',getNumberOfPips(card, "LEAD") + "<br>" + card.ambition.toUpperCase() + "<br>" + getActionsOnCard(card));

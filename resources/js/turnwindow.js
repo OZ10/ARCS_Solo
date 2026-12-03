@@ -499,44 +499,107 @@ function renderTurn(player) {
 // appearing a piece at a time (how it played, the card, then its actions). Everything else in the
 // window waits in one closed panel, which slowly opens after a moment (or when tapped)
 var turnRevealMs = 3000;
-let revealTimer = null;
-let revealToken = null;
+// The reveal under way: { key, number, timer }, or null
+let turnReveal = null;
 
 function canAnimateTurn() {
     return typeof Element.prototype.animate == "function" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-function revealBotTurn(player) {
-    const body = document.getElementById("turnBody");
-    const content = document.querySelector("#turnModal .modal-content");
-    const key = roundNumber + ":" + turnNumber;
-    const play = body == null ? null : body.querySelector(".playsection");
-    if (body == null || play == null || !(turnRevealMs > 0) || player.revealedTurn == key || getBotPlayCardHtml(player) == null) { return; }
-    player.revealedTurn = key;
+function wrapTurnRest(body) {
     // The sections before and after Card played, each in a closed panel
+    const play = body.querySelector(":scope > .playsection");
+    if (play == null) { return false; }
     const wrap = (sections) => {
-        if (sections.length == 0) { return null; }
+        if (sections.length == 0) { return; }
         const panel = document.createElement("div");
         panel.className = "turnrest";
         sections[0].before(panel);
         sections.forEach(section => panel.appendChild(section));
-        return panel;
     };
     const siblings = [...body.children];
     const at = siblings.indexOf(play);
-    const panels = [wrap(siblings.slice(0, at)), wrap(siblings.slice(at + 1))].filter(panel => panel != null);
+    wrap(siblings.slice(0, at));
+    wrap(siblings.slice(at + 1));
+    return true;
+}
+
+function finishTurnReveal(animate) {
+    // The rest of the window opens: slowly, so the Plan presents itself (the user), or at once when
+    // the window has closed. Then its sections are put back as they were
+    if (turnReveal == null) { return; }
+    clearTimeout(turnReveal.timer);
+    turnReveal = null;
+    const body = document.getElementById("turnBody");
+    const content = document.querySelector("#turnModal .modal-content");
+    body.removeEventListener("click", tapTurnReveal);
+    body.querySelectorAll(".playsection").forEach(play => play.getAnimations({ subtree: true }).forEach(animation => animation.finish()));
+    body.classList.remove("revealing");
+    if (content != null) { content.classList.remove("revealing"); }
+    const unwrap = panel => { if (panel.isConnected) { panel.replaceWith(...panel.childNodes); } };
+    const panels = [...body.querySelectorAll(":scope > .turnrest")];
+    if (!animate || !canAnimateTurn()) { panels.forEach(unwrap); return; }
+    panels.forEach(panel => {
+        const height = panel.getBoundingClientRect().height;
+        const afterCard = panel.previousElementSibling != null && panel.previousElementSibling.classList.contains("playsection");
+        panel.style.overflow = "hidden";
+        panel.animate([{ height: "0px", opacity: 0 }, { height: height + "px", opacity: 1 }], { duration: afterCard ? 1400 : 450, easing: "ease-out" })
+            .finished.catch(() => null).then(() => unwrap(panel));
+    });
+}
+
+function tapTurnReveal() {
+    finishTurnReveal(true);
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    // It starts as the window opens: drawn while closed, it would be over before it was seen
+    const modal = document.getElementById("turnModal");
+    if (modal == null) { return; }
+    modal.addEventListener("show.bs.modal", () => {
+        const player = getTurnPlayer();
+        if (player != null && !player.isHuman) { revealBotTurn(player, true); }
+    });
+    modal.addEventListener("hidden.bs.modal", () => finishTurnReveal(false));
+});
+
+function revealBotTurn(player, opening = false) {
+    const body = document.getElementById("turnBody");
+    const content = document.querySelector("#turnModal .modal-content");
+    const key = roundNumber + ":" + turnNumber;
+    if (body == null) { return; }
+    // Redrawn while it's under way: the rest stays closed, and the card carries on from where it was
+    if (turnReveal != null && turnReveal.key == key && turnReveal.number == player.number) {
+        if (!body.querySelector(":scope > .turnrest")) { wrapTurnRest(body); }
+        const play = body.querySelector(":scope > .playsection");
+        if (play != null && play.getAnimations({ subtree: true }).length == 0) { animateTurnCard(play, performance.now() - turnReveal.started); }
+        return;
+    }
+    if (!opening && !isTurnWindowOpen()) { return; }
+    const play = body.querySelector(":scope > .playsection");
+    if (play == null || !(turnRevealMs > 0) || player.revealedTurn == key || getBotPlayCardHtml(player) == null) { return; }
+    finishTurnReveal(false);
+    player.revealedTurn = key;
+    wrapTurnRest(body);
     body.classList.add("revealing");
     if (content != null) { content.classList.add("revealing"); }
+    const end = animateTurnCard(play, 0);
+    const openAt = end == null ? turnRevealMs : Math.max(turnRevealMs, end + 900);
+    turnReveal = { key: key, number: player.number, started: performance.now(), timer: setTimeout(() => finishTurnReveal(true), openAt) };
+    body.addEventListener("click", tapTurnReveal);
+}
+
+function animateTurnCard(play, elapsed) {
     // LED > the card > Declared > its actions, each fading in (the user). Surpass, Seized and Declared
-    // land like a stamp, with a gold flash
-    let openAt = turnRevealMs;
+    // land like a stamp, with a gold flash. Started elapsed ms ago (when redrawn); returns when it ends,
+    // or null with no animation
     if (canAnimateTurn()) {
-        const fade = (element, delay, duration, from) => element.animate([{ opacity: 0, transform: from }, { opacity: 1, transform: "none" }], { duration: duration, delay: delay, easing: "ease-out", fill: "backwards" });
+        const fade = (element, delay, duration, from) => element.animate([{ opacity: 0, transform: from }, { opacity: 1, transform: "none" }], { duration: duration, delay: delay - elapsed, easing: "ease-out", fill: "backwards" });
         const stamp = (element, delay, size) => {
             element.style.transformOrigin = element.classList.contains("stepline") ? "left center" : "center";
             element.animate([{ opacity: 0, transform: "scale(" + size + ")", filter: "blur(3px)" }, { opacity: 1, transform: "scale(0.94)", filter: "blur(0)", offset: 0.65 }, { opacity: 1, transform: "scale(1)", filter: "blur(0)" }],
-                { duration: 650, delay: delay, easing: "ease-in", fill: "backwards" });
-            element.animate([{ boxShadow: "0 0 0 0 rgba(242, 201, 76, 0.95)" }, { boxShadow: "0 0 0 14px rgba(242, 201, 76, 0)" }], { duration: 900, delay: delay + 420, easing: "ease-out" });
+                { duration: 650, delay: delay - elapsed, easing: "ease-in", fill: "backwards" });
+            element.animate([{ boxShadow: "0 0 0 0 rgba(242, 201, 76, 0.95)" }, { boxShadow: "0 0 0 14px rgba(242, 201, 76, 0)" }], { duration: 900, delay: delay + 420 - elapsed, easing: "ease-out" });
         };
         let at = 150;
         play.querySelectorAll(".playrow > *, .stepline").forEach(element => {
@@ -551,34 +614,9 @@ function revealBotTurn(player) {
                 at += 600;
             }
         });
-        openAt = Math.max(turnRevealMs, at + 900);
+        return at;
     }
-    const token = {};
-    revealToken = token;
-    const open = () => {
-        body.removeEventListener("click", open);
-        // Not a later bot's reveal, if this one's window was redrawn
-        if (revealToken !== token) { return; }
-        revealToken = null;
-        clearTimeout(revealTimer);
-        play.getAnimations({ subtree: true }).forEach(animation => animation.finish());
-        body.classList.remove("revealing");
-        if (content != null) { content.classList.remove("revealing"); }
-        // The panel slowly opens to its full height, so the Plan presents itself (the user); then its
-        // sections are put back as they were
-        const unwrap = panel => { if (panel.isConnected) { panel.replaceWith(...panel.childNodes); } };
-        if (!canAnimateTurn()) { panels.forEach(unwrap); return; }
-        panels.forEach((panel, index) => {
-            const height = panel.getBoundingClientRect().height;
-            panel.style.overflow = "hidden";
-            const last = index == panels.length - 1 && at < siblings.length - 1;
-            panel.animate([{ height: "0px", opacity: 0 }, { height: height + "px", opacity: 1 }], { duration: last ? 1400 : 450, easing: "ease-out" })
-                .finished.catch(() => null).then(() => unwrap(panel));
-        });
-    };
-    body.addEventListener("click", open);
-    clearTimeout(revealTimer);
-    revealTimer = setTimeout(open, openAt);
+    return null;
 }
 
 function getBarPlan(player) {

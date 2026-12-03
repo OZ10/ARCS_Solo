@@ -419,6 +419,85 @@ header {
   padding: 4px 10px;
 }
 
+/* A card in hand (human.js): a square tile in its suit's colour, with a white edge so it stands out
+   on every player's panel. The card tapped has a black ring */
+.playerpanel .btn-check + .btn.handcard {
+  --bs-btn-bg: var(--suit);
+  --bs-btn-hover-bg: var(--suit);
+  --bs-btn-active-bg: var(--suit);
+  --bs-btn-disabled-bg: var(--suit);
+  --bs-btn-color: #fff;
+  --bs-btn-hover-color: #fff;
+  --bs-btn-active-color: #fff;
+  --bs-btn-disabled-color: #fff;
+  --bs-btn-border-color: rgba(255, 255, 255, 0.9);
+  --bs-btn-hover-border-color: #fff;
+  --bs-btn-active-border-color: rgba(255, 255, 255, 0.9);
+  --bs-btn-disabled-border-color: rgba(255, 255, 255, 0.9);
+  width: 92px;
+  height: 96px;
+  padding: 5px 3px;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border-width: 2px;
+  border-radius: 0.6rem;
+  line-height: 1;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+/* Can't be played now: the panel's colour mustn't show through, so dimmed instead of faded */
+.playerpanel .btn-check:disabled + .btn.handcard {
+  opacity: 1;
+  filter: saturate(0.6) brightness(0.92);
+}
+.playerpanel .btn-check:checked + .btn.handcard {
+  outline: 3px solid #111;
+  outline-offset: 2px;
+}
+.handcard .handtop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+}
+.handcard .handnum {
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+.handcard .handstars {
+  font-size: 0.8rem;
+  color: #ffe08a;
+  letter-spacing: 0.05em;
+}
+.handcard .handsuit {
+  font-size: 0.58rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.handcard .handamb {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.58rem;
+  font-weight: 700;
+  background: rgba(0, 0, 0, 0.28);
+  border-radius: 0.35rem;
+  padding: 3px 5px;
+  white-space: nowrap;
+}
+.handcard .handamb svg, .handcard .handamb i {
+  width: 0.8rem;
+  height: 0.8rem;
+  font-size: 0.75rem;
+}
+.handcard .handamb.handnone {
+  opacity: 0.6;
+  background: none;
+}
+
 .btn.claimbutton.active {
   --bs-btn-active-bg: rgb(30, 30, 30);
   --bs-btn-active-color: white;
