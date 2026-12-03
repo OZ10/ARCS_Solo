@@ -312,6 +312,8 @@ function getBotPlayCardHtml(player) {
     // The actions it gets: its own card's, or the lead card's for a Copy
     const line = (icon, html, hot) => "<div class=\"stepline" + (hot ? " playhot" : "") + "\"><span class=\"stepicon\"><i class=\"bi " + icon + "\"></i></span><span>" + html + "</span></div>";
     const lines = [];
+    // Declared first, then its actions (the user)
+    if (main.declared && declaredAmbitions.length > 0) { lines.push(line("bi-flag-fill", "Declared <b>" + declaredAmbitions[declaredAmbitions.length - 1].toUpperCase() + "</b>", true)); }
     const play = getBotPlay(player);
     if (play != null && play.count > 0) {
         const actions = String(play.actions).split(",").map(capitalise);
@@ -320,7 +322,6 @@ function getBotPlayCardHtml(player) {
         const whose = main.cardAction == "COPY" && lead != null ? ": the lead card's (" + lead.name + ")" : main.cardAction == "PIVOT" ? ": its own card's action" : "";
         lines.push(line("bi-list-check", "<b>" + play.count + " action" + (play.count == 1 ? "" : "s") + "</b> &middot; " + list + whose));
     }
-    if (main.declared && declaredAmbitions.length > 0) { lines.push(line("bi-flag-fill", "Declared <b>" + declaredAmbitions[declaredAmbitions.length - 1].toUpperCase() + "</b>")); }
     if (seized) { lines.push(line("bi-lightning-charge-fill", "<b>Seized the initiative</b> with a second card face down: it leads next turn", true)); }
     else if (main.cardAction == "SURPASS") { lines.push(line("bi-lightning-charge-fill", "<b>Takes the initiative</b>, unless someone plays higher or seizes it", true)); }
     return "<div class=\"playrow\">" + words.join("") + card + "</div>" + lines.join("");
@@ -494,41 +495,90 @@ function renderTurn(player) {
     revealBotTurn(player);
 }
 
-// The first time a bot's turn window opens each turn (#278, the user): only Card played, the rest of the
-// window opening after a moment (or when tapped), so its play is seen first
-var turnRevealMs = 2000;
+// The first time a bot's turn window opens each turn (#278, the user): only Card played, its play
+// appearing a piece at a time (how it played, the card, then its actions). Everything else in the
+// window waits in one closed panel, which slowly opens after a moment (or when tapped)
+var turnRevealMs = 3000;
 let revealTimer = null;
+let revealToken = null;
+
+function canAnimateTurn() {
+    return typeof Element.prototype.animate == "function" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
 
 function revealBotTurn(player) {
     const body = document.getElementById("turnBody");
+    const content = document.querySelector("#turnModal .modal-content");
     const key = roundNumber + ":" + turnNumber;
-    if (body == null || !(turnRevealMs > 0) || player.revealedTurn == key || getBotPlayCardHtml(player) == null) { return; }
+    const play = body == null ? null : body.querySelector(".playsection");
+    if (body == null || play == null || !(turnRevealMs > 0) || player.revealedTurn == key || getBotPlayCardHtml(player) == null) { return; }
     player.revealedTurn = key;
+    // The sections before and after Card played, each in a closed panel
+    const wrap = (sections) => {
+        if (sections.length == 0) { return null; }
+        const panel = document.createElement("div");
+        panel.className = "turnrest";
+        sections[0].before(panel);
+        sections.forEach(section => panel.appendChild(section));
+        return panel;
+    };
+    const siblings = [...body.children];
+    const at = siblings.indexOf(play);
+    const panels = [wrap(siblings.slice(0, at)), wrap(siblings.slice(at + 1))].filter(panel => panel != null);
     body.classList.add("revealing");
+    if (content != null) { content.classList.add("revealing"); }
+    // LED > the card > Declared > its actions, each fading in (the user). Surpass, Seized and Declared
+    // land like a stamp, with a gold flash
+    let openAt = turnRevealMs;
+    if (canAnimateTurn()) {
+        const fade = (element, delay, duration, from) => element.animate([{ opacity: 0, transform: from }, { opacity: 1, transform: "none" }], { duration: duration, delay: delay, easing: "ease-out", fill: "backwards" });
+        const stamp = (element, delay, size) => {
+            element.style.transformOrigin = element.classList.contains("stepline") ? "left center" : "center";
+            element.animate([{ opacity: 0, transform: "scale(" + size + ")", filter: "blur(3px)" }, { opacity: 1, transform: "scale(0.94)", filter: "blur(0)", offset: 0.65 }, { opacity: 1, transform: "scale(1)", filter: "blur(0)" }],
+                { duration: 650, delay: delay, easing: "ease-in", fill: "backwards" });
+            element.animate([{ boxShadow: "0 0 0 0 rgba(242, 201, 76, 0.95)" }, { boxShadow: "0 0 0 14px rgba(242, 201, 76, 0)" }], { duration: 900, delay: delay + 420, easing: "ease-out" });
+        };
+        let at = 150;
+        play.querySelectorAll(".playrow > *, .stepline").forEach(element => {
+            if (element.classList.contains("playbadge") || element.classList.contains("playhot")) {
+                stamp(element, at, element.classList.contains("stepline") ? 1.6 : 2.4);
+                at += 950;
+            } else if (element.classList.contains("playcard")) {
+                fade(element, at, 750, "translateX(-14px) scale(0.92)");
+                at += 850;
+            } else {
+                fade(element, at, 550, "translateY(4px)");
+                at += 600;
+            }
+        });
+        openAt = Math.max(turnRevealMs, at + 900);
+    }
+    const token = {};
+    revealToken = token;
     const open = () => {
-        clearTimeout(revealTimer);
         body.removeEventListener("click", open);
-        // Each section grows from its heading to its full height, one after another; the Plan slowly,
-        // so it presents itself (the user)
-        const sections = [...body.querySelectorAll(".turnsection:not(.playsection)")];
-        const before = sections.map(section => section.getBoundingClientRect().height);
+        // Not a later bot's reveal, if this one's window was redrawn
+        if (revealToken !== token) { return; }
+        revealToken = null;
+        clearTimeout(revealTimer);
+        play.getAnimations({ subtree: true }).forEach(animation => animation.finish());
         body.classList.remove("revealing");
-        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || typeof Element.prototype.animate != "function") { return; }
-        let delay = 0;
-        sections.forEach((section, index) => {
-            const after = section.getBoundingClientRect().height;
-            if (after <= before[index] + 1) { return; }
-            const plan = /Plan/.test((section.querySelector(".turnlabel") || {}).textContent || "");
-            const duration = plan ? 1400 : 450;
-            section.style.overflow = "hidden";
-            section.animate([{ height: before[index] + "px", opacity: 0.55 }, { height: after + "px", opacity: 1 }], { duration: duration, delay: delay, easing: "ease-out", fill: "backwards" })
-                .finished.then(() => { section.style.overflow = ""; }).catch(() => { section.style.overflow = ""; });
-            delay += plan ? 0 : 120;
+        if (content != null) { content.classList.remove("revealing"); }
+        // The panel slowly opens to its full height, so the Plan presents itself (the user); then its
+        // sections are put back as they were
+        const unwrap = panel => { if (panel.isConnected) { panel.replaceWith(...panel.childNodes); } };
+        if (!canAnimateTurn()) { panels.forEach(unwrap); return; }
+        panels.forEach((panel, index) => {
+            const height = panel.getBoundingClientRect().height;
+            panel.style.overflow = "hidden";
+            const last = index == panels.length - 1 && at < siblings.length - 1;
+            panel.animate([{ height: "0px", opacity: 0 }, { height: height + "px", opacity: 1 }], { duration: last ? 1400 : 450, easing: "ease-out" })
+                .finished.catch(() => null).then(() => unwrap(panel));
         });
     };
     body.addEventListener("click", open);
     clearTimeout(revealTimer);
-    revealTimer = setTimeout(open, turnRevealMs);
+    revealTimer = setTimeout(open, openAt);
 }
 
 function getBarPlan(player) {

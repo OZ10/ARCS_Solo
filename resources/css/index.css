@@ -2538,19 +2538,23 @@ body:not(.piecewords) .citiesheading .citiescount {
   font-size: 0.85rem;
   color: #ffe08a;
 }
-/* The first look at a bot's turn (#278): Card played open and outlined in gold, the other sections
-   only their headings, faded, until they open */
+/* The first look at a bot's turn (#278): only Card played, outlined in gold; the rest of the window,
+   and its buttons, in a closed panel until it opens (turnwindow.js) */
 #turnBody .turnsection {
-  transition: opacity 0.4s ease, box-shadow 0.4s ease;
+  transition: box-shadow 0.4s ease;
 }
-#turnBody.revealing .turnsection:not(.playsection) {
-  opacity: 0.55;
-}
-#turnBody.revealing .turnsection:not(.playsection) > :not(.turnlabel) {
+#turnBody.revealing .turnrest {
   display: none;
 }
 #turnBody.revealing .playsection {
   box-shadow: 0 0 0 2px #f2c94c;
+}
+#turnModal .modal-footer {
+  transition: opacity 0.6s ease;
+}
+#turnModal .modal-content.revealing .modal-footer {
+  opacity: 0;
+  pointer-events: none;
 }
 .playhot {
   background: #fff3cd;

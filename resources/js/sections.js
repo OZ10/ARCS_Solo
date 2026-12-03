@@ -102,8 +102,28 @@ function refreshPanelSections(player) {
         header.setAttribute("aria-expanded", open ? "true" : "false");
         header.querySelector(".sectchevron").className = "sectchevron bi bi-chevron-" + (open ? "up" : "down");
         document.getElementById("sectmini_" + key + "_" + player.number).innerHTML = getPanelSectionMini(player, key);
-        document.getElementById("sectbody_" + key + "_" + player.number).classList.toggle("d-none", !open);
+        slidePanelSection(document.getElementById("sectbody_" + key + "_" + player.number), open);
     });
+}
+
+function slidePanelSection(body, open) {
+    // Opens or closes sliding, like the player panels (the user); at once if it isn't on screen, or
+    // the device asks for less motion
+    const wasOpen = body.dataset.open != null ? body.dataset.open == "1" : !body.classList.contains("d-none");
+    body.dataset.open = open ? "1" : "0";
+    if (wasOpen == open) { if (body.getAnimations == null || body.getAnimations().length == 0) { body.classList.toggle("d-none", !open); } return; }
+    const animate = typeof body.animate == "function" && body.parentElement != null && body.parentElement.offsetParent != null
+        && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const from = body.classList.contains("d-none") ? 0 : body.getBoundingClientRect().height;
+    body.getAnimations().forEach(animation => animation.cancel());
+    body.classList.remove("d-none");
+    if (!animate) { body.style.overflow = ""; body.classList.toggle("d-none", !open); return; }
+    const to = open ? body.getBoundingClientRect().height : 0;
+    body.style.overflow = "hidden";
+    // (A slide cancelled by the next one leaves its clean-up to that one)
+    body.animate([{ height: from + "px" }, { height: to + "px" }], { duration: 350, easing: "ease" }).finished
+        .then(() => { body.style.overflow = ""; if (body.dataset.open != "1") { body.classList.add("d-none"); } })
+        .catch(() => null);
 }
 
 function refreshAllPanelSections() {
