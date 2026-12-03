@@ -2499,6 +2499,35 @@ body:not(.piecewords) .citiesheading .citiescount {
 .sectmini .pieceicon {
   margin-right: 0.15em;
 }
+/* A bot's play, announced (#278): its card with a suit colour edge, or face down */
+.playcard {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+  padding: 0.35rem 0.8rem;
+  border-radius: 0.6rem;
+  border-left: 0.45rem solid #6c757d;
+  background: var(--bs-tertiary-bg);
+  font-weight: 700;
+  font-size: 1.2rem;
+  letter-spacing: 0.04em;
+}
+.playcarddown {
+  border-left-color: #444;
+  background: repeating-linear-gradient(45deg, #e9ecef, #e9ecef 6px, #dee2e6 6px, #dee2e6 12px);
+  color: #212529;
+  font-size: 1.1rem;
+}
+.playstars {
+  font-size: 0.9rem;
+  color: #c9a227;
+}
+.playlines {
+  margin-top: 0.5rem;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
 /* A bot's Move in its turn window (#277): From and To on their resource colour, grey for a gate */
 .stepchips {
   display: flex;

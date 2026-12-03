@@ -104,6 +104,77 @@ function announceTurn(isRoundStart) {
 function closeAnnouncement() {
     clearTimeout(announceTimer);
     ["announce", "announceDim"].forEach(id => { const element = document.getElementById(id); if (element != null) { element.remove(); } });
+    // A bot's play waiting behind it (#278)
+    const next = pendingAnnouncement;
+    pendingAnnouncement = null;
+    if (next != null) { next(); }
+}
+
+function showAnnouncement(player, title, sub, body) {
+    // An announcement card like the turn's, in this player's colour
+    const dim = document.createElement("div");
+    dim.className = "announcedim";
+    dim.id = "announceDim";
+    const card = document.createElement("div");
+    card.className = "announce";
+    card.id = "announce";
+    card.setAttribute("role", "status");
+    card.innerHTML = "<div class=\"announcehead playerbanner" + getPlayerColour(player) + "\"><div class=\"announcetitle\">" + title + "</div>"
+        + "<div class=\"announceline\"></div><div class=\"announcesub\">" + sub + "</div></div>"
+        + "<div class=\"announcebody\">" + body + "</div>"
+        + "<div class=\"announcebar\"><div style=\"animation-duration: " + announceSeconds + "s\"></div></div>";
+    [dim, card].forEach(element => { element.onclick = closeAnnouncement; document.body.appendChild(element); });
+    announceTimer = setTimeout(closeAnnouncement, (announceSeconds + 0.4) * 1000);
+}
+
+// A bot's play (#278, the user's mock-up): how it played, the card (face down when it Copies, so its
+// hand stays hidden, #236), the actions that gives it, an ambition declared and the initiative seized.
+// It waits behind an announcement already showing, and a seize's second card joins the same one
+let pendingAnnouncement = null;
+let botPlayTimer = null;
+const suitColours = { Administration: "#5f7a8a", Aggression: "#b02a2a", Construction: "#c07a1e", Mobilisation: "#2f8fb0" };
+const playVerbs = { LEAD: "LED", DECLARE: "LED", SURPASS: "SURPASSED!", PIVOT: "PIVOTED", COPY: "COPIED" };
+
+function queueBotPlayAnnouncement(player) {
+    clearTimeout(botPlayTimer);
+    botPlayTimer = setTimeout(() => {
+        if (document.getElementById("announce") != null) { pendingAnnouncement = () => announceBotPlay(player); return; }
+        announceBotPlay(player);
+    }, 80);
+}
+
+function getBotPlayAnnouncementHtml(player) {
+    // The body of the card, or null when it has played nothing yet
+    const cards = playedCardList.filter(card => card.playedByPlayerNumber == player.number);
+    const main = cards.find(card => card.cardAction != "CLAIM");
+    if (main == null) { return null; }
+    const seized = cards.some(card => card.cardAction == "CLAIM");
+    const verb = playVerbs[main.cardAction] || String(main.cardAction || "played").toUpperCase();
+    const faceDown = main.cardAction == "COPY";
+    const stars = "&#9733;".repeat(Math.max(Number(main.pips) || 0, 0));
+    const card = faceDown ? "<div class=\"playcard playcarddown\">FACE DOWN</div>"
+        : "<div class=\"playcard\" style=\"border-left-color:" + (suitColours[main.name] || "#6c757d") + "\">" + String(main.name).toUpperCase() + " " + main.number + (stars ? " <span class=\"playstars\">" + stars + "</span>" : "") + "</div>";
+    // The actions it gets: its play's, from its own card or the lead card
+    const play = getBotPlay(player);
+    const lines = [];
+    if (play != null && play.count > 0) {
+        const actions = String(play.actions).split(",").map(capitalise);
+        const words = actions.length > 1 ? actions.slice(0, -1).join(", ") + " or " + actions[actions.length - 1] : actions[0];
+        const lead = playedCardList[0];
+        const whose = main.cardAction == "COPY" && lead != null ? ": the lead card's (" + lead.name + ")" : main.cardAction == "PIVOT" ? ": its own card's" : "";
+        lines.push("<b>" + play.count + " action" + (play.count == 1 ? "" : "s") + "</b> &middot; " + words + whose);
+    }
+    if (main.declared && main.ambition) { lines.push("<i class=\"bi bi-flag-fill\"></i> Declared <b>" + String(main.ambition).toUpperCase() + "</b>"); }
+    if (seized) { lines.push("<i class=\"bi bi-lightning-charge-fill\"></i> It takes the initiative"); }
+    return "<div>Player " + player.number + " <b>" + verb + "</b>" + (seized ? " and <b>SEIZED THE INITIATIVE</b>" : "") + (faceDown ? " with a card" : " with") + "</div>" + card
+        + (lines.length > 0 ? "<div class=\"playlines\">" + lines.map(line => "<div>" + line + "</div>").join("") + "</div>" : "");
+}
+
+function announceBotPlay(player) {
+    const body = getBotPlayAnnouncementHtml(player);
+    if (body == null) { return; }
+    closeAnnouncement();
+    showAnnouncement(player, "Player " + player.number, "Turn " + turnNumber, body + "<div class=\"sub\">Tap anywhere to see its turn.</div>");
 }
 
 // A window that has to be finished, such as the Leaders & Lore draft or setting up the players

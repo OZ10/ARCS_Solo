@@ -780,6 +780,8 @@ function addPlayedCardToList(card, actionToPlay, cardAction, reset, player) {
         card.cardAction = cardAction;
         card.playedAction = actionToPlay;
         if (player != null) { card.playedByPlayerNumber = player.number };
+        // A bot's play, announced (ui.js, #278)
+        if (player != null && !player.isHuman && !reset && typeof queueBotPlayAnnouncement == "function") { queueBotPlayAnnouncement(player); }
 
         if (playedCardList.length == 0) {
             let turnListDiv = document.getElementById("playedcards");
