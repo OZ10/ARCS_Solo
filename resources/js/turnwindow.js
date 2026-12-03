@@ -276,7 +276,48 @@ function getOfferRows(offers, weaponStep = null) {
     }).join("");
 }
 
+// A bot's play in its turn window (#278, the user's mock-ups): how it played, then its card on its
+// suit's colour (face down when it Copies or seizes, so its hand stays hidden, #236), then the actions
+// it gets and an ambition declared. A Surpass and a seize, which change who leads, stand out
+const suitColours = { Administration: "#5f7a8a", Aggression: "#b02a2a", Construction: "#c07a1e", Mobilisation: "#2f8fb0" };
+const playVerbs = { LEAD: "LED", DECLARE: "LED", SURPASS: "SURPASSED!", PIVOT: "PIVOTED", COPY: "COPIED" };
+
+function getBotPlayCardHtml(player) {
+    // The Card played section's content, or null when it has played nothing yet
+    const cards = playedCardList.filter(card => card.playedByPlayerNumber == player.number);
+    const main = cards.find(card => card.cardAction != "CLAIM");
+    if (main == null) { return null; }
+    const seized = cards.some(card => card.cardAction == "CLAIM");
+    const faceDown = main.cardAction == "COPY";
+    const verb = (word, big) => "<span class=\"playverb" + (big ? " playbadge" : "") + "\">" + (big ? "<i class=\"bi bi-lightning-charge-fill\"></i> " : "") + word + "</span>";
+    const stars = "&#9733;".repeat(Math.max(Number(main.pips) || 0, 0));
+    const downs = faceDown ? 1 + (seized ? 1 : 0) : (seized ? 1 : 0);
+    const down = count => "<span class=\"playcard playcarddown\"><i class=\"bi bi-eye-slash-fill\"></i> FACE DOWN" + (count > 1 ? " &times;" + count : "") + "</span>";
+    const card = faceDown ? down(downs)
+        : "<span class=\"playcard\" style=\"background:" + (suitColours[main.name] || "#6c757d") + "\">" + String(main.name).toUpperCase() + " " + main.number + (stars ? " <span class=\"playstars\">" + stars + "</span>" : "") + "</span>"
+            + (seized ? down(1) : "");
+    const words = [verb(playVerbs[main.cardAction] || String(main.cardAction || "played").toUpperCase(), main.cardAction == "SURPASS")].concat(seized ? [verb("SEIZED", true)] : []);
+    // The actions it gets: its own card's, or the lead card's for a Copy
+    const line = (icon, html, hot) => "<div class=\"stepline" + (hot ? " playhot" : "") + "\"><span class=\"stepicon\"><i class=\"bi " + icon + "\"></i></span><span>" + html + "</span></div>";
+    const lines = [];
+    const play = getBotPlay(player);
+    if (play != null && play.count > 0) {
+        const actions = String(play.actions).split(",").map(capitalise);
+        const list = actions.length > 1 ? actions.slice(0, -1).join(", ") + " or " + actions[actions.length - 1] : actions[0];
+        const lead = playedCardList[0];
+        const whose = main.cardAction == "COPY" && lead != null ? ": the lead card's (" + lead.name + ")" : main.cardAction == "PIVOT" ? ": its own card's action" : "";
+        lines.push(line("bi-list-check", "<b>" + play.count + " action" + (play.count == 1 ? "" : "s") + "</b> &middot; " + list + whose));
+    }
+    if (main.declared && declaredAmbitions.length > 0) { lines.push(line("bi-flag-fill", "Declared <b>" + declaredAmbitions[declaredAmbitions.length - 1].toUpperCase() + "</b>")); }
+    if (seized) { lines.push(line("bi-lightning-charge-fill", "<b>Seized the initiative</b> with a second card face down: it leads next turn", true)); }
+    else if (main.cardAction == "SURPASS") { lines.push(line("bi-lightning-charge-fill", "<b>Takes the initiative</b>, unless someone plays higher or seizes it", true)); }
+    return "<div class=\"playrow\">" + words.join("") + card + "</div>" + lines.join("");
+}
+
 function getCardHtml(player) {
+    // A bot's play laid out (#278)
+    const play = player.isHuman ? null : getBotPlayCardHtml(player);
+    if (play != null) { return play; }
     // What it played, then what that gives it. e.g. "Led with Aggression 5" and "2 actions (...)"
     const lines = describePlayerPlays(player).map(line => {
         const [played, actions] = line.split(": ");

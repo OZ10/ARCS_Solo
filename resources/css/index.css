@@ -2499,36 +2499,52 @@ body:not(.piecewords) .citiesheading .citiescount {
 .sectmini .pieceicon {
   margin-right: 0.15em;
 }
-/* A bot's play, announced (#278): its card with a suit colour edge, or face down */
+/* A bot's play in its turn window (#278): how it played, its card filled with its suit's colour (or
+   face down), and a black badge with gold for a Surpass or a seize, which change who leads */
+.playrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.25rem;
+}
+.playverb {
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+.playbadge {
+  padding: 0.1rem 0.55rem;
+  border-radius: 0.4rem;
+  background: #1d1d1d;
+  color: #f2c94c;
+}
 .playcard {
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
-  margin-top: 0.4rem;
-  padding: 0.35rem 0.8rem;
+  gap: 0.4rem;
+  padding: 0.3rem 0.75rem;
   border-radius: 0.6rem;
-  border-left: 0.45rem solid #6c757d;
-  background: var(--bs-tertiary-bg);
+  background: #6c757d;
+  color: #fff;
   font-weight: 700;
-  font-size: 1.2rem;
+  font-size: 1.05rem;
   letter-spacing: 0.04em;
 }
 .playcarddown {
-  border-left-color: #444;
-  background: repeating-linear-gradient(45deg, #e9ecef, #e9ecef 6px, #dee2e6 6px, #dee2e6 12px);
-  color: #212529;
-  font-size: 1.1rem;
+  background: #3d4451;
+  font-size: 0.95rem;
 }
 .playstars {
-  font-size: 0.9rem;
-  color: #c9a227;
+  font-size: 0.85rem;
+  color: #ffe08a;
 }
-.playlines {
-  margin-top: 0.5rem;
-  font-size: 0.875rem;
-  line-height: 1.5;
-}
-/* A bot's Move in its turn window (#277): From and To on their resource colour, grey for a gate */
+.playhot {
+  background: #fff3cd;
+  color: #212529;
+  border-radius: 0.4rem;
+  padding: 0.1rem 0.35rem;
+  margin-left: -0.35rem;
+}/* A bot's Move in its turn window (#277): From and To on their resource colour, grey for a gate */
 .stepchips {
   display: flex;
   flex-wrap: wrap;
