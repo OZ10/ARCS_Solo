@@ -224,8 +224,10 @@ function countHumanSecure(player, name) {
 
 function recordHumanBattle(attacker, defender, system) {
     // From the Battle window, when it updates the panels on the attacker's own turn
-    if (!attacker.isHuman || getTurnPlayer() !== attacker || typeof defender.number != "number") { return; }
-    attacker.boardActions = getBoardActions(attacker).concat({ action: "battle", text: "Player " + defender.number + (system != null ? " at " + getSystemName(system) : ""), undo: false });
+    // A campaign defender (the Blight, the Empire, the Free States) counts too (#275)
+    if (!attacker.isHuman || getTurnPlayer() !== attacker || defender == null) { return; }
+    const who = typeof defender.number == "number" ? "Player " + defender.number : capitalise(defender.label || "the defender");
+    attacker.boardActions = getBoardActions(attacker).concat({ action: "battle", text: who + (system != null ? " at " + getSystemName(system) : ""), undo: false });
 }
 
 function undoBoardAction(index) {

@@ -1319,6 +1319,8 @@ function applyBattleResults() {
     if (runCampaignHook("applyBattle", losses) === true) {
         // What's left in the battle system goes on the board too (#85 stage 7b)
         applyBattleToBoard(losses);
+        // A human player's Battle counts as one of their actions, whoever defended (boardhuman.js, #275)
+        recordHumanBattle(attacker, defender, battle.boardSystem);
         battle.start = null;
         SaveAllSettings();
         refreshTurnSummary();
