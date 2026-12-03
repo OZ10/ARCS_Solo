@@ -2538,6 +2538,20 @@ body:not(.piecewords) .citiesheading .citiescount {
   font-size: 0.85rem;
   color: #ffe08a;
 }
+/* The first look at a bot's turn (#278): Card played open and outlined in gold, the other sections
+   only their headings, faded, until they open */
+#turnBody .turnsection {
+  transition: opacity 0.4s ease, box-shadow 0.4s ease;
+}
+#turnBody.revealing .turnsection:not(.playsection) {
+  opacity: 0.55;
+}
+#turnBody.revealing .turnsection:not(.playsection) > :not(.turnlabel) {
+  display: none;
+}
+#turnBody.revealing .playsection {
+  box-shadow: 0 0 0 2px #f2c94c;
+}
 .playhot {
   background: #fff3cd;
   color: #212529;

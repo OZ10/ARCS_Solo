@@ -262,7 +262,8 @@ function getOfferRows(offers, weaponStep = null) {
     const player = getTurnPlayer() || {};
     const isPrelude = offers === getBotPreludeSpent(player), isGuild = !player.isHuman && offers === getBotGuildSpent(player);
     // A bot's prelude Battle opens before its card's actions (#231)
-    const tool = offer => turnActionTools[offer.action] != null ? getToolButton(turnActionTools[offer.action], offer.action == "battle" && !offer.converts && isPrelude && !player.isHuman) : "";
+    // A Build on the board: Completed builds it, so no Build button too (the user)
+    const tool = offer => turnActionTools[offer.action] != null && !(offer.action == "build" && (isPrelude || isGuild) && canCompleteBotStep(offer)) ? getToolButton(turnActionTools[offer.action], offer.action == "battle" && !offer.converts && isPrelude && !player.isHuman) : "";
     const complete = (offer, index) => (isPrelude || isGuild) && canCompleteBotStep(offer)
         ? (offer.applied ? "<span class=\"small text-secondary\">Done</span>" : "<button type=\"button\" class=\"btn btn-outline-primary btn-sm turnact\" id=\"" + (isGuild ? "completeGuild" : "completeOffer") + index + "\" onclick=\"" + (isGuild ? "completeBotGuildOffer" : "completeBotPreludeOffer") + "(" + index + ")\"><i class=\"bi bi-check-lg\"></i> Completed</button>") : "";
     // A tick only once it's done (#243): with a Completed button, when it's tapped; with an action still
@@ -451,12 +452,15 @@ function renderTurn(player) {
     // Its Guild and Lore actions come first, numbered with the plan: they were chosen on the board as
     // it is now, and are carried out before its card's actions (#262)
     const planRows = plan.map((step, index) => {
-        const name = turnActionTools[step.action];
+        // A Build Completed can do needs no Build button (below), so it doesn't use up the one offered
+        const name = step.action == "build" && canCompleteBotStep(step) ? null : turnActionTools[step.action];
         let button = (name != null && !offered.includes(name)) ? getToolButton(name) : "";
         if (name != null) { offered.push(name); }
         // Completed: the step goes on the board now, so the next one counts from it (#201)
         const marker = step.applied ? "<i class=\"bi bi-check-lg\"></i>" : guild.length + index + 1;
         if (canCompleteBotStep(step)) {
+            // A Build on the board: Completed builds it, so no Build button too (the user: fewer taps)
+            if (step.action == "build") { button = ""; }
             button = step.applied ? "<span class=\"small text-secondary\">Done</span>"
                 : button + "<button type=\"button\" class=\"btn btn-outline-primary btn-sm turnact\" id=\"completeStep" + index + "\" onclick=\"completeBotStep(" + index + ")\"><i class=\"bi bi-check-lg\"></i> Completed</button>";
         }
@@ -471,7 +475,7 @@ function renderTurn(player) {
     const planBattle = plan.findIndex(step => step.action == "battle");
     const weaponStep = battleAt >= 0 ? battleAt + 1 : planBattle >= 0 ? guild.length + planBattle + 1 : null;
     if (prelude.length > 0) { html += getTurnSection("Prelude: spend first", getOfferRows(prelude, weaponStep)); }
-    html += getTurnSection("Card played", getCardHtml(player));
+    html += "<div class=\"turnsection playsection\"><div class=\"turnlabel\">Card played</div>" + getCardHtml(player) + "</div>";
     // In a campaign, the Empire's laws for this plan (campaignhooks.js)
     html += runCampaignHook("turnSections", player, plan) || "";
     if ((player.leaderNotes || []).length > 0) {
@@ -487,6 +491,24 @@ function renderTurn(player) {
     html += getTurnSection("Also", "<div class=\"turntools\">" + getAlsoTools(player, planned).map(getAlsoButton).join("") + "</div>");
 
     showTurnHtml(player, "Player " + player.number + "'s turn", html);
+    revealBotTurn(player);
+}
+
+// The first time a bot's turn window opens each turn (#278, the user): only Card played, the rest of the
+// window opening after a moment (or when tapped), so its play is seen first
+var turnRevealMs = 2000;
+let revealTimer = null;
+
+function revealBotTurn(player) {
+    const body = document.getElementById("turnBody");
+    const key = roundNumber + ":" + turnNumber;
+    if (body == null || !(turnRevealMs > 0) || player.revealedTurn == key || getBotPlayCardHtml(player) == null) { return; }
+    player.revealedTurn = key;
+    body.classList.add("revealing");
+    const open = () => { clearTimeout(revealTimer); body.classList.remove("revealing"); body.removeEventListener("click", open); };
+    body.addEventListener("click", open);
+    clearTimeout(revealTimer);
+    revealTimer = setTimeout(open, turnRevealMs);
 }
 
 function getBarPlan(player) {
