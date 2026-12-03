@@ -968,10 +968,10 @@ function placeBoardPlan(player, plan) {
         });
     }); } finally { movedThisPlan = movedBefore; }
     // A Battle placed against a different Rival from the one its reason names (that one out of reach this
-    // turn): its text says who it really battles (#274)
+    // turn): just the Battle, the turn window giving the reason for the Rival it really battles (#274, the user)
     plan.filter(step => step.action == "battle" && step.where != null && typeof step.where.battle == "number" && step.text).forEach(step => {
         const named = /Player (\d+)/.exec(step.text);
-        if (named != null && Number(named[1]) != step.where.battle) { step.text = "Battle (Player " + named[1] + " can't be reached this turn, so Player " + step.where.battle + " here instead)"; }
+        if (named != null && Number(named[1]) != step.where.battle) { step.text = "Battle"; }
     });
     // A Move out of the battle's system comes after the Battle, so all its ships roll dice first, then
     // it moves out with what's left (#215)
@@ -1069,11 +1069,10 @@ function fillIdleSteps(player, plan) {
             const rival = players.find(other => other !== player && typeof other.number == "number" && canFightNow(player, other));
             const system = rival != null ? getBattleSystem(player, rival.number) : null;
             // Its reason kept only when it's about this Rival: a reason naming another one it couldn't
-            // reach now says so instead (#274)
+            // reach now is just the Battle, with this Rival's reason in the turn window (#274, the user)
             const named = step.action == "battle" && step.text ? /Player (\d+)/.exec(step.text) : null;
             const keep = step.action == "battle" && step.text && (named == null || Number(named[1]) == rival.number);
-            const text = keep ? step.text : step.action == "battle" && named != null
-                ? "Battle (Player " + named[1] + " can't be reached this turn, so Player " + rival.number + " here instead)" : "Battle (" + nothingBetter + ")";
+            const text = keep ? step.text : step.action == "battle" && named != null ? "Battle" : "Battle (" + nothingBetter + ")";
             if (system != null) { Object.assign(step, { action: "battle", where: { system: system, battle: rival.number }, text: text, skip: false }); return; }
         }
         if (actions.includes("build")) {
