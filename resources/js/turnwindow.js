@@ -145,10 +145,30 @@ function toggleTurnSection(key) {
     if (section != null) { section.classList.toggle("open", turnSectionsOpen[key]); }
 }
 
-function getSplitPlanStep(step, player) {
+function getStepChip(id) {
+    // A system on its planet's resource colour, grey for a gate (#277, the user's mock-up choice: solid)
+    const resource = isPlanet(id) ? getPlanetResource(id) : null;
+    return "<span class=\"stepchip" + (resource != null ? " system-" + resource : "") + "\">" + getSystemName(id) + "</span>";
+}
+
+function getMoveBlockHtml(player, where) {
+    // A Move as MOVE, the ships, then From → To (#277): "1 Fresh, 1 Damaged" / "1 Gate → 3 ▲ Material"
+    const flagship = player.flagship != null && typeof hasFlagshipAt == "function" && hasFlagshipAt(where.from, player.number);
+    const count = (number, word) => number > 0 ? number + " " + word : null;
+    const own = [count(where.count || 0, "Fresh"), count(where.damaged || 0, "Damaged")].filter(part => part != null).join(", ");
+    const escort = where.imperial;
+    const imperial = escort == null ? "" : [count(escort.fresh || 0, "Fresh"), count(escort.damaged || 0, "Damaged")].filter(part => part != null).join(", ") + " " + getGameIcon("imperial") + " Imperial";
+    const ships = [flagship ? "Flagship" : "", own, imperial].filter(part => part != "").join(" + ");
+    return "<b>MOVE</b>" + (ships != "" ? "<div>" + ships + "</div>" : "")
+        + "<div class=\"stepchips\">" + getStepChip(where.from) + " <i class=\"bi bi-arrow-right\"></i> " + getStepChip(where.to) + "</div>";
+}
+
+function getSplitPlanStep(step, player, plain = false) {
     // "Battle (chasing Warlord)" is the step and its reason. A Battle also says who and where
     const parts = /^(.*?) \((.*)\)$/.exec(step.text);
     const split = parts == null ? { name: step.text, reason: "" } : { name: parts[1], reason: capitalise(parts[2]) };
+    // A Move: laid out from its place on the board (#277)
+    if (!plain && step.action == "move" && !step.skip && step.where != null && step.where.from != null && step.where.to != null) { return { name: getMoveBlockHtml(player, step.where), reason: split.reason }; }
     // A Battle with nothing left to fight says so as it is (#228)
     const target = (step.action == "battle" && !step.skip) ? getBattleTarget(player) : null;
     if (target == null) { return split; }
@@ -185,6 +205,11 @@ function getOfferRows(offers, weaponStep = null) {
         // A bot's Weapon: spent now, its Battle a step in the plan, with no button of its own (#262)
         if (isPrelude && offer.converts && !player.isHuman) {
             return getTurnRow("<i class=\"bi bi-check-lg\"></i>", offer.label, "One of its card's actions can Battle this turn" + (weaponStep != null ? ": step " + weaponStep + " below" : ""), "");
+        }
+        // A Move from its prelude or a Guild card: laid out like the plan's (#277)
+        if (offer.action == "move" && offer.where != null && offer.where.from != null && offer.where.to != null && !player.isHuman) {
+            const parts = /^(.*?) \((.*)\)$/.exec(offer.text || "");
+            return getTurnRow(marker(offer, index), offer.label + "<div>" + getMoveBlockHtml(player, offer.where) + "</div>", parts != null ? capitalise(parts[2]) : "", tool(offer) + complete(offer, index));
         }
         return getTurnRow(marker(offer, index), offer.label, capitalise(offer.text), tool(offer) + complete(offer, index));
     }).join("");
@@ -353,7 +378,8 @@ function renderTurn(player) {
 
 function getBarPlan(player) {
     // The plan's steps, the same step twice in a row shown once with how many
-    const steps = getTurnPlan(player).map(step => getSplitPlanStep(step, player).name);
+    // In words, a Move too: the bar is one line (#277)
+    const steps = getTurnPlan(player).map(step => getSplitPlanStep(step, player, true).name);
     if (steps.length == 0) { return "No actions"; }
     return steps.filter((step, index) => index == 0 || step != steps[index - 1])
         .map(step => { const count = steps.filter(other => other == step).length; return step + (count > 1 ? " &times;" + count : ""); }).join(" &rarr; ");

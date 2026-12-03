@@ -2499,6 +2499,30 @@ body:not(.piecewords) .citiesheading .citiescount {
 .sectmini .pieceicon {
   margin-right: 0.15em;
 }
+/* A bot's Move in its turn window (#277): From and To on their resource colour, grey for a gate */
+.stepchips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 0.15rem 0;
+}
+.stepchip {
+  display: inline-block;
+  padding: 0.05rem 0.5rem;
+  border-radius: 0.4rem;
+  background: #8a8a8a;
+  color: #fff;
+  white-space: nowrap;
+}
+.stepchip b {
+  color: #fff;
+}
+.stepchip.system-materials { background: #9b59b6; }
+.stepchip.system-fuel { background: #d4a017; }
+.stepchip.system-weapons { background: #c0392b; }
+.stepchip.system-relics { background: #3aa6c9; }
+.stepchip.system-psionics { background: #e0609a; }
 /* The Imperial ship in the battle window's headings (#264) */
 .boardgrouplabel [data-piece="imperial"] .pieceicon,
 .boardgrouplabel > .pieceicon {
