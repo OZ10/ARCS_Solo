@@ -1196,8 +1196,20 @@ function showBattleResults() {
     // one can spend the keys (rulebook p.16)
     const startBuildings = (battle.start != null) ? battle.start.freshBuildings + battle.start.damagedBuildings : 0;
     // Raiding needs any attacking ship left, damaged ones too (rulebook: "if any attacking ships remain", #199)
+    // Why there's nothing to choose, so a raid isn't just missing (#272)
+    const raidNote = text => "<div class=\"small text-secondary mt-2\" id=\"battleNoSteal\">" + tagPlayerNames(text) + "</div>";
+    if (battle.attacker.isHuman && typeof battle.defender.number == "number" && getAttackingShipsLeft() == 0) {
+        html += raidNote("No raid: you have no attacking ships left to spend the keys.");
+    } else if (battle.attacker.isHuman && typeof battle.defender.number == "number" && !isRaidAllowedHere(startBuildings > 0)) {
+        html += raidNote("No raid here: raid dice need a building of Player " + battle.defender.number + "'s in this system, unless they have none on the board.");
+    } else if (battle.attacker.isHuman && typeof battle.defender.number == "number" && !isLeaderRaidAllowed(true)) {
+        html += raidNote("No raid here: a Leader or Lore card stops it.");
+    }
     if (battle.attacker.isHuman && getAttackingShipsLeft() > 0 && isLeaderRaidAllowed(isRaidAllowedHere(startBuildings > 0))) {
         const wants = getRaidWants(battle.attacker, battle.defender);
+        if (wants.length == 0 && typeof battle.defender.number == "number") {
+            html += raidNote("Nothing to steal: Player " + battle.defender.number + " has no resources, and no Guild cards a raid can take.");
+        }
         if (wants.length > 0) {
             // A resource can be stolen more than once, up to how many they hold (#144). A Guild card is ticked
             html += "<div class=\"mt-2\">What did you steal?</div><div class=\"stealist mt-1\" id=\"battleStolenItems\">"
