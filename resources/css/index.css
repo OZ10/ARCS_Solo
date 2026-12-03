@@ -450,7 +450,9 @@ header {
 /* Can't be played now: the panel's colour mustn't show through, so dimmed instead of faded */
 .playerpanel .btn-check:disabled + .btn.handcard {
   opacity: 1;
-  filter: saturate(0.6) brightness(0.92);
+  filter: saturate(0.35) brightness(0.55);
+  --bs-btn-disabled-border-color: rgba(255, 255, 255, 0.45);
+  box-shadow: none;
 }
 .playerpanel .btn-check:checked + .btn.handcard {
   outline: 3px solid #111;
@@ -2628,12 +2630,22 @@ body:not(.piecewords) .citiesheading .citiescount {
 #turnBody.revealing .playsection {
   box-shadow: 0 0 0 2px #f2c94c;
 }
-#turnModal .modal-footer {
+#turnModal .modal-footer, #preludeModal .modal-footer {
   transition: opacity 0.6s ease;
 }
-#turnModal .modal-content.revealing .modal-footer {
+#turnModal .modal-content.revealing .modal-footer, #preludeModal .modal-content.revealing .modal-footer {
   opacity: 0;
   pointer-events: none;
+}
+/* The same in a bot's prelude (or Guild actions) window, when that opens first */
+#preludeModal .modal-content.revealing .preluderest {
+  display: none;
+}
+#preludeSummary {
+  transition: box-shadow 0.4s ease;
+}
+#preludeModal .modal-content.revealing #preludeSummary {
+  box-shadow: 0 0 0 2px #f2c94c;
 }
 .playhot {
   background: #fff3cd;

@@ -561,7 +561,54 @@ document.addEventListener("DOMContentLoaded", () => {
         if (player != null && !player.isHuman) { revealBotTurn(player, true); }
     });
     modal.addEventListener("hidden.bs.modal", () => finishTurnReveal(false));
+    // Its prelude (or Guild actions) window opens first when it has one: the reveal is there, and
+    // not again in the turn window (the user)
+    const prelude = document.getElementById("preludeModal");
+    if (prelude == null) { return; }
+    prelude.addEventListener("show.bs.modal", () => { if (preludePlayer != null && !preludePlayer.isHuman) { revealInPrelude(preludePlayer); } });
+    prelude.addEventListener("hidden.bs.modal", () => finishPreludeReveal(false));
 });
+
+// The prelude window's reveal under way: { timer }, or null
+let preludeReveal = null;
+
+function revealInPrelude(player) {
+    const content = document.querySelector("#preludeModal .modal-content");
+    const summary = document.getElementById("preludeSummary");
+    const key = roundNumber + ":" + turnNumber;
+    if (content == null || summary == null || !(turnRevealMs > 0) || player.revealedTurn == key || getBotPlayCardHtml(player) == null) { return; }
+    finishPreludeReveal(false);
+    player.revealedTurn = key;
+    content.classList.add("revealing");
+    const end = animateTurnCard(summary, 0);
+    const openAt = end == null ? turnRevealMs : Math.max(turnRevealMs, end + 900);
+    preludeReveal = { timer: setTimeout(() => finishPreludeReveal(true), openAt) };
+    content.querySelector(".modal-body").addEventListener("click", tapPreludeReveal);
+}
+
+function tapPreludeReveal() {
+    finishPreludeReveal(true);
+}
+
+function finishPreludeReveal(animate) {
+    if (preludeReveal == null) { return; }
+    clearTimeout(preludeReveal.timer);
+    preludeReveal = null;
+    const content = document.querySelector("#preludeModal .modal-content");
+    content.querySelector(".modal-body").removeEventListener("click", tapPreludeReveal);
+    const summary = document.getElementById("preludeSummary");
+    if (summary != null) { summary.getAnimations({ subtree: true }).forEach(animation => animation.finish()); }
+    content.classList.remove("revealing");
+    if (!animate || !canAnimateTurn()) { return; }
+    // Its plan and the offers open slowly
+    content.querySelectorAll(".preluderest").forEach(element => {
+        const height = element.getBoundingClientRect().height;
+        if (height < 1) { return; }
+        element.style.overflow = "hidden";
+        element.animate([{ height: "0px", opacity: 0 }, { height: height + "px", opacity: 1 }], { duration: 900, easing: "ease-out" })
+            .finished.catch(() => null).then(() => { element.style.overflow = ""; });
+    });
+}
 
 function revealBotTurn(player, opening = false) {
     const body = document.getElementById("turnBody");

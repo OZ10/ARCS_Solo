@@ -752,8 +752,9 @@ function showPreludeModal(player, step) {
         summary.classList.add("turnsection", "mb-3");
         document.getElementById("preludeIntro").before(summary);
     }
+    // (Its plan waits while its card is revealed, turnwindow.js)
     summary.innerHTML = "<div class=\"turnlabel\">Card played</div>" + getCardHtml(player)
-        + "<div class=\"turnlabel mt-2\">Its plan</div><div>" + tagPlayerNames(getBarPlan(player)) + "</div>";
+        + "<div class=\"preluderest\"><div class=\"turnlabel mt-2\">Its plan</div><div>" + tagPlayerNames(getBarPlan(player)) + "</div></div>";
     const header = document.querySelector("#preludeModal .modal-header");
     header.classList.remove("playerbanner1", "playerbanner2", "playerbanner3", "playerbanner4");
     header.classList.add("playerbanner" + getPlayerColour(player));
