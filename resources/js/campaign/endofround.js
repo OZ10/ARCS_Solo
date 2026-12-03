@@ -438,12 +438,26 @@ function startCrises() {
     const doneStep = (text, note, extra = "") => "<div class=\"setstep\"><span class=\"setnum\">&#10003;</span><span>" + text + (note ? "<small>" + tagPlayerNames(note) + "</small>" : "") + extra + "</span></div>";
     const fateCards = getTurnOrder().flatMap(player => getPlayerGuildCards(player).filter(card => card != null && card.crisis != null).map(card => ({ player: player, card: card })));
     const hit = campaign.blightCrisis.systems.filter(item => item.lines.length > 0);
+    // Each system as a step to tick (the user's mock-up): its hits, the system as a chip, then what to
+    // change on the table, a line each. A save from before keeps its words
+    const ships = (count, imperial) => count + (imperial ? " Imperial ship" : " ship") + (count == 1 ? "" : "s");
+    const changeLines = change => {
+        const imperial = change.who == "imperial";
+        const symbol = getGameIcon(imperial ? "imperial" : "ships");
+        const who = imperial ? "" : getPlayerTag(getPlayer(change.who)) + " ";
+        if (change.flagship != null) { return getStepLine(symbol, who + "<b>Flagship</b>: " + change.flagship); }
+        return [change.destroyDamaged > 0 ? getStepLine(symbol, who + "<b>Destroy " + ships(change.destroyDamaged, imperial) + "</b> (damaged)") : "",
+            change.destroyFresh > 0 ? getStepLine(symbol, who + "<b>Destroy " + ships(change.destroyFresh, imperial) + "</b> (fresh: 2 hits" + (change.destroyFresh == 1 ? "" : " each") + ")") : "",
+            change.damage > 0 ? getStepLine(symbol, who + "<b>Damage " + ships(change.damage, imperial) + "</b>") : ""].join("");
+    };
+    const blightStep = item => item.changes == null ? step(getSystemName(item.id) + " &middot; " + item.hits + " hit" + (item.hits == 1 ? "" : "s"), tagPlayerNames(item.lines.join(". ")))
+        : getTickStep("<div class=\"stephead\">" + item.hits + " HIT" + (item.hits == 1 ? "" : "S") + " <i class=\"bi bi-virus\"></i></div><div class=\"stepchips\">" + getStepChip(item.id) + "</div>" + item.changes.map(changeLines).join(""));
     const blightHtml = hit.length > 0
-        ? hit.map(item => step(getSystemName(item.id) + " &middot; " + item.hits + " hit" + (item.hits == 1 ? "" : "s"), tagPlayerNames(item.lines.join(". ")))).join("")
+        ? hit.map(blightStep).join("")
         : "<p class=\"small mb-0\">The Blight hits nothing: no ships share a system with it.</p>";
     showCampaignWindow("Crises", "<p class=\"mb-2\">Resolve these in order on the table and tick each one. Dice: " + getDiceHtml(dice) + "</p>"
         + "<div class=\"turnsection\"><div class=\"turnlabel\">1 &middot; Blight Crises</div>"
-        + "<div class=\"small text-secondary mb-1\">The app has dealt the hits on its board: each fresh Blight 3, each damaged 1, Imperial ships first, then every player's ships there, fresh before damaged. Change the table to match.</div>"
+        + "<div class=\"small text-secondary mb-2\">The app has dealt the hits on its board (each fresh Blight 3, each damaged 1; Imperial ships first, then every player's ships there, fresh before damaged). Change the table to match:</div>"
         + blightHtml + "</div>"
         // The Fate cards players hold with a Crisis, by name (#269). Merchant League's the app does
         + "<div class=\"turnsection\"><div class=\"turnlabel\">2 &middot; Fate Crises, in turn order</div>"
@@ -559,8 +573,13 @@ function showGovern() {
                 + "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" onclick=\"changePolicy('" + decision.change + "')\">OK</button>", firstRegent, true);
             return;
         }
-        showCampaignWindow("Edicts", intro + "<p class=\"mt-2 mb-1\">Player " + firstRegent.number + " (bot) is First Regent and <b>enforces it</b>:</p>"
-            + "<ul class=\"small mb-1\">" + plan.map(item => "<li>" + describe(item) + "</li>").join("") + "</ul>" + reasons + "</div>"
+        // What to move on the table, a line each to tick off (the user's mock-up)
+        const step = item => getTickStep(item.kind != null
+            ? getStepLine(getGameIcon(item.kind), getPlayerTag(item.player) + " <b>gives 1 " + getDemandWord(item.kind) + "</b>" + (item.kind == "trophies" || item.kind == "captives" ? " to Player " + firstRegent.number : " to the Imperial Trust"))
+            : item.favor ? getStepLine("<i class=\"bi bi-person-fill\"></i>", getPlayerTag(item.player) + " has none: <b>1 agent</b> to Player " + firstRegent.number + " as a Favor")
+            : getStepLine("<i class=\"bi bi-dash-circle\"></i>", getPlayerTag(item.player) + " (First Regent) has none to add"));
+        showCampaignWindow("Edicts", intro + "<p class=\"mt-2 mb-1\">" + getPlayerTag(firstRegent) + " (bot) is First Regent and <b>enforces it</b>. On the table:</p>"
+            + plan.map(step).join("") + "<div class=\"mt-2\">" + reasons + "</div></div>"
             + getOutlawChoicesHtml(firstRegent, plan)
             + "<p class=\"small\">Then any other Edicts in the rules booklet, in number order.</p>"
             + "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" onclick=\"enforcePolicy()\">OK: carry it out</button>", firstRegent, true);

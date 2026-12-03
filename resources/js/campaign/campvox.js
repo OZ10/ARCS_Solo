@@ -74,8 +74,13 @@ function applyLoomsCrisis(dice) {
     repaired.forEach(id => setBlight(id, getBlight(id).fresh + getBlight(id).damaged, 0));
     const placed = getSystemIds().filter(id => isPlanet(id) && id.endsWith(diceSymbolLetters[dice.symbol]) && !hasBlight(id));
     placed.forEach(id => setBlight(id, 0, 1));
-    return (repaired.length > 0 ? "Repaired the Blight at " + repaired.map(getSystemName).join(", ") + "." : "No damaged Blight in cluster " + dice.cluster + " to repair.")
-        + " " + (placed.length > 0 ? "Placed 1 damaged Blight at " + placed.map(getSystemName).join(", ") + "." : "Every planet of the rolled symbol has Blight already.");
+    // As steps with the systems as chips (the user's mock-up); a save from before keeps its words
+    const blight = "<i class=\"bi bi-virus\"></i>";
+    const chips = ids => "<div class=\"stepchips\">" + ids.map(getStepChip).join("") + "</div>";
+    return { html: (repaired.length > 0 ? getStepLine(blight, "<b>Flip to fresh</b>:") + chips(repaired) : getStepLine(blight, "No damaged Blight in cluster " + dice.cluster + " to repair"))
+        + (placed.length > 0 ? getStepLine(blight, "<b>Place 1 damaged Blight</b> at:") + chips(placed) : getStepLine(blight, "Every planet of the rolled symbol has Blight already")),
+        text: (repaired.length > 0 ? "Repaired the Blight at " + repaired.map(getSystemName).join(", ") + "." : "No damaged Blight in cluster " + dice.cluster + " to repair.")
+        + " " + (placed.length > 0 ? "Placed 1 damaged Blight at " + placed.map(getSystemName).join(", ") + "." : "Every planet of the rolled symbol has Blight already.") };
 }
 
 // Diplomatic Fiasco (103)
@@ -190,8 +195,8 @@ registerCampaignHook("voxCard", (player, card, choose, close) => {
             }
             const pick = getBotSongCity(player);
             if (pick == null) { choose("It keeps the cities", getFreeableCities(player).length == 0 ? "It controls no city to replace." : "Seizing isn't possible now, so its own city isn't worth it.", []); break; }
-            choose("Replace " + (pick.city.owner == player.number ? "its" : "Player " + pick.city.owner + "'s") + " city at " + getSystemName(pick.city.system) + " with a Free city" + seize, pick.why,
-                [{ label: "Done", run: () => finishVox(player, applySong(player, pick.city)) }]);
+            choose("Replace " + (pick.city.owner == player.number ? "its" : "Player " + pick.city.owner + "'s") + " city with a Free city" + seize, pick.why,
+                [{ label: "Done", run: () => finishVox(player, applySong(player, pick.city)) }], pick.city.system);
             break;
         }
         case 105: {
@@ -249,6 +254,8 @@ function getCourtCrisisHtml(card, done, step, doneStep) {
         case 102:
             return doneStep(card.name, card.number == 101 ? campaign.blightCrisis.populist : "The app flips the Imperial Council to In Session and moves the agents on this card onto it when you press Done. Do the same on the table.");
         case 105:
+            // Laid out with the systems as chips (the user's mock-up)
+            if (line != null && typeof line == "object") { return doneStep("<div class=\"stephead\">" + card.name.toUpperCase() + " <i class=\"bi bi-virus\"></i></div>", "", line.html + "<small class=\"d-block text-secondary\">Do the same on the table.</small>"); }
             return doneStep(card.name, line + " Do the same on the table.");
         case 103: {
             const humans = getTurnOrder().filter(player => player.isHuman);

@@ -151,6 +151,15 @@ function getHumanActionSections(player, offered) {
         const tagged = preludeLeft.length > 0 ? inPrelude(type) : false;
         if (type == "battle") { offered.push("battle"); }
         if (type == "secure" || type == "influence") { offered.push("court"); }
+        // Build and Repair: the systems as chips on their resource colour, like a bot's steps (the user's
+        // mock-up)
+        const systems = type == "build" ? getHumanBuildOptions(player) : type == "repair" ? getHumanRepairOptions(player) : [];
+        if (systems.length > 0) {
+            const chips = [...new Set(systems.map(option => option.system))].map(getStepChip).join("");
+            return getTurnRow("<i class=\"bi " + (humanActionIcons[type] || "bi-dot") + "\"></i>",
+                "<div class=\"stephead\">" + humanBoardActionNames[type].toUpperCase() + " <i class=\"bi " + (humanActionIcons[type] || "bi-dot") + "\"></i>" + (tagged ? "<span class=\"preludetag\">Prelude</span>" : "") + "</div>"
+                + "<div class=\"small text-secondary\">" + (type == "build" ? "Where you can:" : "Damaged:") + "</div><div class=\"stepchips\">" + chips + "</div>", "", getHumanActionButton(type, open));
+        }
         return getTurnRow("<i class=\"bi " + (humanActionIcons[type] || "bi-dot") + "\"></i>", humanBoardActionNames[type] + (tagged ? "<span class=\"preludetag\">Prelude</span>" : ""),
             getHumanActionNote(player, type), getHumanActionButton(type, open));
     }).join("");
@@ -1029,7 +1038,9 @@ function showBattleSystems() {
     if (holder == null) { return; }
     const places = getBattlePlacesFor(battle.attacker, battle.defender);
     holder.innerHTML = places.length == 0 ? ""
-        : "<span class=\"small text-secondary\">Where</span>" + places.map(id => "<button type=\"button\" class=\"btn btn-sm " + (id == battle.boardSystem ? "btn-secondary" : "btn-outline-secondary") + "\" id=\"battleSystem_" + id + "\" onclick=\"chooseBattleSystem('" + id + "')\">" + getSystemName(id) + "</button>").join("");
+        // Each on its resource colour, like the turn window's steps (the user's mock-up); the one chosen
+        // ringed, the others faded until tapped
+        : "<span class=\"small text-secondary\">Where</span>" + places.map(id => getStepChip(id).replace("<span class=\"stepchip", "<button type=\"button\" id=\"battleSystem_" + id + "\" onclick=\"chooseBattleSystem('" + id + "')\" class=\"stepchip stepchipbtn" + (id == battle.boardSystem ? " chosen" : "")).replace(/<\/span>$/, "</button>")).join("");
     // A campaign Flagship in the battle (campaign rulebook pp.23-24): what it adds, to count in by hand
     const system = battle.boardSystem;
     if (system != null && typeof hasFlagship == "function") {

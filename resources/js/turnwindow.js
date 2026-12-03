@@ -166,6 +166,13 @@ function getCardChip(number) {
     return "<span class=\"stepchip" + (card.resource != null ? " card-" + card.resource : "") + "\">" + (card.resource != null ? getGameIcon(card.resource) + " " : "") + card.name + "</span>";
 }
 
+function getTickStep(html, checked = false, id = null) {
+    // A thing to do on the table, with a box to tick off as it's done (the user's mock-ups): it keeps
+    // the place, nothing else
+    return "<label class=\"turnstep tickstep\"><span class=\"tickmark\"><input class=\"form-check-input m-0\" type=\"checkbox\"" + (id != null ? " id=\"" + id + "\"" : "") + (checked ? " checked" : "") + "></span>"
+        + "<div class=\"turnsteptext\">" + html + "</div></label>";
+}
+
 function getStepLine(icon, html) {
     return "<div class=\"stepline\"><span class=\"stepicon\">" + icon + "</span><span>" + html + "</span></div>";
 }

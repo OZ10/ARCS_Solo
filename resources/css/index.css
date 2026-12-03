@@ -2709,6 +2709,36 @@ body:not(.piecewords) .citiesheading .citiescount {
 #preludeSummary {
   transition: box-shadow 0.4s ease;
 }
+.preludeplanstep {
+  font-size: 0.85rem;
+}
+/* A thing to do on the table, with a box to tick off (turnwindow.js getTickStep) */
+.tickstep {
+  cursor: pointer;
+}
+.tickstep .tickmark {
+  flex: none;
+  width: 1.75rem;
+  display: flex;
+  justify-content: center;
+  padding-top: 0.15rem;
+}
+.tickstep .tickmark .form-check-input {
+  width: 1.3rem;
+  height: 1.3rem;
+}
+.tickstep:has(.tickmark input:checked) .turnsteptext {
+  opacity: 0.55;
+}
+/* A system to choose (the Battle window's Where): faded until chosen */
+button.stepchipbtn {
+  border: 0;
+  opacity: 0.45;
+}
+button.stepchipbtn.chosen {
+  opacity: 1;
+  box-shadow: 0 0 0 2px var(--bs-body-bg), 0 0 0 4px #212529;
+}
 #preludeModal .modal-content.revealing #preludeSummary {
   box-shadow: 0 0 0 2px #f2c94c;
 }

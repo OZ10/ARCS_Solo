@@ -81,7 +81,7 @@ function showIntermission() {
 function getIntermissionBoardHtml(step) {
     // Step D on the app's board, once for each Act (#85 stage 7c), and what to change on the table
     if (campaign.intermissionBoard == null || campaign.intermissionBoard.act !== campaign.act) {
-        campaign.intermissionBoard = { act: campaign.act, lines: applyIntermissionToBoard() };
+        campaign.intermissionBoard = { act: campaign.act, lines: applyIntermissionToBoard(), steps: lastIntermissionSteps };
         players.forEach(syncPanelFromBoard);
         SaveAllSettings();
     }
@@ -91,9 +91,36 @@ function getIntermissionBoardHtml(step) {
     const gates = getSystemIds().filter(isGate);
     const choose = stranded.map(player => "<div class=\"mt-2\"><div class=\"small mb-1\">" + getPlayerTag(player) + " has no ships or starports left: place 3 fresh ships in a gate. Which one?</div><div class=\"d-flex flex-wrap gap-1\">"
         + gates.map(id => "<button type=\"button\" class=\"btn btn-sm btn-outline-secondary\" id=\"strandedGate_" + player.number + "_" + id + "\" onclick=\"placeStrandedShips(" + player.number + ", '" + id + "')\">" + getSystemShortName(id) + (hasBlight(id) ? " <small>(Blight)</small>" : "") + "</button>").join("") + "</div></div>").join("");
+    // System by system, a step to tick for each (the user's mock-up); a save from before keeps its words
+    const steps = campaign.intermissionBoard.steps;
+    if (steps != null && lines.length > 0) {
+        return "<div class=\"small text-secondary mt-2 mb-2\">Repair all damaged Blight; destroy every damaged ship, building, Upgrade and Armor, and the buildings in systems with Blight and no ships. "
+            + "The app has done these on its board and the panels. Do the same on the table, system by system:</div>" + steps.map(getIntermissionStepHtml).join("") + choose;
+    }
     return step("Repair all damaged Blight, destroy every damaged ship, building, Upgrade and Armor, and the buildings in systems with Blight and no ships",
         "The app has done this on its board and the panels. " + (lines.length > 0 ? "On the table: " + tagPlayerNames(lines.join("; ")) + "." : "Nothing changes on the table.")
         ) + choose;
+}
+
+function getIntermissionStepHtml(item) {
+    // One system's changes at the Intermission, as lines with icons
+    if (item.text != null) { return getTickStep(getStepLine(getGameIcon("ships"), tagPlayerNames(item.text))); }
+    const owner = number => number == freeOwner ? "the Free" : getPlayerTag(getPlayer(number)) + "'s";
+    const plural = (count, word) => count + " " + word + (count == 1 ? "" : "s");
+    const line = change => {
+        switch (change.kind) {
+            case "blight": return getStepLine("<i class=\"bi bi-virus\"></i>", "<b>Flip " + change.count + " Blight</b> to fresh");
+            case "imperial": return getStepLine(getGameIcon("imperial"), "<b>Destroy " + plural(change.count, "damaged Imperial ship") + "</b>");
+            case "ships": return getStepLine(getGameIcon("ships"), getPlayerTag(getPlayer(change.owner)) + " <b>destroy " + plural(change.count, "damaged ship") + "</b>");
+            case "place": return getStepLine(getGameIcon("ships"), getPlayerTag(getPlayer(change.owner)) + " has no ships or starports: <b>place " + change.count + " fresh ships</b>");
+            case "building": {
+                const icon = getGameIcon(change.building == "city" ? "cities" : "starports");
+                return getStepLine(icon, "<b>Destroy " + owner(change.owner) + (change.damaged ? " damaged " : " ") + change.building + "</b>" + (change.blight ? ": Blight and no ships" : ""));
+            }
+            default: return "";
+        }
+    };
+    return getTickStep("<div class=\"stepchips\">" + getStepChip(item.id) + "</div>" + item.changes.map(line).join(""));
 }
 
 function placeStrandedShips(playerNumber, id) {

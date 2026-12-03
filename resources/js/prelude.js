@@ -753,8 +753,12 @@ function showPreludeModal(player, step) {
         document.getElementById("preludeIntro").before(summary);
     }
     // (Its plan waits while its card is revealed, turnwindow.js)
+    // Its plan as its steps' action words and icons (the user's mock-up)
+    const planSteps = getTurnPlan(player).filter(planned => !planned.skip && planned.action != "none")
+        .map(planned => "<span class=\"stephead preludeplanstep\">" + planned.action.toUpperCase() + (stepIcons[planned.action] ? " <i class=\"bi " + stepIcons[planned.action] + "\"></i>" : "") + "</span>");
     summary.innerHTML = "<div class=\"turnlabel\">Card played</div>" + getCardHtml(player)
-        + "<div class=\"preluderest\"><div class=\"turnlabel mt-2\">Its plan</div><div>" + tagPlayerNames(getBarPlan(player)) + "</div></div>";
+        + "<div class=\"preluderest\"><div class=\"turnlabel mt-2\">Its plan</div><div class=\"d-flex flex-wrap align-items-center gap-1\">"
+        + (planSteps.length > 0 ? planSteps.join(" <i class=\"bi bi-arrow-right text-secondary\"></i> ") : "No actions") + "</div></div>";
     const header = document.querySelector("#preludeModal .modal-header");
     header.classList.remove("playerbanner1", "playerbanner2", "playerbanner3", "playerbanner4");
     header.classList.add("playerbanner" + getPlayerColour(player));
@@ -777,7 +781,17 @@ function showPreludeModal(player, step) {
         label.classList.add("form-check-label");
         label.htmlFor = input.id;
         const why = offer.decided ? offer.why : (anyDecided ? "Depends on the board." : null);
-        label.innerHTML = tagPlayerNames("<b>" + offer.label + ":</b> " + offer.text) + (why ? "<div class=\"small text-muted\">" + tagPlayerNames(why) + "</div>" : "");
+        // Laid out like its turn window's steps (the user's mock-up): what it spends, the action with
+        // where on the board, then why
+        const block = stepIcons[offer.action] ? getStepBlockHtml(player, offer.action, offer.where, offer.card) : null;
+        const parts = /^(.*?) \((.*)\)$/.exec(String(offer.text || "").replace(/<[^>]+>/g, ""));
+        const spends = "<div class=\"small text-secondary fw-semibold\">" + (isGuild ? offer.label : "Spend " + offer.label) + "</div>";
+        const heads = { lead: "THE LEAD CARD'S ACTION", battle: "BATTLE", secure: "SECURE", influence: "INFLUENCE", tax: "TAX", move: "MOVE", build: "BUILD", repair: "REPAIR" };
+        const small = text => text ? "<small class=\"d-block text-secondary\">" + tagPlayerNames(text) + "</small>" : "";
+        label.innerHTML = block != null
+            ? spends + tagPlayerNames(block) + small(parts != null ? capitalise(parts[2]) : why)
+            : spends + (heads[offer.action] ? "<div class=\"stephead\">" + heads[offer.action] + (stepIcons[offer.action] ? " <i class=\"bi " + stepIcons[offer.action] + "\"></i>" : "") + "</div>" : "")
+                + "<div>" + tagPlayerNames(capitalise(String(offer.text || ""))) + "</div>" + small(why);
 
         row.append(input, label);
         list.appendChild(row);

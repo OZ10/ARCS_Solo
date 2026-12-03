@@ -138,14 +138,32 @@ function finishVox(player, message) {
     bootstrap.Modal.getOrCreateInstance(document.getElementById("guildModal")).hide();
 }
 
-function showVoxDecision(player, card, headline, reason, buttons) {
+function getVoxDecisionHtml(player, headline, reason, where) {
+    // What a bot does, laid out like its turn window's steps (the user's mock-up): where as a chip,
+    // what it does with an icon, seizing the initiative on a line of its own, then why
+    const icon = name => "<i class=\"bi " + name + "\"></i>";
+    let text = String(headline || "");
+    const seizes = / and seize( the initiative)?\??$/.test(text);
+    text = text.replace(/ and seize( the initiative)?(\?)?$/, "$2");
+    const symbol = /^(It |Nothing|No )/.test(text) ? icon("bi-dash-circle")
+        : /city|cities/i.test(text) ? getGameIcon("cities") : /ship/i.test(text) ? getGameIcon("ships")
+        : /^Declare/.test(text) ? icon("bi-flag-fill") : /Outrage/.test(text) ? icon("bi-exclamation-octagon-fill")
+        : /^Steal/.test(text) ? icon("bi-box-arrow-in-down") : /^Draw/.test(text) ? icon("bi-plus-square") : icon("bi-check2-circle");
+    const lines = (where != null ? "<div class=\"stepchips\">" + getStepChip(where) + "</div>" : "")
+        + getStepLine(symbol, "<b>" + tagPlayerNames(text) + "</b>")
+        + (seizes ? getStepLine(icon("bi-lightning-charge-fill"), "<b>Seizes the initiative</b>") : "")
+        + (reason ? "<small class=\"d-block text-secondary mt-1\">" + tagPlayerNames(reason) + "</small>" : "");
+    return "<div class=\"turnsection\"><div class=\"turnlabel\">" + getPlayerTag(player) + " (bot) does</div>" + lines + "</div>";
+}
+
+function showVoxDecision(player, card, headline, reason, buttons, where = null) {
     // In the Guild window: the card, what the bot does and why, then the buttons
     document.getElementById("guildTitle").innerHTML = card.name;
     setWindowBanner("guildModal", player);
     const body = document.getElementById("guildBody");
     body.innerHTML = "<div class=\"small text-muted mb-2\">" + card.text + "</div>"
-        + "<div class=\"battleroll\">" + tagPlayerNames(headline) + "</div>"
-        + (reason ? "<div class=\"fst-italic mb-2\">" + tagPlayerNames(reason) + "</div>" : "");
+        + (player.isHuman ? "<div class=\"battleroll\">" + tagPlayerNames(headline) + "</div>" + (reason ? "<div class=\"fst-italic mb-2\">" + tagPlayerNames(reason) + "</div>" : "")
+            : getVoxDecisionHtml(player, headline, reason, where));
 
     const row = document.createElement("div");
     row.classList.add("d-flex", "flex-wrap", "gap-2", "mt-3");
@@ -220,10 +238,10 @@ function showVoxCard(player, card) {
             // The board shows whether it controls a Rival's city: returning that costs it nothing (#204)
             const rivalCity = getSongCities(player).find(city => city.owner != player.number);
             if (rivalCity != null) {
-                showVoxDecision(player, card, "Return Player " + rivalCity.owner + "'s city at " + getSystemName(rivalCity.system) + " and seize", "It controls it, so it costs it nothing. Shuffle this card into the Court deck.", [
+                showVoxDecision(player, card, "Return Player " + rivalCity.owner + "'s city and seize", "It controls it, so it costs it nothing. Shuffle this card into the Court deck.", [
                     { label: "Don't", run: close },
                     { label: "Done", run: () => finishVox(player, returnSongCity(player, rivalCity)) }
-                ]);
+                ], rivalCity.system);
                 break;
             }
             // Its own city: the one it needs least, now and then
@@ -232,14 +250,14 @@ function showVoxCard(player, card) {
                 nothing("It keeps its cities", own == null || getBoardCities(player.number).length < 2 ? "It would be its last city." : "It isn't worth a city this time.");
                 break;
             }
-            showVoxDecision(player, card, "Return its city at " + getSystemName(own.system) + " and seize", "The city it needs least. Shuffle this card into the Court deck.", [
+            showVoxDecision(player, card, "Return its city and seize", "The city it needs least. Shuffle this card into the Court deck.", [
                 { label: "Don't", run: close },
                 { label: "Done", run: () => {
                     const message = returnSongCity(player, own);
                     const overCapacity = getOverCapacityAdvice(player);
                     finishVox(player, message + (overCapacity != null ? "<br>" + overCapacity : ""));
                 } }
-            ]);
+            ], own.system);
             break;
         }
 
@@ -277,7 +295,7 @@ function showVoxCard(player, card) {
 
         default:
             // A campaign's own Vox cards (campaign/campvox.js, #267)
-            runCampaignHook("voxCard", player, card, (headline, reason, buttons) => showVoxDecision(player, card, headline, reason, [{ label: buttons.length == 0 ? "OK" : "Don't", run: close }].concat(buttons)), close);
+            runCampaignHook("voxCard", player, card, (headline, reason, buttons, where = null) => showVoxDecision(player, card, headline, reason, [{ label: buttons.length == 0 ? "OK" : "Don't", run: close }].concat(buttons), where), close);
             break;
     }
 }

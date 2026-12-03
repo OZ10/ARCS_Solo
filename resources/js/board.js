@@ -100,6 +100,17 @@ function describeHits(label, result) {
     return label + ": " + (destroyed > 0 ? destroyed + " destroyed, " : "") + "now " + after.fresh + " fresh and " + after.damaged + " damaged";
 }
 
+function getHitsChange(who, result) {
+    // What to do on the table: { who, destroyDamaged, destroyFresh, damage }, or null if nothing changed
+    const { before, after } = result;
+    const destroyed = before.fresh + before.damaged - after.fresh - after.damaged;
+    const destroyDamaged = Math.min(destroyed, before.damaged);
+    const destroyFresh = destroyed - destroyDamaged;
+    const damage = before.fresh - after.fresh - destroyFresh;
+    if (destroyed + damage <= 0) { return null; }
+    return { who: who, destroyDamaged: destroyDamaged, destroyFresh: destroyFresh, damage: damage };
+}
+
 function applyBlightCrises() {
     // Each system with Blight (campaign rulebook p.18): each fresh Blight deals 3 hits, each damaged
     // one 1. Imperial ships take them first; once none are left, each remaining hit goes to the
@@ -109,10 +120,14 @@ function applyBlightCrises() {
         const system = getSystem(id);
         const hits = system.blight.fresh * 3 + system.blight.damaged;
         const lines = [];
+        // The same, as what to do on the table (the Crises window)
+        const changes = [];
         const imperial = hitPieces(system.imperial, hits);
         noteDestroyedShips("imperial", imperial);
         const imperialLine = describeHits("Imperial ships", imperial);
         if (imperialLine != null) { lines.push(imperialLine); }
+        const imperialChange = getHitsChange("imperial", imperial);
+        if (imperialChange != null) { changes.push(imperialChange); }
         // What's left once the Imperial ships are gone goes to every player there
         const left = imperial.left;
         if (left > 0) {
@@ -124,48 +139,55 @@ function applyBlightCrises() {
                 noteDestroyedShips(number, result);
                 const line = describeHits("Player " + number + "'s ships", result);
                 if (line != null) { lines.push(line); }
+                const change = getHitsChange(number, result);
+                if (change != null) { changes.push(change); }
                 // A Flagship takes hits only once no other fresh Loyal ships remain: rightmost Armor,
                 // then the rightmost Upgrade (campaign rulebook p.24; campaign/flagships.js)
                 const player = getPlayer(number);
                 if (flagshipOwners.includes(number) && result.left > 0 && ships.fresh == 0 && player != null && player.flagship != null) {
                     const hit = hitFlagship(player, result.left);
-                    if (hit.length > 0) { lines.push("Player " + number + "'s Flagship: " + hit.join(", ")); }
+                    if (hit.length > 0) { lines.push("Player " + number + "'s Flagship: " + hit.join(", ")); changes.push({ who: number, flagship: hit.join(", ") }); }
                 }
             });
         }
-        return { id: id, hits: hits, lines: lines };
+        return { id: id, hits: hits, lines: lines, changes: changes };
     });
 }
+
+let lastIntermissionSteps = [];
 
 function applyIntermissionToBoard() {
     // Step D (campaign rulebook p.28): repair all damaged Blight; destroy every damaged ship
     // (Imperial ones too) and building (Free ones too); then destroy the buildings in systems with
     // Blight and no ships. A bot left with no ships or starports places 3 fresh ships in a gate.
-    // Returns the lines saying what changed
+    // Returns the lines saying what changed; lastIntermissionSteps has the same system by system, to
+    // lay out as steps (campaign/intermission.js)
     const lines = [];
+    lastIntermissionSteps = [];
     getSystemIds().forEach(id => {
         const system = getSystem(id);
         const changes = [];
-        if (system.blight.damaged > 0) { changes.push(system.blight.damaged + " Blight repaired"); system.blight = { fresh: system.blight.fresh + system.blight.damaged, damaged: 0 }; }
-        if (system.imperial.damaged > 0) { changes.push(system.imperial.damaged + " damaged Imperial ship" + (system.imperial.damaged == 1 ? "" : "s") + " destroyed"); system.imperial.damaged = 0; }
+        const step = { id: id, changes: [] };
+        if (system.blight.damaged > 0) { changes.push(system.blight.damaged + " Blight repaired"); step.changes.push({ kind: "blight", count: system.blight.damaged }); system.blight = { fresh: system.blight.fresh + system.blight.damaged, damaged: 0 }; }
+        if (system.imperial.damaged > 0) { changes.push(system.imperial.damaged + " damaged Imperial ship" + (system.imperial.damaged == 1 ? "" : "s") + " destroyed"); step.changes.push({ kind: "imperial", count: system.imperial.damaged }); system.imperial.damaged = 0; }
         Object.keys(system.ships).map(Number).forEach(number => {
             const ships = getShips(id, number);
-            if (ships.damaged > 0) { changes.push("Player " + number + "'s " + ships.damaged + " damaged ship" + (ships.damaged == 1 ? "" : "s") + " destroyed"); setShips(id, number, ships.fresh, 0); }
+            if (ships.damaged > 0) { changes.push("Player " + number + "'s " + ships.damaged + " damaged ship" + (ships.damaged == 1 ? "" : "s") + " destroyed"); step.changes.push({ kind: "ships", owner: number, count: ships.damaged }); setShips(id, number, ships.fresh, 0); }
         });
         const damagedBuildings = system.buildings.filter(building => building.damaged);
-        damagedBuildings.forEach(building => changes.push((building.owner == freeOwner ? "a damaged Free " : "Player " + building.owner + "'s damaged ") + building.kind + " destroyed"));
+        damagedBuildings.forEach(building => { changes.push((building.owner == freeOwner ? "a damaged Free " : "Player " + building.owner + "'s damaged ") + building.kind + " destroyed"); step.changes.push({ kind: "building", owner: building.owner, building: building.kind, damaged: true }); });
         system.buildings = system.buildings.filter(building => !building.damaged);
         const anyShips = Object.keys(system.ships).length > 0 || system.imperial.fresh + system.imperial.damaged > 0;
         if (hasBlight(id) && !anyShips && system.buildings.length > 0) {
-            system.buildings.forEach(building => changes.push((building.owner == freeOwner ? "a Free " : "Player " + building.owner + "'s ") + building.kind + " destroyed by the Blight"));
+            system.buildings.forEach(building => { changes.push((building.owner == freeOwner ? "a Free " : "Player " + building.owner + "'s ") + building.kind + " destroyed by the Blight"); step.changes.push({ kind: "building", owner: building.owner, building: building.kind, blight: true }); });
             system.buildings = [];
         }
-        if (changes.length > 0) { lines.push(getSystemName(id) + ": " + changes.join(", ")); }
+        if (changes.length > 0) { lines.push(getSystemName(id) + ": " + changes.join(", ")); lastIntermissionSteps.push(step); }
     });
     // Damaged Upgrades and Armor on Flagships (campaign/flagships.js)
     players.forEach(player => {
         const cleared = typeof clearDamagedFlagshipPieces == "function" ? clearDamagedFlagshipPieces(player) : [];
-        if (cleared.length > 0) { lines.push("Player " + player.number + "'s Flagship: damaged " + cleared.join(", ") + " destroyed"); }
+        if (cleared.length > 0) { lines.push("Player " + player.number + "'s Flagship: damaged " + cleared.join(", ") + " destroyed"); lastIntermissionSteps.push({ text: "Player " + player.number + "'s Flagship: <b>destroy the damaged " + cleared.join(", ") + "</b>" }); }
     });
     // No ships or starports left: 3 fresh ships in a gate (a bot chooses one with no Blight)
     players.forEach(player => {
@@ -176,6 +198,7 @@ function applyIntermissionToBoard() {
         const gate = getSystemIds().find(id => isGate(id) && !hasBlight(id)) || getSystemIds().find(isGate);
         addShips(gate, player.number, 3);
         lines.push("Player " + player.number + " has no ships or starports: 3 fresh ships at " + getSystemName(gate));
+        lastIntermissionSteps.push({ id: gate, changes: [{ kind: "place", owner: player.number, count: 3 }] });
     });
     return lines;
 }

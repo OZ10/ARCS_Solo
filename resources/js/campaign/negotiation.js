@@ -561,12 +561,24 @@ function settleBotDeal(bot, offer) {
         + (offer.ask != "promise" && getResourceNeed(rival, offer.ask) > 0 ? " (it needs it)." : "."));
 }
 
+function getDealChip(key, count) {
+    // A deal's item as a chip: a resource on its colour with its icon, anything else grey
+    const resource = key.replace(/^league:/, "");
+    if (preludeResources.includes(resource)) { return "<span class=\"stepchip system-" + resource + "\">" + getGameIcon(resource) + " " + getDealLabel(key, count) + "</span>"; }
+    return "<span class=\"stepchip\" style=\"background:#6c757d\">" + getDealLabel(key, count) + "</span>";
+}
+
 function showBotOffer() {
     const offer = roundEvent.offer;
     const { bot, rival } = offer;
     const list = items => "<ul class=\"small mb-0 mt-1\">" + items.map(item => "<li>" + item + "</li>").join("") + "</ul>";
+    // Laid out like the turn window's steps, each side's items as chips (the user's mock-up)
+    const gives = Object.entries(offer.give).filter(([, count]) => count > 0).map(([key, count]) => getDealChip(key, count)).join("") || "nothing";
+    const row = (icon, html) => "<div class=\"turnstep\"><span class=\"turnmarker\"><i class=\"bi " + icon + "\"></i></span><div class=\"turnsteptext\">" + html + "</div></div>";
     setOrShowCampaignWindow("Player " + bot.number + " offers a deal", "<p class=\"small mb-2\">In the Summit, each bot may offer one deal, in turn order from the caller." + (getHumanNegotiators().length > 1 ? " This one is for Player " + rival.number + "." : "") + "</p>"
-        + "<div class=\"dealsum dealoffer\"><div><b>Player " + bot.number + " gives</b> " + describeDealSide(offer.give, null, false) + "</div><div><b>You give</b> " + getDealLabel(offer.ask, 1) + "</div></div>"
+        + "<div class=\"turnsection\"><div class=\"turnlabel\">The deal</div>"
+        + row("bi-arrow-right", getPlayerTag(bot) + " <b>gives you</b><div class=\"stepchips\">" + gives + "</div>")
+        + row("bi-arrow-left", "<b>You give</b><div class=\"stepchips\">" + getDealChip(offer.ask, 1) + "</div>") + "</div>"
         + "<div class=\"reply why\"><div class=\"verdict\">Why Player " + bot.number + " offers it</div>" + list(offer.reasons) + "</div>"
         + "<button type=\"button\" class=\"btn btn-primary w-100\" onclick=\"acceptBotOffer()\">Accept</button>"
         + "<div class=\"negobtns\"><button type=\"button\" class=\"btn btn-outline-secondary\" onclick=\"counterBotOffer()\">Counter-offer<small>Change the deal</small></button>"
