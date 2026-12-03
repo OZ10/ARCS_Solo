@@ -500,6 +500,71 @@ header {
   background: none;
 }
 
+/* How to play the card (human.js): one bar of choices, each with what it gives, the one chosen black;
+   Claim on its own below, dashed until it's on */
+.actionwrap {
+  margin: 4px 12px 6px;
+}
+.actionbar {
+  display: flex;
+  border-radius: 0.6rem;
+  overflow: hidden;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+.playerpanel .actionbar .btn-check + .btn.actionchoice {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  border-right: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 0;
+  background: #f8f9fa;
+  color: #212529;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 4px;
+  line-height: 1.1;
+}
+.playerpanel .actionbar .btn-check + .btn.actionchoice:last-of-type {
+  border-right: 0;
+}
+.playerpanel .actionbar .btn-check:checked + .btn.actionchoice {
+  background: #212529;
+  color: #fff;
+}
+.actionchoice i {
+  font-size: 1.15rem;
+}
+.actionchoice b {
+  font-size: 0.85rem;
+  letter-spacing: 0.03em;
+}
+.actionchoice small {
+  font-size: 0.62rem;
+  opacity: 0.75;
+}
+.playerpanel .btn.claimbutton.claimbar {
+  display: block;
+  width: 100%;
+  margin: 8px 0 0;
+  background: rgba(0, 0, 0, 0.22);
+  color: #fff;
+  border: 2px dashed rgba(255, 255, 255, 0.7);
+  border-radius: 0.6rem;
+  padding: 8px;
+  font-size: 0.9rem;
+}
+.playerpanel .btn.claimbutton.claimbar small {
+  opacity: 0.85;
+}
+.playerpanel .btn.claimbutton.claimbar.active {
+  background: #212529;
+  border-style: solid;
+  border-color: #212529;
+}
+
 .btn.claimbutton.active {
   --bs-btn-active-bg: rgb(30, 30, 30);
   --bs-btn-active-color: white;

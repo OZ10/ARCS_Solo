@@ -79,7 +79,8 @@ registerCampaignHook("panelBuilt", player => {
     if (!player.isHuman) { return; }
     const group = document.getElementById(getActionId(player, "actionbuttons"));
     if (group == null || document.getElementById(getActionId(player, "EVENT")) != null) { return; }
-    const input = createRadioButtons("EVENT", group, "actiontype", "btn-light", player, getActionId(player, "EVENT"));
+    const input = createRadioButtons("EVENT", group.querySelector(".actionbar") || group, "actiontype", "btn-light", player, getActionId(player, "EVENT"));
+    showActionButtonLabel(input, "EVENT");
     showHideElement([input, group.querySelector("label[for=\"" + input.id + "\"]")], false);
 });
 

@@ -50,6 +50,39 @@ function createClaimButton(btntext, group, groupname, id = btntext) {
     return input;
 }
 
+// The ways to play a card, each with an icon and what it gives (the user)
+const actionButtonIcons = { LEAD: "bi-play-fill", DECLARE: "bi-flag-fill", SURPASS: "bi-lightning-charge-fill", COPY: "bi-files", PIVOT: "bi-arrow-repeat", EVENT: "bi-stars", CLAIM: "bi-hand-index-thumb-fill" };
+
+function getActionButtonHint(action, card) {
+    const pips = card != null ? Math.max(Number(card.pips) || 0, 1) : null;
+    const actions = count => count + " action" + (count == 1 ? "" : "s");
+    switch (action) {
+        case "LEAD": return pips != null ? actions(pips) : "its actions";
+        case "DECLARE": return "Lead + ambition";
+        case "SURPASS": return (pips != null ? actions(pips) : "its actions") + ", initiative";
+        case "COPY": return "1 action, face down";
+        case "PIVOT": return "1 own action";
+        case "EVENT": return "like the lead card";
+        default: return "";
+    }
+}
+
+function showActionButtonLabel(input, action, card = null) {
+    // The label of a way to play: icon, word, and what it gives
+    const label = input == null ? null : input.nextElementSibling;
+    if (label == null || label.tagName != "LABEL") { return; }
+    label.classList.remove("m-1");
+    label.classList.add("actionchoice");
+    label.innerHTML = "<i class=\"bi " + (actionButtonIcons[action] || "bi-circle") + "\"></i><b>" + action + "</b><small>" + getActionButtonHint(action, card) + "</small>";
+}
+
+function showClaimButtonLabel(button, word, hint = null) {
+    if (button == null) { return; }
+    button.classList.remove("m-1");
+    button.classList.add("claimbar");
+    button.innerHTML = "<i class=\"bi " + actionButtonIcons.CLAIM + "\"></i> <b>" + word + "</b> <small>" + (hint || "seize the initiative with a 2nd card face down") + "</small>";
+}
+
 function getActionButtonElements(action, player = players[0]) {
     // The action's input (or CLAIM button) and the label that displays it, for this human player
     const id = getActionId(player, action);
@@ -57,6 +90,11 @@ function getActionButtonElements(action, player = players[0]) {
 }
 
 function showHideActionButtons(isleading, card, player = players[0]) {
+    // What each gives with this card
+    ["LEAD", "DECLARE", "SURPASS", "COPY", "PIVOT", "EVENT"].forEach(action => {
+        const input = document.getElementById(getActionId(player, action));
+        if (input != null) { showActionButtonLabel(input, action, card); }
+    });
     // A campaign's Event cards have a button of their own (campaignhooks.js)
     if (runCampaignHook("actionButtons", isleading, card, player) === true) { return; }
     if (isleading) {

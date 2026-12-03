@@ -401,7 +401,7 @@ registerCampaignHook("afterActionButtons", (card, player) => {
     const claim = document.getElementById(getActionId(player, "CLAIM"));
     if (claim == null) { return undefined; }
     const partisan = hasFate(player, 6);
-    claim.innerHTML = partisan ? "SEIZE: OUTRAGE" : "CLAIM";
+    showClaimButtonLabel(claim, partisan ? "SEIZE: OUTRAGE" : "CLAIM", partisan ? "seize the initiative by Provoking Outrage" : null);
     if (partisan) { showHideElement(getActionButtonElements("CLAIM", player), canPartisanSeize(player)); }
     return undefined;
 });

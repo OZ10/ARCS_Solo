@@ -80,12 +80,17 @@ function clonePlayerNodeAndSetup(player) {
         actiondiv.id = "actionslabel" + playerNumber;
         actiondiv.innerHTML = "Actions"
 
+        // One bar of the ways to play the card, each with what it gives; Claim on its own below
+        // (the user)
         const actionbuttons = document.createElement("div");
-        actionbuttons.classList.add("btn-group", "d-none", "d-flex");
+        actionbuttons.classList.add("d-none", "actionwrap");
         actionbuttons.id = getActionId(player, "actionbuttons");
+        const actionbar = document.createElement("div");
+        actionbar.classList.add("actionbar");
+        actionbuttons.appendChild(actionbar);
 
-        ["LEAD", "DECLARE", "SURPASS", "COPY", "PIVOT"].forEach(action => createRadioButtons(action, actionbuttons, "actiontype", "btn-light", player, getActionId(player, action)));
-        createClaimButton("CLAIM", actionbuttons, "actionclaim", getActionId(player, "CLAIM"));
+        ["LEAD", "DECLARE", "SURPASS", "COPY", "PIVOT"].forEach(action => showActionButtonLabel(createRadioButtons(action, actionbar, "actiontype", "btn-light", player, getActionId(player, action)), action));
+        showClaimButtonLabel(createClaimButton("CLAIM", actionbuttons, "actionclaim", getActionId(player, "CLAIM")), "CLAIM");
 
         playerPanel.appendChild(actiondiv);
         playerPanel.appendChild(actionbuttons);
