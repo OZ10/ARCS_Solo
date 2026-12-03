@@ -2579,13 +2579,13 @@ body:not(.piecewords) .citiesheading .citiescount {
 }
 .stepchip.system-materials { background: #9b59b6; }
 .stepchip.system-fuel { background: #d4a017; }
-.stepchip.system-weapons { background: #c0392b; }
+.stepchip.system-weapons { background: #8e1b1b; }
 .stepchip.system-relics { background: #3aa6c9; }
 .stepchip.system-psionics { background: #e0609a; }
 /* A Court card on its Guild's colour, and the step's heading and lines (#277) */
 .stepchip.card-materials { background: #9b59b6; }
 .stepchip.card-fuel { background: #d4a017; }
-.stepchip.card-weapons { background: #c0392b; }
+.stepchip.card-weapons { background: #8e1b1b; }
 .stepchip.card-relics { background: #3aa6c9; }
 .stepchip.card-psionics { background: #e0609a; }
 .stephead {

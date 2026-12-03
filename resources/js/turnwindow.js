@@ -291,7 +291,7 @@ function getOfferRows(offers, weaponStep = null) {
 // A bot's play in its turn window (#278, the user's mock-ups): how it played, then its card on its
 // suit's colour (face down when it Copies or seizes, so its hand stays hidden, #236), then the actions
 // it gets and an ambition declared. A Surpass and a seize, which change who leads, stand out
-const suitColours = { Administration: "#5f7a8a", Aggression: "#b02a2a", Construction: "#c07a1e", Mobilisation: "#2f8fb0" };
+const suitColours = { Administration: "#5f7a8a", Aggression: "#8a2323", Construction: "#c07a1e", Mobilisation: "#2f8fb0" };
 const playVerbs = { LEAD: "LED", DECLARE: "LED", SURPASS: "SURPASSED!", PIVOT: "PIVOTED", COPY: "COPIED" };
 
 function getBotPlayCardHtml(player) {
@@ -505,7 +505,27 @@ function revealBotTurn(player) {
     if (body == null || !(turnRevealMs > 0) || player.revealedTurn == key || getBotPlayCardHtml(player) == null) { return; }
     player.revealedTurn = key;
     body.classList.add("revealing");
-    const open = () => { clearTimeout(revealTimer); body.classList.remove("revealing"); body.removeEventListener("click", open); };
+    const open = () => {
+        clearTimeout(revealTimer);
+        body.removeEventListener("click", open);
+        // Each section grows from its heading to its full height, one after another; the Plan slowly,
+        // so it presents itself (the user)
+        const sections = [...body.querySelectorAll(".turnsection:not(.playsection)")];
+        const before = sections.map(section => section.getBoundingClientRect().height);
+        body.classList.remove("revealing");
+        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || typeof Element.prototype.animate != "function") { return; }
+        let delay = 0;
+        sections.forEach((section, index) => {
+            const after = section.getBoundingClientRect().height;
+            if (after <= before[index] + 1) { return; }
+            const plan = /Plan/.test((section.querySelector(".turnlabel") || {}).textContent || "");
+            const duration = plan ? 1400 : 450;
+            section.style.overflow = "hidden";
+            section.animate([{ height: before[index] + "px", opacity: 0.55 }, { height: after + "px", opacity: 1 }], { duration: duration, delay: delay, easing: "ease-out", fill: "backwards" })
+                .finished.then(() => { section.style.overflow = ""; }).catch(() => { section.style.overflow = ""; });
+            delay += plan ? 0 : 120;
+        });
+    };
     body.addEventListener("click", open);
     clearTimeout(revealTimer);
     revealTimer = setTimeout(open, turnRevealMs);
