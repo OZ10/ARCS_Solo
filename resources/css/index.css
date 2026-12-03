@@ -278,7 +278,7 @@ header {
 }
 
 .guild-weapons {
-  border-left-color: #c0392b;
+  border-left-color: #8e1b1b;
 }
 
 .guild-relics {
@@ -311,7 +311,7 @@ header {
 }
 
 .systembar.system-weapons {
-  border-left-color: #c0392b !important;
+  border-left-color: #8e1b1b !important;
 }
 
 .systembar.system-relics {
