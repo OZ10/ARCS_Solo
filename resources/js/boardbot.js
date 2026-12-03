@@ -1176,10 +1176,13 @@ function fillIdleSteps(player, plan) {
             const system = rival != null ? getBattleSystem(player, rival.number) : null;
             // Its reason kept only when it's about this Rival: a reason naming another one it couldn't
             // reach now is just the Battle, with this Rival's reason in the turn window (#274, the user)
-            const named = step.action == "battle" && step.text ? /Player (\d+)/.exec(step.text) : null;
-            const keep = step.action == "battle" && step.text && (named == null || Number(named[1]) == rival.number);
-            const text = keep ? step.text : step.action == "battle" && named != null ? "Battle" : "Battle (" + nothingBetter + ")";
-            if (system != null) { Object.assign(step, { action: "battle", where: { system: system, battle: rival.number }, text: text, skip: false }); return; }
+            if (system != null) {
+                const named = step.action == "battle" && step.text ? /Player (\d+)/.exec(step.text) : null;
+                const keep = step.action == "battle" && step.text && (named == null || Number(named[1]) == rival.number);
+                const text = keep ? step.text : step.action == "battle" && named != null ? "Battle" : "Battle (" + nothingBetter + ")";
+                Object.assign(step, { action: "battle", where: { system: system, battle: rival.number }, text: text, skip: false });
+                return;
+            }
         }
         if (actions.includes("build")) {
             // With its plan's Builds not yet done on the board first, so it doesn't build at the same
