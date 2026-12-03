@@ -387,3 +387,7 @@ A bot's plan has a short line under any step its Leader or Lore changes, such as
 **In its prelude**, a bot uses Lore such as discarding a card to clear an Outrage, and Warlord's Terror and Tyrant's Ego name the Court cards it influences or secures.
 
 </details>
+
+Found a problem or have an idea? [Open an issue](https://github.com/OZ10/ARCS_Solo/issues).
+
+**Credits:** B4RCS was created and originally developed by [OZ10](https://github.com/OZ10), from December 2024. Since 31 October 2026, all the major development has been done by [Claude Code](https://claude.com/claude-code), Anthropic's AI coding assistant, working with OZ10, who designs, play tests and directs the app.

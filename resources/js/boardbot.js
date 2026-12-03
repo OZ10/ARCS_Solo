@@ -967,6 +967,12 @@ function placeBoardPlan(player, plan) {
             if (step.action == "move") { noteMovedThisPlan(where); }
         });
     }); } finally { movedThisPlan = movedBefore; }
+    // A Battle placed against a different Rival from the one its reason names (that one out of reach this
+    // turn): its text says who it really battles (#274)
+    plan.filter(step => step.action == "battle" && step.where != null && typeof step.where.battle == "number" && step.text).forEach(step => {
+        const named = /Player (\d+)/.exec(step.text);
+        if (named != null && Number(named[1]) != step.where.battle) { step.text = "Battle (Player " + named[1] + " can't be reached this turn, so Player " + step.where.battle + " here instead)"; }
+    });
     // A Move out of the battle's system comes after the Battle, so all its ships roll dice first, then
     // it moves out with what's left (#215)
     const battle = plan.find(step => step.action == "battle" && step.where != null && step.where.system != null);
@@ -1062,7 +1068,13 @@ function fillIdleSteps(player, plan) {
         if (actions.includes("battle") || (step.action == "battle" && !avoids("battle"))) {
             const rival = players.find(other => other !== player && typeof other.number == "number" && canFightNow(player, other));
             const system = rival != null ? getBattleSystem(player, rival.number) : null;
-            if (system != null) { Object.assign(step, { action: "battle", where: { system: system, battle: rival.number }, text: step.action == "battle" && step.text ? step.text : "Battle (" + nothingBetter + ")", skip: false }); return; }
+            // Its reason kept only when it's about this Rival: a reason naming another one it couldn't
+            // reach now says so instead (#274)
+            const named = step.action == "battle" && step.text ? /Player (\d+)/.exec(step.text) : null;
+            const keep = step.action == "battle" && step.text && (named == null || Number(named[1]) == rival.number);
+            const text = keep ? step.text : step.action == "battle" && named != null
+                ? "Battle (Player " + named[1] + " can't be reached this turn, so Player " + rival.number + " here instead)" : "Battle (" + nothingBetter + ")";
+            if (system != null) { Object.assign(step, { action: "battle", where: { system: system, battle: rival.number }, text: text, skip: false }); return; }
         }
         if (actions.includes("build")) {
             // With its plan's Builds not yet done on the board first, so it doesn't build at the same
@@ -1081,9 +1093,14 @@ function fillIdleSteps(player, plan) {
             const where = getDamagedPiece(player);
             if (where != null) { Object.assign(step, { action: "repair", where: where, skip: false, text: "Repair " + where.piece + " at " + getSystemName(where.system) + " (" + nothingBetter + ")" }); return; }
         }
-        if (actions.includes("tax") && getEmptySlots(player) > 0) {
+        // Room for it once the plan's other Taxes are in (#273): its slots as they'll be, or a resource it's
+        // chasing that replaces one it needs less
+        const taxesPlanned = plan.filter(other => other !== step && other.action == "tax" && !other.applied && !other.skip && other.where != null && other.where.tax).length;
+        const roomLeft = getEmptySlots(player) - taxesPlanned;
+        const hasRoom = resource => roomLeft > 0 || (getResourceNeed(player, resource) == 2 && -roomLeft < getReplaceableCount(player));
+        if (actions.includes("tax")) {
             // Its own city first, then a Rival's it controls (capturing an agent)
-            const city = getTaxableCities(player.number).filter(item => !item.slot && getResourceSupply(item.resource) > 0 && !taxed.includes(item.system + ":" + item.owner))
+            const city = getTaxableCities(player.number).filter(item => !item.slot && getResourceSupply(item.resource) > 0 && !taxed.includes(item.system + ":" + item.owner) && hasRoom(item.resource))
                 .sort((a, b) => Number(b.owner == player.number) - Number(a.owner == player.number) || getResourceNeed(player, b.resource) - getResourceNeed(player, a.resource))[0];
             if (city != null) {
                 taxed.push(city.system + ":" + city.owner);
@@ -1223,6 +1240,9 @@ function applyBotStep(player, step) {
                 const returned = returnOverCapacity(player);
                 if (returned != null) { showMessageToast("Player " + player.number + ": Tax", returned); }
             }
+            // Which slot it goes in, in the turn window's Resources gained, as the panel's + button
+            // showed before the board did the Tax (#273)
+            if (!player.isHuman && typeof showSlotAdvice == "function") { showSlotAdvice(player, [resource]); }
             // A Leader's extra resource for a Copy or Pivot Tax (leaderrules.js)
             applyLeaderTaxBonus(player);
             // Shaper (Mythic): the planet becomes the type it's chasing, if it holds one

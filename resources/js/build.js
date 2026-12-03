@@ -332,6 +332,14 @@ function builtPlanned() {
 
 function finishBuild(what) {
     showMessageToast("Player " + build.player.number, "Built " + what);
+    // A bot's Build with no place on the app's board, carried out here: its prelude's first, then its
+    // plan's, is ticked done in its turn window (#271)
+    const player = build.player;
+    if (!player.isHuman && getTurnPlayer() === player) {
+        const unplaced = item => item.action == "build" && !item.applied && !item.skip && !canCompleteBotStep(item);
+        const step = getBotPreludeSpent(player).find(unplaced) || (player.turnPlan || []).find(unplaced);
+        if (step != null) { step.applied = true; }
+    }
     SaveAllSettings();
     bootstrap.Modal.getOrCreateInstance(document.getElementById("buildModal")).hide();
 }

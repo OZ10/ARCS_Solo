@@ -43,6 +43,17 @@ function canTaxToReplace(player, resource) {
     return getResourceNeed(player, resource) == 2 && getReplaceableCount(player) > 0;
 }
 
+function isTaxWorthTaking(player, planned) {
+    // Whether another Tax after planned ones has somewhere to put its resource (#273): an empty slot,
+    // or, with them filled, a resource it's chasing that replaces one it needs less
+    const targets = getCitiesToTax(player);
+    if (planned >= Math.max(targets.length + Number(player.startingCity || 0), 1)) { return false; }
+    const empty = getEmptySlots(player);
+    if (planned < empty) { return true; }
+    const next = targets[planned];
+    return next != null && getResourceNeed(player, next) == 2 && planned - empty < getReplaceableCount(player);
+}
+
 function getCitiesToTax(player) {
     // Its cities it can gain a resource from: there's one left, and it wasn't told it can't
     const ruledOut = (player.noTax || []).flatMap(ambition => ambitionTaxResources[ambition] || []);
@@ -473,9 +484,9 @@ function getTurnPlan(player) {
         // Taxing Rivals to capture: once for each of their cities it can reach (#255)
         const canTaxAgain = scores.tax == null || canTaxCityAgain(player)
             || (scores.tax.reason == rivalTaxReason && chosen.filter(pick => pick.action == "tax").length < getCaptureTaxCities(player).length)
-            // Slots full: no more than it has resources to return (#255)
-            || (chosen.filter(pick => pick.action == "tax").length < Math.max(getCitiesToTax(player).length + Number(player.startingCity || 0), 1)
-                && (getEmptySlots(player) > 0 || chosen.filter(pick => pick.action == "tax").length < getReplaceableCount(player)));
+            // One Tax for each empty slot. Past them, only for a resource it's chasing, swapping out one it
+            // needs less (#255); never for one it doesn't need with nowhere to put it (#273, the user)
+            || isTaxWorthTaking(player, chosen.filter(pick => pick.action == "tax").length);
         // No more Secures than there are cards it can secure
         const canSecureAgain = !isMarketKnown() || chosen.filter(pick => pick.action == "secure").length < Math.max(getCardsToSecure(player).length, 1);
         // No more Influences than it has agents (#123)
