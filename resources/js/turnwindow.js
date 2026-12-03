@@ -151,27 +151,85 @@ function getStepChip(id) {
     return "<span class=\"stepchip" + (resource != null ? " system-" + resource : "") + "\">" + getSystemName(id) + "</span>";
 }
 
-function getMoveBlockHtml(player, where) {
-    // A Move as MOVE, the ships, then From → To (#277): "1 Fresh, 1 Damaged" / "1 Gate → 3 ▲ Material"
-    const flagship = player.flagship != null && typeof hasFlagshipAt == "function" && hasFlagshipAt(where.from, player.number);
-    const count = (number, word) => number > 0 ? number + " " + word : null;
-    const own = [count(where.count || 0, "Fresh"), count(where.damaged || 0, "Damaged")].filter(part => part != null).join(", ");
-    const escort = where.imperial;
-    const imperial = escort == null ? "" : [count(escort.fresh || 0, "Fresh"), count(escort.damaged || 0, "Damaged")].filter(part => part != null).join(", ") + " " + getGameIcon("imperial") + " Imperial";
-    const ships = [flagship ? "Flagship" : "", own, imperial].filter(part => part != "").join(" + ");
-    return "<b>MOVE</b>" + (ships != "" ? "<div>" + ships + "</div>" : "")
-        + "<div class=\"stepchips\">" + getStepChip(where.from) + " <i class=\"bi bi-arrow-right\"></i> " + getStepChip(where.to) + "</div>";
+// A bot's step as instructions for whoever updates the table (#277, the user's mock-ups): the action
+// with its icon, where (a system or Court card in its colour), then what to do, a line each
+const stepIcons = { move: "bi-arrows-move", tax: "bi-cash-coin", build: "bi-hammer", repair: "bi-wrench", battle: "bi-crosshair", influence: "bi-person-plus", secure: "bi-check2-square" };
+
+function getCardChip(number) {
+    // A Court card on its Guild's resource colour, grey for a Vox card
+    const card = getCourtCard(number);
+    if (card == null) { return ""; }
+    return "<span class=\"stepchip" + (card.resource != null ? " card-" + card.resource : "") + "\">" + (card.resource != null ? getGameIcon(card.resource) + " " : "") + card.name + "</span>";
+}
+
+function getStepLine(icon, html) {
+    return "<div class=\"stepline\"><span class=\"stepicon\">" + icon + "</span><span>" + html + "</span></div>";
+}
+
+function getStepBlockHtml(player, action, where, cardNumber = null) {
+    // The step laid out, or null when it has nothing on the board or in the Court to show
+    const head = word => "<div class=\"stephead\">" + word + " <i class=\"bi " + stepIcons[action] + "\"></i></div>";
+    const chips = html => "<div class=\"stepchips\">" + html + "</div>";
+    const icon = name => "<i class=\"bi " + name + "\"></i>";
+    const lines = [];
+    if (action == "move" && where != null && where.from != null && where.to != null) {
+        const flagship = player.flagship != null && typeof hasFlagshipAt == "function" && hasFlagshipAt(where.from, player.number);
+        const count = (number, word) => number > 0 ? number + " " + word : null;
+        const own = [count(where.count || 0, "Fresh"), count(where.damaged || 0, "Damaged")].filter(part => part != null).join(", ");
+        const escort = where.imperial;
+        const imperial = escort == null ? "" : [count(escort.fresh || 0, "Fresh"), count(escort.damaged || 0, "Damaged")].filter(part => part != null).join(", ") + " " + getGameIcon("imperial") + " Imperial";
+        const ships = [flagship ? "Flagship" : "", own, imperial].filter(part => part != "").join(" + ");
+        return head("MOVE") + chips(getStepChip(where.from) + " <i class=\"bi bi-arrow-right\"></i> " + getStepChip(where.to)) + (ships != "" ? getStepLine(getGameIcon("ships"), "<b>" + ships + "</b>") : "");
+    }
+    if ((action == "influence" || action == "secure") && cardNumber != null) {
+        const entry = courtMarket.find(item => item.number == cardNumber);
+        if (action == "influence") { lines.push(getStepLine(icon("bi-person-fill"), "<b>Place 1 agent</b> on it")); }
+        else {
+            lines.push(getStepLine(icon("bi-box-arrow-in-down"), "<b>Take the card</b>"));
+            // Rivals' agents there are captured: only when there are some
+            const rivals = entry == null ? [] : players.filter(other => other !== player && getMarketAgents(entry, other) > 0);
+            rivals.forEach(other => { const agents = getMarketAgents(entry, other); lines.push(getStepLine(getGameIcon("captives"), "<b>Capture " + agents + " agent" + (agents == 1 ? "" : "s") + "</b> from Player " + other.number)); });
+        }
+        return head(action.toUpperCase()) + chips(getCardChip(cardNumber)) + lines.join("");
+    }
+    if (where == null || where.system == null) { return null; }
+    const at = chips(getStepChip(where.system));
+    if (action == "tax" && where.tax) {
+        const resource = where.resource || getPlanetResource(where.system);
+        const name = resource != null ? preludeResourceNames[resource] : "resource";
+        const own = where.owner == null || where.owner == player.number;
+        const free = typeof freeOwner != "undefined" && where.owner == freeOwner;
+        if (!own) { lines.push(getStepLine(getGameIcon("cities"), free ? "A Free city" : "Player " + where.owner + "'s city")); }
+        lines.push(getStepLine(resource != null ? getGameIcon(resource) : "", resource != null && getResourceSupply(resource) == 0 ? "No " + name + " left to gain" : "<b>+1 " + name + "</b>" + (own ? " from its city" : "")));
+        if (!own && !free && !where.noCapture && typeof where.owner == "number") { lines.push(getStepLine(getGameIcon("captives"), "<b>Capture 1 agent</b> from Player " + where.owner)); }
+        return head("TAX") + at + lines.join("");
+    }
+    if (action == "build" && ["city", "starport", "ship"].includes(where.kind)) {
+        const what = where.kind == "ship" ? "<b>Place 1 ship</b> at its starport" : "<b>Place 1 " + where.kind + "</b>" + (where.damaged ? ", damaged" : "");
+        return head("BUILD") + at + getStepLine(getGameIcon(where.kind == "ship" ? "ships" : where.kind == "city" ? "cities" : "starports"), what);
+    }
+    if (action == "repair" && where.piece != null) {
+        const piece = where.piece.replace(/^a damaged /, "1 ").replace(/^its damaged /, "its ");
+        const pieceIcon = where.building == "city" ? getGameIcon("cities") : where.building == "starport" ? getGameIcon("starports") : where.imperial ? getGameIcon("imperial") : /ship/.test(piece) ? getGameIcon("ships") : icon("bi-wrench");
+        return head("REPAIR") + at + getStepLine(pieceIcon, "<b>Flip " + piece + "</b> to fresh");
+    }
+    if (action == "battle" && where.battle != null) {
+        const who = typeof where.battle == "number" ? "Player " + where.battle : { blight: "the Blight", empire: "the Empire", free: "the Free States" }[where.battle] || where.battle;
+        return head("BATTLE") + at + getStepLine(icon("bi-person-fill"), "<b>Attack " + who + "</b>");
+    }
+    return null;
 }
 
 function getSplitPlanStep(step, player, plain = false) {
     // "Battle (chasing Warlord)" is the step and its reason. A Battle also says who and where
     const parts = /^(.*?) \((.*)\)$/.exec(step.text);
     const split = parts == null ? { name: step.text, reason: "" } : { name: parts[1], reason: capitalise(parts[2]) };
-    // A Move: laid out from its place on the board (#277)
-    if (!plain && step.action == "move" && !step.skip && step.where != null && step.where.from != null && step.where.to != null) { return { name: getMoveBlockHtml(player, step.where), reason: split.reason }; }
+    // Laid out from its place on the board or in the Court (#277)
+    const block = plain || step.skip ? null : getStepBlockHtml(player, step.action, step.where, step.card);
+    if (block != null && step.action != "battle") { return { name: block, reason: split.reason }; }
     // A Battle with nothing left to fight says so as it is (#228)
     const target = (step.action == "battle" && !step.skip) ? getBattleTarget(player) : null;
-    if (target == null) { return split; }
+    if (target == null) { return block != null ? { name: block, reason: split.reason } : split; }
     // Where, from the board (boardbot.js, #160)
     // Once the board has chosen the system, the general advice on where to battle is left out
     const at = step.where != null && step.where.system != null ? " at " + getSystemName(step.where.system) : "";
@@ -180,6 +238,8 @@ function getSplitPlanStep(step, player, plain = false) {
     const rival = step.where != null && typeof step.where.battle == "number" && target.title == null ? getPlayer(step.where.battle) : null;
     const why = rival != null ? getBattleTargetReason(player, rival, step.where.system).why : target.why;
     const name = rival != null ? "Battle Player " + rival.number : (target.title || "Battle Player " + target.player.number);
+    // Laid out (#277): its reason as before, without raid advice (the user)
+    if (block != null) { return { name: block, reason: [split.reason ? split.reason + "." : "", rival != null ? why : target.why].filter(text => text != null && text != "").join(" ").replace(/\s*Raid dice[^.]*\./g, "").trim() }; }
     return { name: name + at, reason: [split.reason ? split.reason + "." : "", why, at == "" ? target.where : ""].filter(text => text != null && text != "").join(" ") };
 }
 
@@ -206,10 +266,11 @@ function getOfferRows(offers, weaponStep = null) {
         if (isPrelude && offer.converts && !player.isHuman) {
             return getTurnRow("<i class=\"bi bi-check-lg\"></i>", offer.label, "One of its card's actions can Battle this turn" + (weaponStep != null ? ": step " + weaponStep + " below" : ""), "");
         }
-        // A Move from its prelude or a Guild card: laid out like the plan's (#277)
-        if (offer.action == "move" && offer.where != null && offer.where.from != null && offer.where.to != null && !player.isHuman) {
+        // A step from its prelude or a Guild card: laid out like the plan's (#277)
+        const block = player.isHuman || !stepIcons[offer.action] ? null : getStepBlockHtml(player, offer.action, offer.where, offer.card);
+        if (block != null) {
             const parts = /^(.*?) \((.*)\)$/.exec(offer.text || "");
-            return getTurnRow(marker(offer, index), offer.label + "<div>" + getMoveBlockHtml(player, offer.where) + "</div>", parts != null ? capitalise(parts[2]) : "", tool(offer) + complete(offer, index));
+            return getTurnRow(marker(offer, index), offer.label + "<div>" + block + "</div>", parts != null ? capitalise(parts[2]) : "", tool(offer) + complete(offer, index));
         }
         return getTurnRow(marker(offer, index), offer.label, capitalise(offer.text), tool(offer) + complete(offer, index));
     }).join("");
