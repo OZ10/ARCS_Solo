@@ -148,7 +148,11 @@ function toggleTurnSection(key) {
 function getStepChip(id) {
     // A system on its planet's resource colour, grey for a gate (#277, the user's mock-up choice: solid)
     const resource = isPlanet(id) ? getPlanetResource(id) : null;
-    return "<span class=\"stepchip" + (resource != null ? " system-" + resource : "") + "\">" + getSystemName(id) + "</span>";
+    // A gate: a darker grey for each cluster, so two gates never look alike (the user)
+    const gateShades = ["#a3a3a3", "#929292", "#818181", "#707070", "#606060", "#505050"];
+    const cluster = getCluster(id);
+    const shade = resource == null && isGate(id) && Number.isFinite(cluster) ? gateShades[Math.min(Math.max(cluster - 1, 0), gateShades.length - 1)] : null;
+    return "<span class=\"stepchip" + (resource != null ? " system-" + resource : "") + "\"" + (shade != null ? " style=\"background:" + shade + "\"" : "") + ">" + getSystemName(id) + "</span>";
 }
 
 // A bot's step as instructions for whoever updates the table (#277, the user's mock-ups): the action
@@ -174,11 +178,18 @@ function getStepBlockHtml(player, action, where, cardNumber = null) {
     const lines = [];
     if (action == "move" && where != null && where.from != null && where.to != null) {
         const flagship = player.flagship != null && typeof hasFlagshipAt == "function" && hasFlagshipAt(where.from, player.number);
-        const count = (number, word) => number > 0 ? number + " " + word : null;
-        const own = [count(where.count || 0, "Fresh"), count(where.damaged || 0, "Damaged")].filter(part => part != null).join(", ");
+        // "1 fresh ship", "2 ships: 1 fresh, 1 damaged" (the user: it says ships)
+        const describe = (fresh, damaged, kind) => {
+            const total = fresh + damaged;
+            if (total == 0) { return ""; }
+            const noun = (kind ? kind + " ship" : "ship") + (total == 1 ? "" : "s");
+            if (fresh > 0 && damaged > 0) { return total + " " + noun + ": " + fresh + " fresh, " + damaged + " damaged"; }
+            return total + " " + (fresh > 0 ? "fresh" : "damaged") + " " + noun;
+        };
+        const own = describe(where.count || 0, where.damaged || 0, "");
         const escort = where.imperial;
-        const imperial = escort == null ? "" : [count(escort.fresh || 0, "Fresh"), count(escort.damaged || 0, "Damaged")].filter(part => part != null).join(", ") + " " + getGameIcon("imperial") + " Imperial";
-        const ships = [flagship ? "Flagship" : "", own, imperial].filter(part => part != "").join(" + ");
+        const imperial = escort == null ? "" : getGameIcon("imperial") + " " + describe(escort.fresh || 0, escort.damaged || 0, "Imperial");
+        const ships = [flagship ? "its Flagship" : "", own, imperial].filter(part => part != "").join(" + ");
         return head("MOVE") + chips(getStepChip(where.from) + " <i class=\"bi bi-arrow-right\"></i> " + getStepChip(where.to)) + (ships != "" ? getStepLine(getGameIcon("ships"), "<b>" + ships + "</b>") : "");
     }
     if ((action == "influence" || action == "secure") && cardNumber != null) {
