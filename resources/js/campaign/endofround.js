@@ -669,7 +669,8 @@ function finishCrises() {
     if (!applyHumanCrisisChoices()) { return; }
     // The Court's Vox cards that leave after their Crisis. Council Intrigue's agents go onto the Council
     // (Populist Demands and Song of Freedom stay)
-    const leaving = [102, 103, 105];
+    // Navy Reprisal and Imperial Defectors are buried after theirs (campvox.js)
+    const leaving = [102, 103, 105, 332, 333];
     // Merchant League's Crisis: discard all resources on it (negotiation.js)
     clearLeaguesInCrisis();
     const council = getCouncilEntry();

@@ -90,7 +90,7 @@ const fateDeckCards = [
         "When Secured: Take 1 Favor from each Rival. Discard this card.",
         { code: "F2 05", crisis: "Each player gives Favors: &#9650; one to the player on their left, &#11042; one to the player on their right, &#9790; one to both. Bury this card." }),
     new CourtCard(332, "Navy Reprisal", "vox", null, 0,
-        "When Secured: Resolve the Crisis in one cluster, or hit all Imperial ships in a cluster. Bury this card.",
+        "When Secured: You may resolve the Crisis in one cluster you choose, or you may hit all Imperial ships in a cluster you choose. Bury this card.",
         { code: "F1 15", crisis: "Each Imperial ship hits 1 ship of each Outlaw in its system (fresh ships first). Bury this card." }),
     new CourtCard(333, "Imperial Defectors", "vox", null, 0,
         "When Secured: You may resolve the Crisis in a cluster of your choice. Bury or discard this card.",

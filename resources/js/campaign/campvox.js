@@ -4,6 +4,7 @@
 // - 103 Diplomatic Fiasco: Rivals resolve its Crisis (discard Guild cards down to their agents in supply)
 // - 104 Song of Freedom: replace a Loyal or Rival city you control with a Free city, then you may seize
 // - 105 Blight Looms: destroy all damaged Blight in a cluster with your Loyal pieces
+// - 332 Navy Reprisal and 333 Imperial Defectors (Fate cards, #259): at the end of this file
 // A bot values each one by whether it can use it (market.js isVoxUsable).
 // Part of the ARCS bot. Every file in resources/js shares the same global names, so
 // they are loaded as plain scripts, in order, by index.html
@@ -221,6 +222,8 @@ registerCampaignHook("voxUsable", (player, card) => {
         case 103: return players.some(other => other !== player && (getFiasco(other) || { over: 0 }).over > 0);
         case 104: return getBotSongCity(player) != null;
         case 105: return getLoomsClusters(player).length > 0;
+        case 332: return getBotNavyChoice(player) != null;
+        case 333: return getBotDefectorChoice(player) != null;
         default: return undefined;
     }
 });
@@ -233,6 +236,12 @@ function applyCourtCrises(dice) {
     if (courtMarket.some(entry => entry.number == 105)) { done[105] = applyLoomsCrisis(dice); }
     // Command Chaos (the Admiral, #284): Imperial Officers attached, Rogue Admirals back into the deck (acttwo.js)
     if (courtMarket.some(entry => entry.number == commandChaosNumber)) { done[commandChaosNumber] = applyCommandChaosCrisis(); }
+    // Navy Reprisal in every cluster; Imperial Defectors in the rolled cluster (below)
+    if (courtMarket.some(entry => entry.number == 332)) {
+        const lines = getClustersInPlay().flatMap(applyReprisal);
+        done[332] = lines.length > 0 ? lines.join(". ") + "." : "No Outlaw's ships share a system with Imperial ships.";
+    }
+    if (courtMarket.some(entry => entry.number == 333)) { done[333] = "Cluster " + dice.cluster + ": " + applyDefectors(dice.cluster).join(". ") + "."; }
     if (courtMarket.some(entry => entry.number == 103)) {
         const lines = getTurnOrder().filter(player => !player.isHuman).map(applyBotFiasco).filter(line => line != null);
         done[103] = lines.length > 0 ? lines.join(". ") + "." : "";
@@ -275,6 +284,8 @@ function getCourtCrisisHtml(card, done, step, doneStep) {
             return doneStep(card.name, line, choices);
         }
         case commandChaosNumber:
+        case 332:
+        case 333:
             return doneStep(card.name, (line || "") + " Do the same on the table.");
         default:
             return step(card.name, card.crisis);
@@ -295,3 +306,227 @@ function applyHumanCrisisChoices() {
     players.forEach(syncPanelFromBoard);
     return true;
 }
+
+// Navy Reprisal (332, the Steward) and Imperial Defectors (333, the Steward and the Admiral): their
+// When Secured and their Crises, on the app's board (#259). The scans (sheets 11, 49):
+// - Navy Reprisal: "Crisis: Each Imperial ship hits 1 ship of each Outlaw in its system, fresh ships
+//   first. Bury this card. When Secured: You may resolve the Crisis in one cluster you choose, or you
+//   may hit all Imperial ships in a cluster you choose. Bury this card."
+// - Imperial Defectors: "Crisis: In the rolled cluster, replace all Imperial ships with ships of the
+//   Outlaw earliest in turn order. Bury this card. When Secured: You may discard this card or resolve
+//   the Crisis in a cluster of your choice." A damaged Imperial ship becomes a damaged ship (the user,
+//   2026-12-04), as many as the Outlaw has in their supply
+
+function getClusterSystems(cluster) {
+    return getSystemIds().filter(id => getCluster(id) == cluster && isSystemInPlay(id));
+}
+
+function getImperialCount(id) {
+    const imperial = getImperial(id);
+    return imperial.fresh + imperial.damaged;
+}
+
+function getReprisalHits(cluster) {
+    // What the Crisis would do in a cluster: [{ player, destroyed, damaged }], without changing the board
+    return players.filter(player => !isRegent(player)).map(outlaw => {
+        const hit = { player: outlaw, destroyed: 0, damaged: 0 };
+        getClusterSystems(cluster).forEach(id => {
+            const ships = getShips(id, outlaw.number);
+            if (getImperialCount(id) > 0 && ships.fresh + ships.damaged > 0) { addHitLoss(hit, hitPieces({ ...ships }, getImperialCount(id))); }
+        });
+        return hit;
+    }).filter(hit => hit.destroyed + hit.damaged > 0);
+}
+
+function applyReprisal(cluster) {
+    // The Crisis in a cluster, on the board. Returns what to do on the table
+    const lines = [];
+    getClusterSystems(cluster).forEach(id => {
+        const count = getImperialCount(id);
+        if (count == 0) { return; }
+        players.filter(player => !isRegent(player)).forEach(outlaw => {
+            const ships = { ...getShips(id, outlaw.number) };
+            if (ships.fresh + ships.damaged == 0) { return; }
+            const result = hitPieces(ships, count);
+            setShips(id, outlaw.number, ships.fresh, ships.damaged);
+            noteDestroyedShips(outlaw.number, result);
+            const line = describeHits("Player " + outlaw.number + "'s ships at " + getSystemName(id), result);
+            if (line != null) { lines.push(line); }
+        });
+    });
+    return lines;
+}
+
+function getImperialHits(cluster) {
+    // Hitting every Imperial ship in a cluster once: fresh ones are damaged, damaged ones destroyed
+    return getClusterSystems(cluster).reduce((total, id) => ({ fresh: total.fresh + getImperial(id).fresh, damaged: total.damaged + getImperial(id).damaged }), { fresh: 0, damaged: 0 });
+}
+
+function applyImperialHits(cluster) {
+    const lines = [];
+    getClusterSystems(cluster).forEach(id => {
+        const imperial = { ...getImperial(id) };
+        if (imperial.fresh + imperial.damaged == 0) { return; }
+        const result = { before: { ...imperial }, after: { fresh: 0, damaged: imperial.fresh }, left: 0 };
+        setImperial(id, 0, imperial.fresh);
+        noteDestroyedShips("imperial", result);
+        lines.push(describeHits("Imperial ships at " + getSystemName(id), result));
+    });
+    return lines;
+}
+
+function getDefectorOutlaw() {
+    return getTurnOrder().find(player => !isRegent(player)) || null;
+}
+
+function applyDefectors(cluster) {
+    // The Crisis in a cluster: the earliest Outlaw's ships replace the Imperial ships, damaged as damaged
+    const outlaw = getDefectorOutlaw();
+    if (outlaw == null) { return ["There's no Outlaw, so nothing happens."]; }
+    const lines = [];
+    let supply = getShipSupply(outlaw);
+    getClusterSystems(cluster).forEach(id => {
+        const imperial = getImperial(id);
+        if (imperial.fresh + imperial.damaged == 0) { return; }
+        const fresh = Math.min(imperial.fresh, supply);
+        const damaged = Math.min(imperial.damaged, supply - fresh);
+        supply -= fresh + damaged;
+        const ships = getShips(id, outlaw.number);
+        setShips(id, outlaw.number, ships.fresh + fresh, ships.damaged + damaged);
+        lines.push("At " + getSystemName(id) + ": remove " + (imperial.fresh + imperial.damaged) + " Imperial ship" + (imperial.fresh + imperial.damaged == 1 ? "" : "s")
+            + (fresh + damaged > 0 ? ", place " + (fresh > 0 ? fresh + " fresh" : "") + (fresh > 0 && damaged > 0 ? " and " : "") + (damaged > 0 ? damaged + " damaged" : "") + " of Player " + outlaw.number + "'s ships" : ", Player " + outlaw.number + " has no ships left to place"));
+        setImperial(id, 0, 0);
+    });
+    return lines.length > 0 ? lines : ["No Imperial ships in cluster " + cluster + ", so nothing happens."];
+}
+
+function getNavyOptions(player) {
+    // Every choice that does something: { kind: "reprisal" | "imperial", cluster, value, note }
+    const w = councilWeights;
+    const options = [];
+    getClustersInPlay().forEach(cluster => {
+        const hits = getReprisalHits(cluster);
+        if (hits.length > 0) {
+            const value = hits.reduce((total, hit) => total + (hit.destroyed * w.destroyed + hit.damaged * w.damaged) * (hit.player === player ? -1 : getRivalWeight(player, hit.player)), 0);
+            options.push({ kind: "reprisal", cluster: cluster, value: value, hits: hits,
+                note: hits.map(hit => "Player " + hit.player.number + ": " + (hit.destroyed + hit.damaged) + " ship" + (hit.destroyed + hit.damaged == 1 ? "" : "s") + " hit" + (hit.destroyed > 0 ? " (" + hit.destroyed + " destroyed)" : "")).join("; ") });
+        }
+        const imperial = getImperialHits(cluster);
+        const count = imperial.fresh + imperial.damaged;
+        if (count > 0) {
+            // An Outlaw counts the Imperial ships beside its own pieces twice: they threaten it most
+            const near = getClusterSystems(cluster).filter(id => hasLoyalPiece(id, player.number)).reduce((total, id) => total + getImperialCount(id), 0);
+            const loss = imperial.damaged * w.destroyed + imperial.fresh * w.damaged;
+            const value = isRegent(player) ? -loss * w.imperial * 2 : (loss + near * w.damaged) * w.imperial * 2;
+            options.push({ kind: "imperial", cluster: cluster, value: value, near: near,
+                note: count + " Imperial ship" + (count == 1 ? "" : "s") + " hit" + (imperial.damaged > 0 ? " (" + imperial.damaged + " destroyed)" : "") });
+        }
+    });
+    return options;
+}
+
+function getDefectorOptions(player) {
+    // Clusters with Imperial ships: { cluster, count, value } for whoever secured it
+    const outlaw = getDefectorOutlaw();
+    if (outlaw == null) { return []; }
+    return getClustersInPlay().map(cluster => {
+        const count = getClusterSystems(cluster).reduce((total, id) => total + getImperialCount(id), 0);
+        const value = (outlaw === player ? 1 : -getRivalWeight(player, outlaw)) * Math.min(count, getShipSupply(outlaw)) * councilWeights.defectorShip
+            - (isRegent(player) ? count * councilWeights.imperial : 0);
+        return { cluster: cluster, count: count, value: value };
+    }).filter(option => option.count > 0);
+}
+
+function chooseNavyReprisal(playerNumber, kind, cluster) {
+    const player = getPlayer(playerNumber);
+    const lines = kind == "reprisal" ? applyReprisal(cluster) : applyImperialHits(cluster);
+    players.forEach(syncPanelFromBoard);
+    finishVox(player, (kind == "reprisal" ? "Reprisal in cluster " + cluster : "Imperial ships hit in cluster " + cluster) + ". On the table:<br>" + tagPlayerNames(lines.join("<br>")));
+}
+
+function chooseDefectors(playerNumber, cluster) {
+    const player = getPlayer(playerNumber);
+    if (cluster == null) { finishVox(player, "Imperial Defectors is discarded."); return; }
+    const lines = applyDefectors(cluster);
+    players.forEach(syncPanelFromBoard);
+    finishVox(player, "Imperial Defectors in cluster " + cluster + ". On the table:<br>" + tagPlayerNames(lines.join("<br>")));
+}
+
+function showNavyOrDefectorsWindow(player, card, choose) {
+    // A human player's window (the user's mock-up): the choices as lists under headings
+    choose("", "", []);
+    const body = document.getElementById("guildBody");
+    const option = (onclick, id, label, sub) => "<button type=\"button\" class=\"btn btn-outline-secondary text-start\" id=\"" + id + "\" onclick=\"" + onclick + "\">" + label
+        + (sub ? "<small class=\"d-block text-secondary\">" + tagPlayerNames(sub) + "</small>" : "") + "</button>";
+    let html = "<div class=\"small text-muted mb-2\">" + card.text + "</div>";
+    if (card.number == 332) {
+        const options = getNavyOptions(player);
+        const reprisals = options.filter(item => item.kind == "reprisal"), imperial = options.filter(item => item.kind == "imperial");
+        if (options.length == 0) { html += "<p class=\"mb-2\">There are no Imperial ships on the board, so neither would do anything.</p>"; }
+        if (reprisals.length > 0) {
+            html += "<div class=\"turnlabel\">Reprisal: each Imperial ship hits 1 ship of each Outlaw there</div><div class=\"d-grid gap-2 mb-2\">"
+                + reprisals.map(item => option("chooseNavyReprisal(" + player.number + ", 'reprisal', " + item.cluster + ")", "navyReprisal_" + item.cluster, "Cluster " + item.cluster, item.note)).join("") + "</div>";
+        }
+        if (imperial.length > 0) {
+            html += "<div class=\"turnlabel\">" + (reprisals.length > 0 ? "Or hit" : "Hit") + " all Imperial ships in a cluster</div><div class=\"d-grid gap-2 mb-2\">"
+                + imperial.map(item => option("chooseNavyReprisal(" + player.number + ", 'imperial', " + item.cluster + ")", "navyImperial_" + item.cluster, "Cluster " + item.cluster, item.note)).join("") + "</div>";
+        }
+        html += "<button type=\"button\" class=\"btn btn-link w-100\" id=\"navyNone\" onclick=\"finishVox(getPlayer(" + player.number + "), 'Navy Reprisal: nothing done')\">Don't</button>";
+    } else {
+        const outlaw = getDefectorOutlaw();
+        const options = getDefectorOptions(player);
+        const mine = outlaw === player;
+        const supply = outlaw != null ? getShipSupply(outlaw) : 0;
+        if (outlaw == null) { html += "<p class=\"mb-2\">There's no Outlaw, so the Crisis would do nothing.</p>"; }
+        else {
+            html += "<p class=\"mb-2\">" + (mine ? "You're the earliest Outlaw in turn order, so the Imperial ships in the cluster become yours (from your supply: " + supply + " left)."
+                : tagPlayerNames("Player " + outlaw.number) + " is the earliest Outlaw in turn order, so the Imperial ships in the cluster become theirs (" + supply + " left in their supply).") + "</p>";
+            if (options.length == 0) { html += "<p class=\"mb-2\">There are no Imperial ships on the board.</p>"; }
+            else {
+                html += "<div class=\"turnlabel\">Resolve the Crisis in</div><div class=\"d-grid gap-2 mb-2\">"
+                    + options.map(item => option("chooseDefectors(" + player.number + ", " + item.cluster + ")", "defectors_" + item.cluster, "Cluster " + item.cluster,
+                        item.count + " Imperial ship" + (item.count == 1 ? "" : "s") + " become" + (item.count == 1 ? "s " : " ") + (mine ? "yours" : "Player " + outlaw.number + "'s") + (supply < item.count ? " (only " + supply + " in " + (mine ? "your" : "their") + " supply)" : ""))).join("") + "</div>";
+            }
+        }
+        html += "<button type=\"button\" class=\"btn btn-outline-secondary w-100\" id=\"defectorsNone\" onclick=\"chooseDefectors(" + player.number + ", null)\">Discard it</button>";
+    }
+    body.innerHTML = html;
+}
+
+// A bot's OK: the board changes, then what to do on the table
+const navyBoardNote = "The app changes its board when you press OK, then says what to change on the table.";
+
+function getBotNavyChoice(player) {
+    // Its best choice, or null if none helps it
+    const best = getNavyOptions(player).sort((a, b) => b.value - a.value)[0];
+    return best != null && best.value > 0 ? best : null;
+}
+
+function getBotDefectorChoice(player) {
+    const best = getDefectorOptions(player).sort((a, b) => b.value - a.value)[0];
+    return best != null && best.value > 0 ? best : null;
+}
+
+registerCampaignHook("voxCard", (player, card, choose, close) => {
+    if (card.number != 332 && card.number != 333) { return undefined; }
+    if (player.isHuman) { showNavyOrDefectorsWindow(player, card, choose); return true; }
+    if (card.number == 332) {
+        const pick = getBotNavyChoice(player);
+        if (pick == null) { choose("It doesn't use it", "Neither choice would help it: " + (isRegent(player) ? "no Rival Outlaw's ships share a system with Imperial ships." : "the Imperial ships aren't a threat to it, and no Rival Outlaw's ships share a system with them."), []); return true; }
+        if (pick.kind == "reprisal") {
+            const best = pick.hits.filter(hit => hit.player !== player).sort((a, b) => (b.destroyed + b.damaged) - (a.destroyed + a.damaged))[0];
+            choose("Reprisal in cluster " + pick.cluster + ": Player " + best.player.number + " loses ships", pick.note + ". " + navyBoardNote, [{ label: "OK", run: () => chooseNavyReprisal(player.number, "reprisal", pick.cluster) }]);
+        } else {
+            choose("Hit the Imperial ships in cluster " + pick.cluster, pick.note + (pick.near > 0 ? ", beside its own pieces." : ".") + " As an Outlaw, it weakens the Empire. " + navyBoardNote, [{ label: "OK", run: () => chooseNavyReprisal(player.number, "imperial", pick.cluster) }]);
+        }
+        return true;
+    }
+    const pick = getBotDefectorChoice(player);
+    if (pick == null) {
+        const outlaw = getDefectorOutlaw();
+        choose("It discards it", outlaw == null ? "There's no Outlaw, so the Crisis would do nothing." : outlaw === player ? "There are no Imperial ships to take." : "The Imperial ships would become Player " + outlaw.number + "'s, the earliest Outlaw.", []);
+        return true;
+    }
+    choose("Defectors in cluster " + pick.cluster + ": " + pick.count + " Imperial ship" + (pick.count == 1 ? "" : "s") + " become its own", "It's the earliest Outlaw in turn order, and cluster " + pick.cluster + " has the most Imperial ships. " + navyBoardNote, [{ label: "OK", run: () => chooseDefectors(player.number, pick.cluster) }]);
+    return true;
+});
