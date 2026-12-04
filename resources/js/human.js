@@ -95,11 +95,14 @@ function showHideActionButtons(isleading, card, player = players[0]) {
         const input = document.getElementById(getActionId(player, action));
         if (input != null) { showActionButtonLabel(input, action, card); }
     });
+    // A Faithful card: its side first (the user's mock-ups A and B, 2026-12-04)
+    const side = showFaithSide(player, card, isleading);
     // A campaign's Event cards have a button of their own (campaignhooks.js)
     if (runCampaignHook("actionButtons", isleading, card, player) === true) { return; }
     if (isleading) {
         showHideElement(getActionButtonElements('LEAD', player), true);
-        showHideElement(getActionButtonElements('DECLARE', player), (card.number != 1 && declaredAmbitions.length < 3) ? true : false);
+        // Pluralistic Faith: leading a Faithful card may declare any ambition, even with a 1
+        showHideElement(getActionButtonElements('DECLARE', player), ((card.number != 1 || side != null) && declaredAmbitions.length < 3) ? true : false);
         showHideElement(getActionButtonElements('SURPASS', player), false);
         showHideElement(getActionButtonElements('COPY', player), false);
         showHideElement(getActionButtonElements('PIVOT', player), false);
@@ -128,7 +131,10 @@ function showHideActionButtons(isleading, card, player = players[0]) {
     showHideElement(getActionButtonElements('LEAD', player), false);
     showHideElement(getActionButtonElements('DECLARE', player), false);
 
-    if (card.name == aiPlayedLeadCard.name) {
+    // Following a Faithful lead with a Faithful card, the side decides: the same side is the lead's
+    // suit, the other a Pivot
+    const sameSuit = side != null && isFaithfulCard(aiPlayedLeadCard) ? side == aiPlayedLeadCard.side : card.name == aiPlayedLeadCard.name;
+    if (sameSuit) {
         if (card.number > getCardValue(aiPlayedLeadCard)) {
             // Played the same suit and the number is higher so can Surpass.
             // Any card can be played face down to Copy
@@ -151,6 +157,43 @@ function showHideActionButtons(isleading, card, player = players[0]) {
     runCampaignHook("afterActionButtons", card, player);
 }
 
+// A Faithful card's side, by player number, while their card is picked
+const humanFaithSides = {};
+
+function showFaithSide(player, card, isleading) {
+    // Zeal or Wisdom above the ways to play, for a Faithful card (cards.js); hidden for any other.
+    // Returns the side, or null. Following a Faithful lead it starts on the lead's side
+    const wrap = document.getElementById(getActionId(player, "actionbuttons"));
+    if (wrap == null) { return null; }
+    let box = wrap.querySelector(".faithsidebox");
+    if (!isFaithfulCard(card)) { if (box != null) { box.remove(); } return null; }
+    const lead = isleading ? null : playedCardList[0];
+    const faithfulLead = isFaithfulCard(lead) && lead.side != null;
+    if (humanFaithSides[player.number] == null) { humanFaithSides[player.number] = faithfulLead ? lead.side : "zeal"; }
+    const side = humanFaithSides[player.number];
+    const sub = which => faithfulLead ? (which == lead.side ? "Surpass or Copy" : "Pivot or Copy") : faithfulSides[which].split(",").map(capitalise).join(" &middot; ");
+    const button = which => "<button type=\"button\" class=\"btn " + which + (side == which ? " on" : "") + "\" id=\"" + getActionId(player, "faith" + which) + "\" aria-pressed=\"" + (side == which) + "\" onclick=\"chooseHumanFaithSide(" + player.number + ", '" + which + "')\"><b>" + which.toUpperCase() + "</b><small>" + sub(which) + "</small></button>";
+    const note = isleading ? "Pluralistic Faith: leading a Faithful card, you may declare <b>any</b> ambition."
+        : faithfulLead ? "To Surpass a Faithful card, play yours on the <b>same side</b>. The other side is a Pivot (1 action)." + (card.number == 7 ? " Surpassing with a Faithful 7 doesn't seize the initiative." : "")
+        : "Either side is a Pivot here (1 action).";
+    if (box == null) { box = document.createElement("div"); box.className = "faithsidebox"; wrap.prepend(box); }
+    box.innerHTML = "<div class=\"faithside\">" + button("zeal") + button("wisdom") + "</div><div class=\"faithnote\">" + note + "</div>";
+    // What Declare and Surpass give with it
+    const declare = document.querySelector("label[for=\"" + getActionId(player, "DECLARE") + "\"] small");
+    if (declare != null) { declare.textContent = "Lead + any ambition"; }
+    const surpass = document.querySelector("label[for=\"" + getActionId(player, "SURPASS") + "\"] small");
+    if (surpass != null && card.number == 7) { surpass.textContent = card.pips + " actions, no seize (a 7)"; }
+    return side;
+}
+
+function chooseHumanFaithSide(playerNumber, side) {
+    const player = getPlayer(playerNumber);
+    humanFaithSides[playerNumber] = side;
+    const picked = document.querySelector("input.p" + playerNumber + ":checked");
+    const card = picked != null ? getCardByNameAndNumber(player.cards, picked.id, false) : null;
+    if (card != null) { showHideActionButtons(isLeadingThisTurn(), card, player); }
+}
+
 function humanSelectedAction(cardAction, player = players[0]) {
 
     // Save the game first so the card can be undone
@@ -160,6 +203,10 @@ function humanSelectedAction(cardAction, player = players[0]) {
 
     const playedCard = getCardByNameAndNumber(player.cards, btnSelected.id, false);
     enableDisableButton(getCardFullName(playedCard), true);
+    // The side chosen for a Faithful card (showFaithSide)
+    if (isFaithfulCard(playedCard)) { setFaithfulSide(playedCard, humanFaithSides[player.number] || "zeal"); delete humanFaithSides[player.number]; }
+    const sideBox = document.querySelector("#" + getActionId(player, "actionbuttons") + " .faithsidebox");
+    if (sideBox != null) { sideBox.remove(); }
 
     if (isLeadingThisTurn()) {
         playCard(player, playedCard, "ANY", cardAction, false);
@@ -263,6 +310,8 @@ function showHandCardTile(card, label) {
         : "<span class=\"handamb\">" + getGameIcon(ambition) + " " + ambition.toUpperCase() + "</span>";
     label.classList.remove("btn-dark");
     label.classList.add("handcard");
+    // A Faithful card: Zeal red over Wisdom blue, as on the card
+    label.classList.toggle("faithful", isFaithfulCard(card));
     label.style.setProperty("--suit", event ? "#111" : (suitColours[card.name] || "#3d4451"));
     label.setAttribute("aria-label", card.name + " " + card.number);
     label.innerHTML = "<span class=\"handtop\"><span class=\"handnum\">" + card.number + "</span>" + (pips > 0 ? "<span class=\"handstars\">" + "&#9733;".repeat(pips) + "</span>" : "") + "</span>"
@@ -298,6 +347,8 @@ function createCardButtonsFor(player) {
             // On a small screen the actions can be off screen, so bring them into view
             document.getElementById(actionButtons).scrollIntoView({ block: "nearest", behavior: "smooth" });
             document.getElementById(getActionId(player, "CLAIM")).classList.remove("active");
+            // A Faithful card's side is chosen again for each card picked
+            delete humanFaithSides[player.number];
             if (isLeadingThisTurn()) {
                 showHideActionButtons(true, getCardByNameAndNumber(player.cards, this.id, false), player);
             } else {

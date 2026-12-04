@@ -315,7 +315,9 @@ function getBotPlayCardHtml(player) {
     const downs = faceDown ? 1 + (seized ? 1 : 0) : (seized ? 1 : 0);
     const down = count => "<span class=\"playcard playcarddown\"><i class=\"bi bi-eye-slash-fill\"></i> FACE DOWN" + (count > 1 ? " &times;" + count : "") + "</span>";
     const card = faceDown ? down(downs)
-        : "<span class=\"playcard\" style=\"background:" + (suitColours[main.name] || "#6c757d") + "\">" + String(main.name).toUpperCase() + " " + main.number + (stars ? " <span class=\"playstars\">" + stars + "</span>" : "") + "</span>"
+        // A Faithful card with its side (cards.js)
+        : "<span class=\"playcard" + (isFaithfulCard(main) ? " faithful" : "") + "\" style=\"background-color:" + (suitColours[main.name] || "#6c757d") + "\">" + String(main.name).toUpperCase()
+            + (isFaithfulCard(main) && main.side != null ? "<span class=\"faithbadge " + main.side + "\">" + main.side.toUpperCase() + "</span>" : "") + " " + main.number + (stars ? " <span class=\"playstars\">" + stars + "</span>" : "") + "</span>"
             + (human && main.cardAction == "COPY" ? "<span class=\"small text-secondary ms-1\"><i class=\"bi bi-eye-slash\"></i> face down</span>" : "")
             + (seized ? down(1) : "");
     const words = [verb(playVerbs[main.cardAction] || String(main.cardAction || "played").toUpperCase(), main.cardAction == "SURPASS")].concat(seized ? [verb("SEIZED", true)] : []);
@@ -324,6 +326,8 @@ function getBotPlayCardHtml(player) {
     const lines = [];
     // Declared first, then its actions (the user)
     if (main.declared && declaredAmbitions.length > 0) { lines.push(line("bi-flag-fill", "Declared <b>" + declaredAmbitions[declaredAmbitions.length - 1].toUpperCase() + "</b>", true)); }
+    // Faithful Disciples: one more action pip (campaign/fatebots.js)
+    if (main.disciples) { lines.push(line("bi-plus-circle", "<b>Faithful Disciples:</b> " + (human ? "you" : "it") + " declared an ambition " + (human ? "you're" : "it's") + " winning: <b>1 more action pip</b>")); }
     const play = getBotPlay(player);
     if (play != null && play.count > 0) {
         const actions = String(play.actions).split(",").map(capitalise);

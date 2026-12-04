@@ -694,14 +694,14 @@ function checkInitiative(claimingPlayer, playedCard, hasClaimed) {
             // played this turn. Face down cards (COPY and CLAIM) don't count
             const playedHighestCard = playedCardList.every(card =>
                 card === playedCard ||
-                card.name != playedCard.name ||
+                getCardSuit(card) != getCardSuit(playedCard) ||
                 card.cardAction == "COPY" || card.cardAction == "CLAIM" ||
                 getCardValue(playedCard) > getCardValue(card));
 
             if (playedHighestCard) {
                 // Surpassing with a 7 seizes the initiative (rulebook p.10), so nobody
-                // else can seize it this turn
-                if (getCardValue(playedCard) == 7) {
+                // else can seize it this turn. Not a Faithful 7 (Faithful Cards, F8 13)
+                if (getCardValue(playedCard) == 7 && !isFaithfulCard(playedCard)) {
                     hasInitiativeBeenClaimedThisTurn = true;
                     showMessageToast("Player " + player.number, "Seized the initiative by surpassing with a 7");
                 }
@@ -743,6 +743,7 @@ function drawCardIntoHand(player, card) {
     drawCard.cardAction = '';
     drawCard.playedAction = '';
     drawCard.playedByPlayerNumber = 0;
+    resetFaithfulCard(drawCard);
 
     // The card now only exists in this player's hand, so remove it from the
     // discard pile, this turn's played cards and the hand of whoever played it
@@ -768,6 +769,8 @@ function drawCardIntoHand(player, card) {
 
 function addPlayedCardToList(card, actionToPlay, cardAction, reset, player) {
     if (card != null) {
+        // A Faithful card's side, before it joins the turn's cards (cards.js)
+        if (!reset) { chooseFaithfulSide(card, actionToPlay, cardAction, player); }
         card.played = true;
 
         // A reset re-adds a card that's already been played (declaring),

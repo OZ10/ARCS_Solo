@@ -65,7 +65,73 @@ function removePlayedCard(cards, cardFullName) {
 }
 
 function isPlayedCardSameSuitAndHigher(playedCard, aiPlayedLeadCard) {
-    return (aiPlayedLeadCard.name == playedCard.name && getCardValue(aiPlayedLeadCard) < playedCard.number) ? true : false;
+    return (getCardSuit(aiPlayedLeadCard) == getCardSuit(playedCard) && getCardValue(aiPlayedLeadCard) < playedCard.number) ? true : false;
+}
+
+// Faithful action cards (a campaign's Believer, the cards F8 04-12 and Faithful Cards, F8 13): a suit
+// of its own, played on its Zeal or Wisdom side. To Surpass one, play on the same side; the other side
+// is a Pivot. Surpassing with a Faithful 7 doesn't seize the initiative. Leading one may declare any
+// ambition (Pluralistic Faith, F8 14). The pips by number, from the cards
+const faithfulName = "Faithful";
+const faithfulPips = [0, 4, 4, 3, 3, 3, 2, 2, 1, 1];
+const faithfulSides = { zeal: "move,influence,battle,tax", wisdom: "build,repair,secure" };
+
+function isFaithfulCard(card) {
+    return card != null && card.name == faithfulName;
+}
+
+function makeFaithfulCard(number) {
+    // In hand it can do either side's actions; its side is chosen when it's played
+    return new Card(faithfulName, number, faithfulPips[number], false, "any", faithfulSides.zeal + "," + faithfulSides.wisdom);
+}
+
+function resetFaithfulCard(card) {
+    // Back in a hand: no side, and its printed pips (Faithful Disciples' extra one gone)
+    if (!isFaithfulCard(card)) { return; }
+    card.side = null;
+    card.disciples = false;
+    card.pips = faithfulPips[card.number];
+    card.actions = faithfulSides.zeal + "," + faithfulSides.wisdom;
+}
+
+function getCardSuit(card) {
+    // A Faithful card's side is its suit
+    return isFaithfulCard(card) && card.side != null ? faithfulName + " " + card.side : card.name;
+}
+
+function getOtherFaithfulSide(side) {
+    return side == "zeal" ? "wisdom" : "zeal";
+}
+
+function getFaithfulSideFor(action) {
+    return faithfulSides.zeal.split(",").includes(action) ? "zeal" : faithfulSides.wisdom.split(",").includes(action) ? "wisdom" : null;
+}
+
+function setFaithfulSide(card, side) {
+    card.side = side;
+    card.actions = faithfulSides[side];
+}
+
+function chooseFaithfulSide(card, actionToPlay, cardAction, player) {
+    // When it's played (addPlayedCardToList): a side a human player chose stays. Following a Faithful
+    // lead, a Surpass or Copy is on the lead's side and a Pivot on the other. Otherwise the side with
+    // the action it played the card for, or a bot's most useful side
+    if (!isFaithfulCard(card) || card.side != null) { return; }
+    const lead = playedCardList[0];
+    const action = String(actionToPlay || "").toLowerCase();
+    if (isFaithfulCard(lead) && lead !== card && lead.side != null) {
+        setFaithfulSide(card, cardAction == "PIVOT" ? getOtherFaithfulSide(lead.side) : lead.side);
+        return;
+    }
+    const wanted = getFaithfulSideFor(action);
+    if (wanted != null) { setFaithfulSide(card, wanted); return; }
+    if (player != null && !player.isHuman && typeof getUsefulActionCount == "function") {
+        const uses = {};
+        const use = side => getUsefulActionCount(player, { pips: card.pips, actions: faithfulSides[side] }, uses);
+        setFaithfulSide(card, use("wisdom") > use("zeal") ? "wisdom" : "zeal");
+        return;
+    }
+    setFaithfulSide(card, "zeal");
 }
 
 function getActionsOnCard(card) {

@@ -19,7 +19,8 @@
 //   showGameOver()                scoring.js showGameOverModal: true means the campaign shows the end
 //                                 of the Act itself
 //   powerTarget()                 scoring.js: { target, text } in place of the Power that wins
-//   ambitionExtra(player, ambition) scoring.js: more to count for an ambition (the Imperial Trust)
+//   ambitionExtra(player, ambition) rules.js ambitionResources: more to count for an ambition (frozen
+//       resources: the Imperial Trust, Merchant League), for scoring and the bots' decisions
 //
 // One runs in every game, so the campaign can tidy up after itself:
 //   modeChanged()                 game.js setupGame and on start: a game has started or loaded,

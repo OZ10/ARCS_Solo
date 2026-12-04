@@ -548,7 +548,8 @@ function findCardToPlay(cards, actionToPlay) {
             currentPlayer.playReason = { type: "lead", ambition: cardToPlay.ambition };
         } else if (cardsWithAmbition.length > 0) {
             cardToPlay = getHighestCard(cardsWithAmbition);
-            currentPlayer.playReason = { type: "lead", ambition: cardToPlay.ambition };
+            // A Faithful card declares the ambition it's leading for
+            currentPlayer.playReason = { type: "lead", ambition: isFaithfulCard(cardToPlay) ? ambitionSorted[0][0] : cardToPlay.ambition };
          }else{
             if (chaseAmbition(currentPlayer, getPossibleActions(cards), cards ) == false){
                 // The card it gets most use from, the highest of those (#240)
@@ -636,6 +637,8 @@ function getActionUses(player, action, uses = {}) {
 function getUsefulActionCount(player, card, uses = {}) {
     // How many of the card's actions (its pips) it can use, at most all of them
     if (card == null || typeof card.actions != "string" || card.actions == "") { return card != null ? (card.pips || 0) : 0; }
+    // A Faithful card in hand: its more useful side (cards.js)
+    if (isFaithfulCard(card) && card.side == null) { return Math.max(...Object.values(faithfulSides).map(actions => getUsefulActionCount(player, { pips: card.pips, actions: actions }, uses))); }
     const total = card.actions.split(",").reduce((sum, action) => sum + getActionUses(player, action, uses), 0);
     return Math.min(card.pips, total);
 }
@@ -683,6 +686,8 @@ function findCardsWithAmbition(ambitionSorted, cards) {
         // had no resources matching the ambition ( > 0 )
         if (am[1] > 0){
             cardsWithAmbition = getCardsWithAmbition(cards, am[0]);
+            // Leading a Faithful card can declare any ambition (Pluralistic Faith, cards.js)
+            if (cardsWithAmbition.length == 0) { cardsWithAmbition = cards.filter(isFaithfulCard); }
             if (cardsWithAmbition.length > 0) { break; }
         }
     }
@@ -805,7 +810,10 @@ function canSurpass(player, playedCard, unplayedCards, actionToPlay) {
     let surpassCards = [];
 
     unplayedCards.forEach(card => {
-        if (playedCard.name == card.name && getCardValue(playedCard) < card.number) {
+        // Following a Faithful lead, a Faithful card surpasses on the lead's side: only if that side
+        // has the action it's after (cards.js)
+        const sideFits = !isFaithfulCard(playedCard) || actionToPlay == "ANY" || actionToPlay == "" || String(playedCard.actions).split(",").includes(actionToPlay);
+        if (playedCard.name == card.name && getCardValue(playedCard) < card.number && sideFits) {
             surpassCards.push(card);
         }
     })

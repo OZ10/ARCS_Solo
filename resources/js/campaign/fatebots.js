@@ -790,8 +790,7 @@ function getChapterQuestions() {
 // the top card of its Faithful stack, or 10 if the stack is empty. Spreading the Faith: Teach
 // instead of an Influence, taking the top card of the stack. Its stack's top card is on its panel
 
-// The action pips on each Faithful card, by its number (the cards, F8 04-12)
-const faithfulPips = [0, 4, 4, 3, 3, 3, 2, 2, 1, 1];
+// (The action pips on each Faithful card, by its number: faithfulPips in cards.js)
 
 registerCampaignHook("ambitionsScored", results => {
     results.filter(result => campaign.act == 1 && result.place == 1 && !result.player.isNeutral && hasFate(result.player, 8)).forEach(result => {
@@ -823,7 +822,7 @@ function getTeachOffers(player, wants, can) {
     const targets = getTeachTargets(player);
     if (targets != null && targets.length == 0) { return []; }
     const why = "Each card taught leaves a lower Faithful card on top, with more action pips for its objective.";
-    const rest = ". If it does, scrap the bottom non-Event card of the action discard pile (past Events)";
+    const rest = ". Then the app scraps the bottom non-Event card of the action discard pile";
     if (targets != null) {
         // The card it would most like to secure itself: the Faithful card comes into its hand with it
         const target = targets.slice().sort((a, b) => getMarketCardValue(player, b) - getMarketCardValue(player, a))[0];
@@ -842,9 +841,61 @@ function applyTeach(player, toNumber) {
     const entry = toNumber != null ? courtMarket.find(item => item.number == toNumber) : null;
     if (entry != null) { entry.attached = (entry.attached || []).concat(350 + top); }
     state.faithfulTop = top - 1;
+    // "If you do, scrap the bottom non-Event action card from the discard pile" (Spreading the Faith)
+    const scrapped = scrapBottomActionCard();
     showCampaignPanel(player);
     SaveAllSettings();
+    showMessageToast("Player " + player.number + ": Teach", "Faithful card " + top + " attached" + (entry != null ? " to " + getCourtCard(entry.number).name : "")
+        + ". " + (scrapped != null ? "Scrapped " + scrapped.name + " " + scrapped.number + " from the bottom of the action discard pile: it's out of the game." : "No non-Event card in the action discard pile to scrap."));
 }
+
+// The action deck in a campaign: the Faithful cards drawn into hands join it, and scrapped cards leave
+// it, from the next round's deal (game.js builds the deck each round)
+
+function getActionDeckChanges() {
+    if (campaign.actionDeck == null) { campaign.actionDeck = { faithful: [], scrapped: [] }; }
+    return campaign.actionDeck;
+}
+
+function scrapBottomActionCard() {
+    // The app's discard pile, bottom first: the first card that isn't an Event
+    const index = discardPile.findIndex(card => !isEventCard(card));
+    if (index < 0) { return null; }
+    const card = discardPile.splice(index, 1)[0];
+    const changes = getActionDeckChanges();
+    if (isFaithfulCard(card)) { changes.faithful = changes.faithful.filter(number => number != card.number); }
+    else { changes.scrapped.push(getCardFullName(card)); }
+    return card;
+}
+
+function addFaithfulToDeck(number) {
+    const changes = getActionDeckChanges();
+    if (!changes.faithful.includes(number)) { changes.faithful.push(number); }
+}
+
+registerCampaignHook("buildActionDeck", cards => {
+    // Not before the campaign is set up (the first deal)
+    if (typeof campaign == "undefined" || campaign == null) { return undefined; }
+    const changes = getActionDeckChanges();
+    changes.scrapped.forEach(name => { const index = cards.findIndex(card => getCardFullName(card) == name); if (index >= 0) { cards.splice(index, 1); } });
+    changes.faithful.forEach(number => cards.push(makeFaithfulCard(number)));
+    return undefined;
+});
+
+// Faithful Disciples (209): "If you play a Faithful action card and declare an ambition you're
+// winning, gain one more action pip" (the card's pips go up by 1 for this play)
+registerCampaignHook("ambitionDeclared", player => {
+    if (!(player.guildCards || []).includes(209)) { return undefined; }
+    const card = playedCardList[0];
+    const ambition = declaredAmbitions[declaredAmbitions.length - 1];
+    if (!isFaithfulCard(card) || card.playedByPlayerNumber != player.number || card.disciples || ambition == null || !wouldWinAmbition(player, ambition)) { return undefined; }
+    card.disciples = true;
+    card.pips = (Number(card.pips) || 0) + 1;
+    SaveAllSettings();
+    // A human player's turn window is already open when they chose the ambition: show it
+    if (awaitingDone == player.number && typeof renderTurn == "function") { renderTurn(player); }
+    return undefined;
+});
 
 // The Caretaker (Fate 5). Find the Golems: for each ambition it wins, 2 for each Golem it has. Use
 // the Golems: 2 each time any player spends a Golem in their Prelude. Golem Beacon: Awaken instead

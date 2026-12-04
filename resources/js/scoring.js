@@ -283,7 +283,7 @@ function showScoringModal() {
             input.dataset.player = player.number;
             // The neutral count is remembered from the last time it was scored
             input.value = player.isNeutral ? (neutralCounts[group.ambition] || 0)
-                : ambitionResources[group.ambition](player) + (runCampaignHook("ambitionExtra", player, group.ambition) || 0);
+                : ambitionResources[group.ambition](player);
             input.oninput = updateScoringPreview;
 
             step.append(stepButton(-1, "bi-dash"), input, stepButton(1, "bi-plus"));

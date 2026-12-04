@@ -506,6 +506,55 @@ header {
   padding: 4px 10px;
 }
 
+/* A Faithful card (a campaign's Believer, cards.js): Zeal red over Wisdom blue, as on the card. Its
+   side is chosen above the ways to play (human.js showFaithSide), and shown when played */
+.playerpanel .btn-check + .btn.handcard.faithful,
+.playcard.faithful {
+  background-image: linear-gradient(180deg, #c8283a 0%, #7a2a6e 55%, #3a3aa0 100%);
+}
+.playcard.faithful {
+  background-image: linear-gradient(90deg, #c8283a, #3a3aa0);
+}
+.playcard .faithbadge {
+  border-radius: 0.3rem;
+  padding: 0 4px;
+  margin-left: 4px;
+}
+.faithbadge.zeal, .faithside .btn.zeal { background: #c8283a !important; color: #fff !important; }
+.faithbadge.wisdom, .faithside .btn.wisdom { background: #3a3aa0 !important; color: #fff !important; }
+.faithside {
+  display: flex;
+  gap: 6px;
+  margin: 4px 6px 2px;
+}
+.faithside .btn {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.1;
+  padding: 6px 4px;
+  border-radius: 0.6rem;
+  color: #fff;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  opacity: 0.55;
+}
+.faithside .btn small {
+  font-size: 0.62rem;
+  opacity: 0.95;
+}
+.faithside .btn.on {
+  opacity: 1;
+  outline: 3px solid #111;
+  outline-offset: 1px;
+}
+.faithnote {
+  font-size: 0.72rem;
+  text-align: center;
+  margin: 2px 8px 4px;
+  opacity: 0.85;
+}
+
 /* A card in hand (human.js): a square tile in its suit's colour, with a white edge so it stands out
    on every player's panel. The card tapped has a black ring */
 .playerpanel .btn-check + .btn.handcard {

@@ -21,14 +21,19 @@ const ambitionMarkerValues = {
 };
 
 // What each ambition counts when it's scored: resources, plus the matching icons on the
-// player's Guild cards (getGuildIconCount in court.js)
+// player's Guild cards (getGuildIconCount in court.js). In a campaign, frozen resources in their play
+// area too: the First Regent's Imperial Trust, Merchant League's (ambitionExtra, campaign rulebook p.27)
 const ambitionResources = {
-    tycoon: player => player.fuelValue + player.materialsValue + getGuildIconCount(player, "fuel") + getGuildIconCount(player, "materials") + getCartelSupply(player, "fuel") + getCartelSupply(player, "materials"),
+    tycoon: player => player.fuelValue + player.materialsValue + getGuildIconCount(player, "fuel") + getGuildIconCount(player, "materials") + getCartelSupply(player, "fuel") + getCartelSupply(player, "materials") + getAmbitionExtra(player, "tycoon"),
     tyrant: player => player.captivesValue,
     warlord: player => player.trophiesValue,
-    keeper: player => player.relicsValue + getGuildIconCount(player, "relics") + getCartelSupply(player, "relics"),
-    empath: player => player.psionicsValue + getGuildIconCount(player, "psionics") + getCartelSupply(player, "psionics")
+    keeper: player => player.relicsValue + getGuildIconCount(player, "relics") + getCartelSupply(player, "relics") + getAmbitionExtra(player, "keeper"),
+    empath: player => player.psionicsValue + getGuildIconCount(player, "psionics") + getCartelSupply(player, "psionics") + getAmbitionExtra(player, "empath")
 };
+
+function getAmbitionExtra(player, ambition) {
+    return player == null || player.isNeutral ? 0 : (runCampaignHook("ambitionExtra", player, ambition) || 0);
+}
 
 function getCartelSupply(player, resource) {
     // A Cartel keeps that resource's supply on it, counting for its holder's ambition (#248)

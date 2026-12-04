@@ -98,6 +98,12 @@ function takeAttachedCards(player, entry) {
     const attached = (entry.attached || []).filter(number => getCourtCard(number) != null);
     attached.filter(number => getCourtCard(number).faithful == null).forEach(number => player.guildCards.push(number));
     entry.attached = [];
+    attached.filter(number => getCourtCard(number).faithful != null).forEach(number => {
+        const faithful = getCourtCard(number).faithful;
+        drawCardIntoHand(player, makeFaithfulCard(faithful));
+        // It stays in the action deck from now on (campaign/fatebots.js)
+        if (typeof addFaithfulToDeck == "function") { addFaithfulToDeck(faithful); }
+    });
     if (attached.length > 0) { showGuildCardsRow(player); }
     return attached.map(number => getCourtCard(number).name + (getCourtCard(number).faithful != null ? " (into " + (player.isHuman ? "your" : "its") + " hand)" : ""));
 }
