@@ -6,14 +6,13 @@
 // - 346 Against Hegemony: take the Banners you control as Trophies
 // - 350 Itinerant Empaths: gain Psionic up to your empty resource slots
 // Groups B and C (below) add Empire Falls, Guilds Withdraw, Blight Panic, Extortion, Golem Worship,
-// Plot to Kidnap, Call to Pilgrimage, Blight Purge and Feast Day. Guild Fair and Planet-Eater Loose
-// are still carried out on the table (courtdeck.js). Navy Reprisal and Imperial Defectors are in
-// campvox.js.
+// Plot to Kidnap, Call to Pilgrimage, Blight Purge and Feast Day; group D Guild Fair and Planet-Eater
+// Loose. Navy Reprisal and Imperial Defectors are in campvox.js.
 // Part of the ARCS bot. Every file in resources/js shares the same global names, so
 // they are loaded as plain scripts, in order, by index.html
 
 // Those that leave the Court after their Crisis (endofround.js finishCrises)
-const fateVoxLeaving = [331, 342, 346, 350, 334, 341, 348, 360, 336, 349];
+const fateVoxLeaving = [331, 342, 346, 350, 334, 341, 348, 360, 336, 349, 335];
 
 function mustChoose(choose, headline, reason, buttons) {
     // A When Secured that isn't optional: no "Don't" or "None"
@@ -249,7 +248,8 @@ function applyFateVoxCrises(dice) {
     if (inCourt(342)) { done[342] = applyTerrorStrike(); }
     if (inCourt(346)) { done[346] = "Bury it."; }
     if (inCourt(350)) { done[350] = applyEmpathsCrisis(); }
-    return Object.assign(done, applyFateVoxCrisesC(dice), applyFateVoxCrisesB(dice));
+    const c = applyFateVoxCrisesC(dice), b = applyFateVoxCrisesB(dice), d = applyFateVoxCrisesD(dice);
+    return Object.assign(done, c, b, d, { leaving: [].concat(c.leaving || [], b.leaving || [], d.leaving || []) });
 }
 
 // When Secured: a bot's decision, or a human player's window (vox.js)
@@ -895,6 +895,207 @@ registerCampaignHook("voxUsable", (player, card) => {
         case 330: { const entry = courtMarket.find(item => item.number == 330); return entry != null && getMarketAgents(entry, player) > 0; }
         case 336: return players.some(other => other !== player && getPlayerGuildCards(other).some(item => item != null && !item.protected));
         case 349: return getLoomsClusters(player).length > 0;
+        default: return undefined;
+    }
+});
+// Group D (#259, 2026-12-04), from the scans (sheets 9, 10, 40) and the user's rulings:
+// - 335 Guild Fair: return the Rival agents on the Court's Guild cards, then secure all the Guild
+//   cards you can / everyone secures all the Guild cards they can now (Rival agents captured)
+// - 347 Planet-Eater Loose: roll 1 skirmish die per agent on it, every player's (the user); with 3+
+//   hits gain 3 Power, draw the bottom card of the action discard pile, bury it, otherwise it and its
+//   agents stay / roll the event die again: the same symbol breaks the rolled planet as Breaking
+//   Worlds, with no Rival battles and always (the user): Outrage, buildings destroyed, that type's
+//   Refugees on top of the Court deck (on the table), its Guild cards scrapped from the Court
+
+function getGuildFairPlan(player) {
+    // { returned: [{ rival, count, name }], secured: [entry], staying: [names] }
+    const guilds = courtMarket.filter(entry => getCourtCard(entry.number) != null && getCourtCard(entry.number).type == "guild");
+    const returned = guilds.flatMap(entry => players.filter(rival => rival !== player && getMarketAgents(entry, rival) > 0)
+        .map(rival => ({ rival: rival, count: getMarketAgents(entry, rival), name: getCourtCard(entry.number).name })));
+    const can = entry => getMarketAgents(entry, player) > 0 && !isParanoidBlocked(entry, player) && !isMarketCardClosed(entry);
+    return { returned: returned, secured: guilds.filter(can), staying: guilds.filter(entry => !can(entry)).map(entry => getCourtCard(entry.number).name) };
+}
+
+function takeGuildEntry(player, entry) {
+    // Secure a Guild card in the Court: its agents leave it (Rival ones captured), attached cards come too
+    const rivals = players.filter(rival => rival !== player && getMarketAgents(entry, rival) > 0).map(rival => "Player " + rival.number + "'s " + getMarketAgents(entry, rival));
+    const captured = getRivalAgents(entry, player).reduce((total, agents) => total + agents, 0);
+    if (captured > 0) { recordCapturedAgents(entry, player, "agentsCaptive"); adjustCounter(player, "captives", captured); }
+    const attached = takeAttachedCards(player, entry);
+    player.guildCards.push(entry.number);
+    entry.agents = {};
+    showGuildCardsRow(player);
+    return getCourtCard(entry.number).name + (attached.length > 0 ? " (with " + attached.join(" and ") + ")" : "") + (captured > 0 ? ", capturing " + rivals.join(" and ") + " agent" + (captured == 1 ? "" : "s") : "");
+}
+
+function applyGuildFair(playerNumber) {
+    const player = getPlayer(playerNumber);
+    const plan = getGuildFairPlan(player);
+    courtMarket.filter(entry => getCourtCard(entry.number) != null && getCourtCard(entry.number).type == "guild")
+        .forEach(entry => players.filter(rival => rival !== player).forEach(rival => { delete entry.agents[rival.number]; }));
+    const names = plan.secured.map(entry => takeGuildEntry(player, entry));
+    plan.secured.forEach(entry => removeFromMarket(entry.number));
+    refreshTurnSummary();
+    finishVox(player, (plan.returned.length > 0 ? "Rival agents on the Guild cards went back. " : "")
+        + (names.length > 0 ? "Secured " + names.join(", ") + ". Add the replacements in the Court window." : "No Guild card to secure.") + " Do the same on the table.");
+}
+
+function getGuildFairHtml(player) {
+    const plan = getGuildFairPlan(player);
+    const you = player.isHuman ? "your" : "its";
+    const list = items => "<ul class=\"small mb-2 ps-3\">" + items.map(item => "<li>" + item + "</li>").join("") + "</ul>";
+    return (plan.returned.length > 0 ? "<div class=\"turnlabel\">Return Rival agents from the Guild cards</div>"
+        + list(plan.returned.map(item => "Player " + item.rival.number + "'s " + item.count + " agent" + (item.count == 1 ? "" : "s") + " from " + item.name)) : "")
+        + "<div class=\"turnlabel\">Then " + (player.isHuman ? "you secure" : "it secures") + "</div>"
+        + (plan.secured.length > 0 ? list(plan.secured.map(entry => getCourtCard(entry.number).name + " (" + you + " " + getMarketAgents(entry, player) + " agent" + (getMarketAgents(entry, player) == 1 ? "" : "s") + " return" + (getMarketAgents(entry, player) == 1 ? "s" : "") + ")"))
+            : "<div class=\"small mb-2\">Nothing: no Guild card in the Court has " + you + " agents.</div>")
+        + (plan.staying.length > 0 && plan.secured.length > 0 ? "<div class=\"small text-secondary mb-2\">" + plan.staying.join(", ") + (plan.staying.length == 1 ? " has" : " have") + " none of " + you + " agents, so " + (plan.staying.length == 1 ? "it stays" : "they stay") + ".</div>" : "");
+}
+
+function applyGuildFairCrisis(gone = []) {
+    // Each Guild card goes to whoever can secure it now (the most agents on it); they leave the Court.
+    // gone: cards an earlier Crisis has already taken out
+    const lines = [], leaving = [];
+    courtMarket.filter(entry => !gone.includes(entry.number) && getCourtCard(entry.number) != null && getCourtCard(entry.number).type == "guild").forEach(entry => {
+        const player = players.find(other => canSecureEntry(entry, other));
+        if (player == null) { return; }
+        lines.push("Player " + player.number + " secures " + takeGuildEntry(player, entry));
+        leaving.push(entry.number);
+    });
+    refreshTurnSummary();
+    return { line: (lines.length > 0 ? lines.join(". ") + "." : "No one can secure a Guild card.") + " Bury Guild Fair.", leaving: leaving };
+}
+
+// Planet-Eater Loose (347)
+
+function getPlanetEaterAgents(entry) {
+    // Every player's agents on it (the user)
+    return players.map(player => ({ player: player, count: getMarketAgents(entry, player) })).filter(item => item.count > 0);
+}
+
+function getAtLeastThreeChance(dice) {
+    // Skirmish dice: half the faces hit
+    const ways = (n, k) => { let result = 1; for (let i = 1; i <= k; i++) { result = result * (n - k + i) / i; } return result; };
+    let below = 0;
+    for (let hits = 0; hits < 3 && hits <= dice; hits++) { below += ways(dice, hits) * Math.pow(0.5, dice); }
+    return 1 - below;
+}
+
+registerCampaignHook("secureFirst", (entry, player) => {
+    if (entry.number != 347) { return undefined; }
+    // It stays in the Court until the roll says otherwise: its window decides
+    const card = getCourtCard(347);
+    const show = () => { showVoxForPlayer(player, card); if (!player.isHuman) { bootstrap.Modal.getOrCreateInstance(document.getElementById("guildModal")).show(); } };
+    const court = document.getElementById("courtModal");
+    if (court.classList.contains("show")) { court.addEventListener('hidden.bs.modal', show, { once: true }); bootstrap.Modal.getOrCreateInstance(court).hide(); } else { show(); }
+    return true;
+});
+
+function resolvePlanetEater(playerNumber, success) {
+    const player = getPlayer(playerNumber);
+    const entry = courtMarket.find(item => item.number == 347);
+    if (!success || entry == null) { finishVox(player, "Fewer than 3 hits: Planet-Eater Loose and all its agents stay in the Court."); return; }
+    const captured = getRivalAgents(entry, player).reduce((total, agents) => total + agents, 0);
+    recordCapturedAgents(entry, player, "agentsCaptive");
+    adjustCounter(player, "captives", captured);
+    const attached = takeAttachedCards(player, entry);
+    removeFromMarket(347);
+    setPlayerPower(player, player.powerValue + 3);
+    const bottom = discardPile[0];
+    if (bottom != null) { drawCardIntoHand(player, bottom); createCardButtonsForHumanPlayer(); }
+    // A bot's hand stays hidden (#236)
+    const drew = bottom == null ? "The action discard pile is empty: nothing to draw" : player.isHuman ? "Drew " + getCardLabel(bottom) + " from the bottom of the action discard pile" : "Drew the bottom card of the action discard pile";
+    refreshTurnSummary();
+    finishVox(player, "3 or more hits: gained 3 Power. " + drew + ". Bury Planet-Eater Loose"
+        + (captured > 0 ? ", capturing " + captured + " agent" + (captured == 1 ? "" : "s") : "") + (attached.length > 0 ? ", with " + attached.join(" and ") : "") + ". Add its replacement to the market. Do the same on the table.");
+}
+
+const refugeeCards = { materials: "Forgeworld Refugees", fuel: "Blazeworld Refugees", weapons: "Deadworld Refugees", relics: "Lostworld Refugees", psionics: "Heartworld Refugees" };
+
+function applyPlanetEaterCrisis(dice, gone = []) {
+    const again = rollPlanetSymbol();
+    const rolled = "Rolled the event die again: " + planetSymbols[again];
+    if (again != dice.symbol) { return { line: rolled + ", not the same symbol, so nothing happens.", leaving: [] }; }
+    const id = dice.cluster + diceSymbolLetters[dice.symbol];
+    if (getSystem(id) == null) { return { line: rolled + ", the same symbol, but the rolled planet isn't in play.", leaving: [] }; }
+    if (!getTokens(id).some(token => token.kind == "brokenWorld")) { addToken(id, "brokenWorld", null); }
+    const resource = getPlanetResource(id);
+    const name = preludeResourceNames[resource];
+    // Outrage discards that type's Guild cards (slots.js provokeOutrage): name them
+    const lost = players.map(player => ({ player: player, cards: getPlayerGuildCards(player).filter(card => card != null && card.resource == resource && !card.keepOnOutrage) })).filter(item => item.cards.length > 0);
+    players.forEach(player => provokeOutrage(player, resource));
+    const destroyed = getBuildings(id).slice().map(building => {
+        removeBuilding(id, building.owner, building.kind);
+        return (typeof building.owner == "number" ? "Player " + building.owner + "'s " : "a Free ") + building.kind;
+    });
+    players.forEach(syncPanelFromBoard);
+    // That type's Guild cards in the Court are scrapped; their agents go back
+    const scrapped = courtMarket.filter(entry => { const card = getCourtCard(entry.number); return !gone.includes(entry.number) && card != null && card.type == "guild" && card.resource == resource; });
+    scrapped.forEach(entry => getCourtDeck().changes.push({ number: entry.number, copies: -1, from: "Scrapped by Planet-Eater Loose" }));
+    refreshTurnSummary();
+    return { line: rolled + ", the same symbol. A Broken World goes on " + getSystemName(id) + " (no building slots from now on). Everyone Provokes " + name + " Outrage" + (lost.length > 0 ? " (" + lost.map(item => "Player " + item.player.number + " discards " + item.cards.map(card => card.name).join(" and ")).join("; ") + ")" : "") + ". "
+        + (destroyed.length > 0 ? "Destroyed there, no Trophies: " + destroyed.join(", ") + ". " : "No buildings there to destroy. ")
+        + "Put " + refugeeCards[resource] + " on top of the Court deck. "
+        + (scrapped.length > 0 ? "Scrapped from the Court: " + scrapped.map(entry => getCourtCard(entry.number).name).join(", ") + " (their agents return)." : "No " + name + " Guild card in the Court to scrap."),
+        leaving: scrapped.map(entry => entry.number) };
+}
+
+function applyFateVoxCrisesD(dice) {
+    const done = { leaving: [] };
+    // Left to right: a card one has taken out, the next leaves alone
+    courtMarket.filter(entry => entry.number == 335 || entry.number == 347).map(entry => entry.number).forEach(number => {
+        const result = number == 335 ? applyGuildFairCrisis(done.leaving) : applyPlanetEaterCrisis(dice, done.leaving);
+        done[number] = result.line;
+        done.leaving.push(...result.leaving);
+    });
+    return done;
+}
+
+registerCampaignHook("voxCard", (player, card, choose, close) => {
+    const number = card.number;
+    if (![335, 347].includes(number)) { return undefined; }
+    const n = player.number;
+    if (number == 335) {
+        // Not optional, and nothing to choose: what happens, then Done
+        if (player.isHuman) {
+            renderVoxBody(choose, card, getGuildFairHtml(player) + "<button type=\"button\" class=\"btn btn-primary w-100\" id=\"guildFairDone\" onclick=\"applyGuildFair(" + n + ")\">Done</button>");
+            return true;
+        }
+        const plan = getGuildFairPlan(player);
+        mustChoose(choose, plan.secured.length > 0 ? "Secure " + plan.secured.map(entry => getCourtCard(entry.number).name).join(", ") : "No Guild card to secure", "Rival agents on the Guild cards go back first.", [{ label: "Done", run: () => applyGuildFair(n) }]);
+        document.querySelector("#guildBody .d-flex.flex-wrap.gap-2.mt-3").insertAdjacentHTML("beforebegin", "<div class=\"mt-2\">" + tagPlayerNames(getGuildFairHtml(player)) + "</div>");
+        return true;
+    }
+    // Planet-Eater Loose: the dice are rolled at the table, for bots too
+    const entry = courtMarket.find(item => item.number == 347);
+    if (entry == null) { choose("It isn't in the Court", "", []); return true; }
+    const agents = getPlanetEaterAgents(entry);
+    const dice = agents.reduce((total, item) => total + item.count, 0);
+    const own = item => item.player === player ? (player.isHuman ? "your " : "its ") + item.count : item.player.isHuman && !player.isHuman ? "your " + item.count : "Player " + item.player.number + "'s " + item.count;
+    const rivals = agents.filter(item => item.player !== player);
+    const capture = rivals.length > 0 ? " " + (player.isHuman ? "Your agents return; capture " : "It captures ") + rivals.map(item => item.player.isHuman && !player.isHuman ? "your agents" : "Player " + item.player.number + "'s").join(" and ") + "." : "";
+    const options = "<div class=\"d-grid gap-2 mb-2 mt-2\">"
+        + voxOption("resolvePlanetEater(" + n + ", true)", "planetEaterHit", "3 or more hits", player.isHuman ? "Gain 3 Power, draw the bottom card of the action discard pile" + (discardPile[0] != null ? " (" + getCardLabel(discardPile[0]) + ")" : "") + ", bury it." + capture : "It gains 3 Power and draws the bottom card of the action discard pile; buried." + capture)
+        + voxOption("resolvePlanetEater(" + n + ", false)", "planetEaterMiss", "Fewer than 3", "Planet-Eater Loose and all its agents stay in the Court.") + "</div>";
+    const count = dice + " skirmish " + (dice == 1 ? "die" : "dice");
+    if (player.isHuman) {
+        renderVoxBody(choose, card, "<p class=\"mb-2\">Roll <b>" + count + "</b>, one for each agent on it: " + agents.map(own).join(", ") + ". How many hits?</p>" + options);
+        return true;
+    }
+    choose("Roll " + count + " for it", "One for each agent on it: " + agents.map(own).join(", ") + ". Roll them at the table.", []);
+    const row = document.querySelector("#guildBody .d-flex.flex-wrap.gap-2.mt-3");
+    if (row != null) { row.outerHTML = tagPlayerNames(options); }
+    return true;
+});
+
+registerCampaignHook("voxUsable", (player, card) => {
+    switch (card.number) {
+        case 335: return getGuildFairPlan(player).secured.length > 0;
+        case 347: {
+            // Worth a Secure once 3 hits are likely enough: the card stays if not
+            const entry = courtMarket.find(item => item.number == 347);
+            return entry != null && getAtLeastThreeChance(getPlanetEaterAgents(entry).reduce((total, item) => total + item.count, 0)) >= 0.3;
+        }
         default: return undefined;
     }
 });

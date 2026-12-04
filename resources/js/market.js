@@ -580,12 +580,19 @@ function secureMarketCard(number) {
     const player = courtPlayer;
     const entry = courtMarket.find(card => card.number == number);
     const card = getCourtCard(number);
-    const captured = getRivalAgents(entry, player).reduce((total, agents) => total + agents, 0);
-    recordCapturedAgents(entry, player, "agentsCaptive");
     // A human player's Secure on their turn counts as an action (#186, boardhuman.js)
     countHumanSecure(player, card.name);
     // A bot's ticks off its next Secure step (#224)
     countBotCourtStep(player, "secure", 1);
+    // A campaign card whose When Secured decides whether it's taken at all (Planet-Eater Loose,
+    // campaign/fatevox.js): nothing is captured yet
+    if (runCampaignHook("secureFirst", entry, player) === true) {
+        SaveAllSettings();
+        refreshTurnSummary();
+        return;
+    }
+    const captured = getRivalAgents(entry, player).reduce((total, agents) => total + agents, 0);
+    recordCapturedAgents(entry, player, "agentsCaptive");
     // Guild cards attached to it come too (#176)
     const attachedNames = takeAttachedCards(player, entry);
     if (attachedNames.length > 0) { showMessageToast("Player " + player.number, "Takes the attached " + attachedNames.join(" and ") + " too."); }
