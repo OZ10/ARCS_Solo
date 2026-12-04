@@ -5,13 +5,15 @@
 // - 342 Terror Strike: destroy damaged pieces at planets matching any player's Outrage
 // - 346 Against Hegemony: take the Banners you control as Trophies
 // - 350 Itinerant Empaths: gain Psionic up to your empty resource slots
-// The other Fate Vox cards are carried out on the table (courtdeck.js). Navy Reprisal and Imperial
-// Defectors are in campvox.js.
+// Groups B and C (below) add Empire Falls, Guilds Withdraw, Blight Panic, Extortion, Golem Worship,
+// Plot to Kidnap, Call to Pilgrimage, Blight Purge and Feast Day. Guild Fair and Planet-Eater Loose
+// are still carried out on the table (courtdeck.js). Navy Reprisal and Imperial Defectors are in
+// campvox.js.
 // Part of the ARCS bot. Every file in resources/js shares the same global names, so
 // they are loaded as plain scripts, in order, by index.html
 
 // Those that leave the Court after their Crisis (endofround.js finishCrises)
-const fateVoxLeaving = [331, 342, 346, 350, 334, 341, 348, 360];
+const fateVoxLeaving = [331, 342, 346, 350, 334, 341, 348, 360, 336, 349];
 
 function mustChoose(choose, headline, reason, buttons) {
     // A When Secured that isn't optional: no "Don't" or "None"
@@ -247,7 +249,7 @@ function applyFateVoxCrises(dice) {
     if (inCourt(342)) { done[342] = applyTerrorStrike(); }
     if (inCourt(346)) { done[346] = "Bury it."; }
     if (inCourt(350)) { done[350] = applyEmpathsCrisis(); }
-    return Object.assign(done, applyFateVoxCrisesC(dice));
+    return Object.assign(done, applyFateVoxCrisesC(dice), applyFateVoxCrisesB(dice));
 }
 
 // When Secured: a bot's decision, or a human player's window (vox.js)
@@ -556,7 +558,7 @@ function applyFateVoxCrisesC(dice) {
 function getFateVoxCrisisExtra(number) {
     // What human players choose in the Crises window, under the card's step
     if (number == 348) { return getBlightStepsHtml("purgeCrisis"); }
-    if (number != 341) { return ""; }
+    if (number != 341) { return getFateVoxCrisisExtraB(number); }
     return players.filter(player => player.isHuman && getGolems(player).length > 0).map(player => {
         const cities = getBoardBuildings(player.number, "city");
         if (cities.length == 0) { return "<div class=\"small text-secondary\">Player " + player.number + " has Golems but no Loyal city.</div>"; }
@@ -567,6 +569,7 @@ function getFateVoxCrisisExtra(number) {
 
 function applyFateVoxCrisisChoices() {
     // At the Crises window's Done (campvox.js applyHumanCrisisChoices)
+    applyBlightPanicChoices();
     players.filter(player => player.isHuman).forEach(player => {
         const chosen = document.querySelector("#campaignBody input[name=worshipCrisis" + player.number + "]:checked");
         if (chosen != null) { showMessageToast("Golem Worship", returnCityToBoard(player, chosen.value) + ". Do the same on the table."); }
@@ -670,6 +673,203 @@ registerCampaignHook("voxUsable", (player, card) => {
         case 345: return getPilgrimageOptions(player).some(option => option.value > 0);
         case 348: return (getCampaignPlayer(player).blightTrophies || 0) > 0;
         case 360: return getFeastDayOptions(player).length > 0;
+        default: return undefined;
+    }
+});
+// Group B (#259, 2026-12-04): reusing windows the app has, from the scans (sheets 8, 16, 40, 57):
+// - 330 Empire Falls: you may move your agents from it to other Court cards (as Council Intrigue) /
+//   if ▲ is rolled: all Regents become Outlaws, each Imperial ship is hit, and it's discarded
+// - 336 Guilds Withdraw: each Rival buries 1 Guild card / if ⬢ or ▲, each player buries 1
+// - 345 Call to Pilgrimage's Crisis: if ▲, each player discards 1 Guild card
+// - 349 Blight Panic: destroy all damaged Blight in a cluster with your Loyal pieces, as Trophies /
+//   each player returns 1 Loyal agent from the Court for each Blight at their Loyal building or Flagship
+// Human players tick their Guild cards as for Diplomatic Fiasco (campvox.js, applied at the Crises
+// window's Done) and choose Court cards for agents as for Council Intrigue
+
+function getGuildDiscardHtml(player, prefix, verb) {
+    // Ticks for 1 Guild card to bury or discard; protected ones can't go (rulebook p.27)
+    const cards = getPlayerGuildCards(player).filter(card => card != null && !card.protected);
+    if (cards.length == 0) { return "<div class=\"small text-secondary\">Player " + player.number + " has no Guild card to " + verb + ".</div>"; }
+    return "<div class=\"small mb-1\">Player " + player.number + ": tick <b>1</b> Guild card to " + verb + ".</div>"
+        + "<div data-fiasco=\"" + player.number + "\" data-over=\"1\">" + cards.map(card => "<label class=\"d-flex align-items-center gap-2 small mb-1\"><input class=\"form-check-input m-0\" type=\"checkbox\" id=\"" + prefix + card.number + "\" value=\"" + card.number + "\">" + card.name + "</label>").join("") + "</div>";
+}
+
+function applyBotGuildDiscard(player, verb) {
+    // The one it needs least; null if it has none it can lose
+    const cards = getPlayerGuildCards(player).filter(card => card != null && !card.protected);
+    if (cards.length == 0) { return null; }
+    const going = getBotFiascoDiscards(player, { cards: cards, over: 1 });
+    discardGuildCards(player, going.map(card => card.number));
+    return "Player " + player.number + " " + verb + "s " + going[0].name;
+}
+
+// Empire Falls (330): the agents its securer had on it (courtcards.js sets intrigueAgents)
+
+function applyEmpireFallsCrisis(dice) {
+    if (dice.symbol != 0) { return "&#9650; wasn't rolled, so nothing happens."; }
+    const regents = players.filter(isRegent);
+    regents.forEach(player => applyTitle(player.number, "outlaw"));
+    const hits = getClustersInPlay().flatMap(applyImperialHits);
+    players.forEach(syncPanelFromBoard);
+    return (regents.length > 0 ? "Players " + regents.map(player => player.number).join(", ") + " become Outlaws: flip their titles. " : "")
+        + (hits.length > 0 ? "Hit each Imperial ship: " + hits.join("; ") + "." : "There are no Imperial ships to hit.") + " Discard Empire Falls.";
+}
+
+// Blight Panic (349)
+
+function applyBlightPanic(player, cluster) {
+    const ids = getClusterSystems(cluster).filter(id => hasBlight(id) && getBlight(id).damaged > 0);
+    const count = ids.reduce((total, id) => total + getBlight(id).damaged, 0);
+    ids.forEach(id => setBlight(id, getBlight(id).fresh, 0));
+    if (count > 0) {
+        adjustCounter(player, "trophies", count);
+        getCampaignPlayer(player).blightTrophies = (getCampaignPlayer(player).blightTrophies || 0) + count;
+    }
+    players.forEach(syncPanelFromBoard);
+    SaveAllSettings();
+    return "Destroyed " + count + " damaged Blight in cluster " + cluster + ", taken as Trophies. Do the same on the table.";
+}
+
+function getBlightPanicCount(player) {
+    // Blight at its Loyal buildings or Flagship
+    return getSystemIds().filter(id => getBuildings(id, player.number).length > 0 || (getSystem(id).flagships || []).some(flagship => flagship.owner == player.number))
+        .reduce((total, id) => total + getBlight(id).fresh + getBlight(id).damaged, 0);
+}
+
+function returnBotCourtAgents(player, count) {
+    // From the Court cards it wants least
+    const returned = [];
+    for (let step = 0; step < count; step++) {
+        const entry = courtMarket.filter(item => getMarketAgents(item, player) > 0).sort((a, b) => getMarketCardValue(player, a) - getMarketCardValue(player, b))[0];
+        if (entry == null) { break; }
+        entry.agents[player.number] -= 1;
+        returned.push(getCourtCard(entry.number).name);
+    }
+    return returned;
+}
+
+function applyBlightPanicCrisis() {
+    // Bots now; human players choose the Court cards in the Crises window
+    const lines = getTurnOrder().filter(player => !player.isHuman).map(player => {
+        const count = getBlightPanicCount(player);
+        if (count == 0) { return null; }
+        const returned = returnBotCourtAgents(player, count);
+        return "Player " + player.number + " has " + count + " Blight at its buildings: returns " + (returned.length > 0 ? returned.length + " agent" + (returned.length == 1 ? "" : "s") + " from " + returned.join(", ") : "no agents (none in the Court)");
+    }).filter(line => line != null);
+    refreshTurnSummary();
+    return lines.length > 0 ? lines.join(". ") + "." : (players.some(player => player.isHuman && getBlightPanicCount(player) > 0) ? "" : "No bot has Blight at its buildings.");
+}
+
+function getBlightPanicHumanHtml(player) {
+    // A select for each agent to return, as Council Intrigue's
+    const count = getBlightPanicCount(player);
+    const entries = courtMarket.filter(entry => getMarketAgents(entry, player) > 0);
+    if (count == 0) { return ""; }
+    if (entries.length == 0) { return "<div class=\"small text-secondary\">Player " + player.number + " has " + count + " Blight at their buildings, but no agents in the Court.</div>"; }
+    const total = entries.reduce((sum, entry) => sum + getMarketAgents(entry, player), 0);
+    const options = entries.map(entry => "<option value=\"" + entry.number + "\">" + getCourtCard(entry.number).name + " (" + getMarketAgents(entry, player) + ")</option>").join("");
+    return "<div class=\"small mb-1\">" + tagPlayerNames("Player " + player.number) + " has " + count + " Blight at their buildings: return " + Math.min(count, total) + " agent" + (Math.min(count, total) == 1 ? "" : "s") + " from:</div>"
+        + Array.from({ length: Math.min(count, total) }, (_, index) => "<select class=\"form-select form-select-sm mb-1\" data-panic=\"" + player.number + "\" aria-label=\"Agent " + (index + 1) + "\">" + options + "</select>").join("");
+}
+
+// The Crises (fatevox.js applyFateVoxCrises): { number: line, leaving: [numbers] }
+
+function applyFateVoxCrisesB(dice) {
+    const done = { leaving: [] };
+    const inCourt = number => courtMarket.some(entry => entry.number == number);
+    if (inCourt(330)) { done[330] = applyEmpireFallsCrisis(dice); if (dice.symbol == 0) { done.leaving.push(330); } }
+    if (inCourt(336)) {
+        if (dice.symbol == 0 || dice.symbol == 1) {
+            const lines = getTurnOrder().filter(player => !player.isHuman).map(player => applyBotGuildDiscard(player, "burie")).filter(line => line != null);
+            done[336] = (lines.length > 0 ? lines.join(". ") + "." : "No bot has a Guild card to bury.") + " Bury Guilds Withdraw.";
+        } else { done[336] = "Neither &#11042; nor &#9650; was rolled. Bury Guilds Withdraw."; }
+    }
+    if (inCourt(345)) {
+        if (dice.symbol == 0) {
+            const lines = getTurnOrder().filter(player => !player.isHuman).map(player => applyBotGuildDiscard(player, "discard")).filter(line => line != null);
+            done[345] = lines.length > 0 ? lines.join(". ") + "." : "No bot has a Guild card to discard.";
+        } else { done[345] = "&#9650; wasn't rolled, so nothing happens."; }
+    }
+    if (inCourt(349)) { done[349] = applyBlightPanicCrisis(); }
+    return done;
+}
+
+function getFateVoxCrisisExtraB(number) {
+    // A human player's part in the Crises window (dice: the window's)
+    const dice = roundEvent != null ? roundEvent.dice : null;
+    const humans = getTurnOrder().filter(player => player.isHuman);
+    if (number == 336 && dice != null && (dice.symbol == 0 || dice.symbol == 1)) { return humans.map(player => getGuildDiscardHtml(player, "withdrawCrisis", "bury")).join(""); }
+    if (number == 345 && dice != null && dice.symbol == 0) { return humans.map(player => getGuildDiscardHtml(player, "pilgrimageCrisis", "discard")).join(""); }
+    if (number == 349) { return humans.map(getBlightPanicHumanHtml).join(""); }
+    return "";
+}
+
+function applyBlightPanicChoices() {
+    // At the Crises window's Done: the agents human players return
+    document.querySelectorAll("#campaignBody select[data-panic]").forEach(select => {
+        const player = getPlayer(Number(select.dataset.panic));
+        const entry = courtMarket.find(item => item.number == Number(select.value));
+        if (entry != null && getMarketAgents(entry, player) > 0) { entry.agents[player.number] -= 1; }
+    });
+    refreshTurnSummary();
+}
+
+registerCampaignHook("voxCard", (player, card, choose, close) => {
+    const number = card.number;
+    if (![330, 336, 349].includes(number)) { return undefined; }
+    const human = player.isHuman;
+    const n = player.number;
+    if (number == 330) {
+        if (intrigueAgents == 0) { choose(human ? "No agents of yours to move" : "No agents to move", "", []); return true; }
+        if (!human) {
+            const targets = getInfluenceSequence(player, intrigueAgents);
+            if (targets.length == 0) { choose("Its agents go back to its supply", "No Court card is worth one now.", []); return true; }
+            choose("Move " + targets.length + " agent" + (targets.length == 1 ? "" : "s") + ": " + targets.map(entry => getCourtCard(entry.number).name).join(", "), "Where an agent does it most good.",
+                [{ label: "Move them", run: () => { placeIntrigueAgents(player, targets); finishVox(player, "Moved its agents from Empire Falls to " + targets.map(entry => getCourtCard(entry.number).name).join(", ") + ". Do the same on the table."); } }]);
+            return true;
+        }
+        choose("Move your " + intrigueAgents + " agent" + (intrigueAgents == 1 ? "" : "s"), "To other Court cards, or back to your supply.",
+            [{ label: "Move them", run: () => {
+                const entries = [...document.querySelectorAll("#guildBody select[data-intrigue]")].map(select => courtMarket.find(entry => entry.number == Number(select.value))).filter(entry => entry != null);
+                placeIntrigueAgents(player, entries);
+                finishVox(player, entries.length > 0 ? "Moved agents to " + entries.map(entry => getCourtCard(entry.number).name).join(", ") : "Agents back to your supply");
+            } }]);
+        const options = "<option value=\"\">Back to your supply</option>" + courtMarket.filter(entry => entry.number != 330).map(entry => "<option value=\"" + entry.number + "\">" + getCourtCard(entry.number).name + "</option>").join("");
+        document.querySelector("#guildBody .d-flex.flex-wrap.gap-2.mt-3").insertAdjacentHTML("beforebegin", Array.from({ length: intrigueAgents }, (_, index) => "<select class=\"form-select form-select-sm mb-1\" data-intrigue=\"" + index + "\" aria-label=\"Agent " + (index + 1) + "\">" + options + "</select>").join(""));
+        return true;
+    }
+    if (number == 336) {
+        // Not optional: Rivals bury 1 each, bots now and human players' ticks
+        const rivals = players.filter(other => other !== player);
+        mustChoose(choose, "Each Rival buries 1 Guild card", "Protected ones can't be buried.", [{ label: "Done", run: () => {
+            for (const container of document.querySelectorAll("#guildBody [data-fiasco]")) {
+                const ticked = readHumanFiasco(container);
+                if (ticked.numbers.length != 1) { showMessageToast("Guilds Withdraw", "Player " + ticked.player.number + ": tick 1 card."); return; }
+            }
+            const lines = rivals.filter(other => !other.isHuman).map(other => applyBotGuildDiscard(other, "burie")).filter(line => line != null);
+            document.querySelectorAll("#guildBody [data-fiasco]").forEach(container => { const ticked = readHumanFiasco(container); discardGuildCards(ticked.player, ticked.numbers); lines.push("Player " + ticked.player.number + " buries " + ticked.numbers.map(number => getCourtCard(number).name).join(", ")); });
+            finishVox(player, (lines.length > 0 ? lines.join("<br>") : "No Rival had a Guild card to bury") + ". Do the same on the table.");
+        } }]);
+        const humans = rivals.filter(other => other.isHuman);
+        if (humans.length > 0) { document.querySelector("#guildBody .d-flex.flex-wrap.gap-2.mt-3").insertAdjacentHTML("beforebegin", humans.map(other => getGuildDiscardHtml(other, "withdrawVox", "bury")).join("")); }
+        return true;
+    }
+    // Blight Panic (349): not optional
+    const clusters = getLoomsClusters(player);
+    if (clusters.length == 0) { choose("No damaged Blight to destroy", "None in a cluster with " + (human ? "your" : "its") + " Loyal pieces.", []); return true; }
+    if (human) {
+        mustChoose(choose, "Destroy the damaged Blight in a cluster", "One with your Loyal pieces. You take them as Trophies.", clusters.map(option => ({ label: "Cluster " + option.cluster + " (" + option.damaged + ")", run: () => finishVox(player, applyBlightPanic(player, option.cluster)) })));
+        return true;
+    }
+    mustChoose(choose, "Destroy the damaged Blight in cluster " + clusters[0].cluster, "The most there (" + clusters[0].damaged + ") of the clusters with its Loyal pieces, taken as Trophies.", [{ label: "Done", run: () => finishVox(player, applyBlightPanic(player, clusters[0].cluster)) }]);
+    return true;
+});
+
+registerCampaignHook("voxUsable", (player, card) => {
+    switch (card.number) {
+        case 330: { const entry = courtMarket.find(item => item.number == 330); return entry != null && getMarketAgents(entry, player) > 0; }
+        case 336: return players.some(other => other !== player && getPlayerGuildCards(other).some(item => item != null && !item.protected));
+        case 349: return getLoomsClusters(player).length > 0;
         default: return undefined;
     }
 });

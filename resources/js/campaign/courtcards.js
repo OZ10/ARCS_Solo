@@ -183,6 +183,8 @@ registerCampaignHook("secureCard", (entry, player, captured) => {
     }
     // Council Intrigue: the agents its securer had on it, which it may move (campaign/campvox.js)
     if (card.number == 102) { intrigueAgents = getMarketAgents(entry, player); setCouncilInSession(); }
+    // Empire Falls: the same, to move (campaign/fatevox.js)
+    if (card.number == 330) { intrigueAgents = getMarketAgents(entry, player); }
     removeFromMarket(card.number);
     showMessageToast("Player " + player.number, "Secured " + card.name + capturedText + ". Add its replacement to the market.");
     // Its When Secured, for bots and human players alike, as the base game's Vox cards (vox.js, #173, #267)
