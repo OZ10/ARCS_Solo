@@ -822,6 +822,8 @@ function addPlayedCardToList(card, actionToPlay, cardAction, reset, player) {
         createTooltip("#" + "playedlist" + getCardFullName(card), getActionsOnCard(card));
 
         saveSettingObject('playedCardList', playedCardList);
+        // A campaign objective can advance for a card played (the Partisan's Show Your Leadership, campaignhooks.js)
+        if (!reset && player != null) { runCampaignHook("cardPlayed", player, card); }
     }
 }
 

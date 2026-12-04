@@ -59,7 +59,10 @@ const fateGuildCards = [
         { protected: true, code: "F15 03" }),
     new CourtCard(217, "Sycophants", "guild", "weapons", 0,
         "When you Provoke Outrage, keep this card, and once per turn you may place 2 fresh ships at a planet of that Outrage's type. Prelude: You may discard this to place 3 ships.",
-        { protected: true, code: "F11 02" })
+        { protected: true, code: "F11 02" }),
+    new CourtCard(218, "Mind Managers", "guild", "psionics", 0,
+        "Manipulate (Influence): Choose a Rival you have a Captive of. Look at their hand, take 1 card, and give them any card.",
+        { protected: true, code: "F10 06" })
 ];
 
 // Fate Guild cards gained at the Act II setup (#284)
@@ -121,6 +124,8 @@ function applyFateSetups(act) {
         state.objectiveLog = [];
         // The Caretaker shuffles a 4th Event card into the action deck in Act II (events.js)
         if (act == 2 && state.fate == 5) { campaign.extraEvent = true; }
+        // The Partisan adds Partisan Seizing for everyone (#284); it stays in the rules booklet
+        if (act == 2 && state.fate == 6) { campaign.partisanLaw = true; }
         // Act II setups' Fate Guild cards (#284)
         if (act == 2) {
             (actTwoSetupCards[state.fate] || []).forEach(number => { if (!player.guildCards.includes(number)) { player.guildCards.push(number); } });
@@ -425,22 +430,34 @@ function getSeizeOutrages(player) {
     return preludeResources.filter(resource => !(player.outraged || []).includes(resource));
 }
 
+function isPartisanLaw() {
+    // Partisan Seizing for everyone (#284): the Partisan's Act II setup adds it to the rules booklet,
+    // and it stays there. Saves from before the flag: a Partisan in Act II or III
+    return campaign != null && campaign.act >= 2 && (campaign.partisanLaw === true || players.some(other => campaign.players[other.number] != null && hasFate(other, 6)));
+}
+
+function followsPartisanSeizing(player) {
+    // Act I: only the Partisan (its Ability). Act II on: everyone, by the Law
+    if (campaign == null || campaign.players[player.number] == null) { return false; }
+    return campaign.act == 1 ? hasFate(player, 6) : isPartisanLaw();
+}
+
 function canPartisanSeize(player) {
-    return hasFate(player, 6) && !hasInitiativeBeenClaimedThisTurn && !player.hasInitiative && getSeizeOutrages(player).length > 0;
+    return followsPartisanSeizing(player) && !hasInitiativeBeenClaimedThisTurn && !player.hasInitiative && getSeizeOutrages(player).length > 0;
 }
 
 registerCampaignHook("afterActionButtons", (card, player) => {
-    // A human Partisan's CLAIM button seizes by Outrage instead
+    // A human player's CLAIM button seizes by Outrage instead, under Partisan Seizing
     const claim = document.getElementById(getActionId(player, "CLAIM"));
     if (claim == null) { return undefined; }
-    const partisan = hasFate(player, 6);
+    const partisan = followsPartisanSeizing(player);
     showClaimButtonLabel(claim, partisan ? "SEIZE: OUTRAGE" : "CLAIM", partisan ? "seize the initiative by Provoking Outrage" : null);
     if (partisan) { showHideElement(getActionButtonElements("CLAIM", player), canPartisanSeize(player)); }
     return undefined;
 });
 
 registerCampaignHook("seizeByOutrage", player => {
-    if (!hasFate(player, 6)) { return undefined; }
+    if (!followsPartisanSeizing(player)) { return undefined; }
     hasInitiativeBeenClaimedThisTurn = true;
     changeInitiative(player);
     const rows = getSeizeOutrages(player).map(resource => {
@@ -464,22 +481,37 @@ function partisanOutrage(playerNumber, resource) {
 }
 
 registerCampaignHook("botClaim", (player, cards, actionToPlay) => {
-    // A bot Partisan seizes when there's an Outrage that costs it little: a resource it holds at
-    // most 1 of, with no Guild cards of it, and doesn't need for a declared ambition
-    if (!hasFate(player, 6)) { return undefined; }
+    // Under Partisan Seizing (the Partisan's Ability in Act I, a Law for everyone from Act II, #284) a
+    // bot can't seize by discarding a second card: it may seize by Provoking Outrage of a resource it
+    // isn't Outraged on. A bot Partisan seizes when there's an Outrage that costs it little: a
+    // resource it holds at most 1 of, with no Guild cards of it, and doesn't need for a declared ambition
+    if (!followsPartisanSeizing(player)) { return undefined; }
     if (!canPartisanSeize(player) || cards.length == 0) { return false; }
     const cost = resource => player[resource + "Value"] + getGuildIconCount(player, resource) * 2 + getResourceNeed(player, resource) * 3;
     const resource = getSeizeOutrages(player).sort((a, b) => cost(a) - cost(b))[0];
-    // The initiative advances its objective (Sow Division, then Show Your Leadership) or a grand
-    // ambition, so it seizes when the Outrage costs it little
-    if (cost(resource) > 2) { return false; }
-    const actionCard = getLowestCardtoPlay(cards);
+    let keep = [];
+    if (hasFate(player, 6)) {
+        // The initiative advances its objective (Sow Division, then Show Your Leadership) or a grand
+        // ambition, so it seizes when the Outrage costs it little
+        if (cost(resource) > 2) { return false; }
+    } else {
+        // Any other bot: when it would have claimed (bot.js claim), to declare an ambition it's likely
+        // to win with few high cards left to surpass, and only for an Outrage that costs it next to nothing
+        if (cost(resource) > 1 || declaredAmbitions.length >= 3) { return false; }
+        keep = getDeclareKeepCards(player);
+        const highCards = getBotCards(player).filter(card => !keep.includes(card) && card.number >= 5).length;
+        if (!decideByModel(keep.length > 0 && highCards < 2, keep.length > 0)) { return false; }
+    }
+    const actionCards = cards.filter(card => !keep.includes(card));
+    // It acts with a card it isn't keeping to declare: if every card is kept, it doesn't seize
+    if (!hasFate(player, 6) && actionCards.length == 0) { return false; }
+    const actionCard = getLowestCardtoPlay(actionCards.length > 0 ? actionCards : cards);
     playCard(player, actionCard, actionToPlay, actionCard.name == playedCardList[0].name ? "COPY" : "PIVOT");
     provokeOutrage(player, resource);
     hasInitiativeBeenClaimedThisTurn = true;
     changeInitiative(player);
     campaign.partisanSeize = { player: player.number, resource: resource, round: roundNumber, turn: turnNumber };
-    showMessageToast("Player " + player.number, "Seized the initiative by Provoking Outrage of " + preludeResourceNames[resource] + " (Partisan Seizing)");
+    showMessageToast("Player " + player.number, "Seized the initiative by Provoking " + preludeResourceNames[resource] + " Outrage (Partisan Seizing)");
     SaveAllSettings();
     return true;
 });
@@ -1316,12 +1348,14 @@ function getFateTurnSection(player) {
     const steering = getSteerHtml(player);
     if (steering != "") { html += steering; }
     else if (rules == null || !rules.taught || campaign.act > 1) { html += "<div class=\"small text-secondary mt-1\">The bots don't play towards this Fate's " + (campaign.act == 3 && state.objective == null ? "grand ambitions" : "objective") + " yet.</div>"; }
-    if (hasFate(player, 6)) {
+    if (followsPartisanSeizing(player)) {
+        // The Partisan's Ability in Act I, everyone's Law from Act II (#284)
         const seize = campaign.partisanSeize;
         const now = seize != null && seize.player == player.number && seize.round == roundNumber && seize.turn == turnNumber;
-        html += "<div class=\"empirenote\">" + (now ? "<b>Seized the initiative</b> by Provoking Outrage of " + preludeResourceNames[seize.resource] + " (Partisan Seizing). "
+        const why = !hasFate(player, 6) ? "" : campaign.act == 1 ? "Getting the initiative advances its objective." : "Each card it plays while it has the initiative advances its objective (Show Your Leadership).";
+        html += "<div class=\"empirenote\">" + (now ? "<b>Seized the initiative</b> by Provoking " + preludeResourceNames[seize.resource] + " Outrage (Partisan Seizing). "
             : "<b>Partisan Seizing:</b> it seizes the initiative by Provoking Outrage of a resource it doesn't need, never by discarding a second card. ")
-            + "Getting the initiative advances its objective.</div>";
+            + why + "</div>";
     }
     if (hasFate(player, 1)) {
         html += "<div class=\"empirenote\">" + (isFirstRegent(player) ? "<b>First Regent:</b> each ambition it wins now advances its objective by the Power it gains."

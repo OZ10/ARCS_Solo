@@ -231,6 +231,8 @@ function applyCourtCrises(dice) {
     // Once a Crisis (endofround.js startCrises): the bots' parts and the board. Returns { number: line }
     const done = {};
     if (courtMarket.some(entry => entry.number == 105)) { done[105] = applyLoomsCrisis(dice); }
+    // Command Chaos (the Admiral, #284): Imperial Officers attached, Rogue Admirals back into the deck (acttwo.js)
+    if (courtMarket.some(entry => entry.number == commandChaosNumber)) { done[commandChaosNumber] = applyCommandChaosCrisis(); }
     if (courtMarket.some(entry => entry.number == 103)) {
         const lines = getTurnOrder().filter(player => !player.isHuman).map(applyBotFiasco).filter(line => line != null);
         done[103] = lines.length > 0 ? lines.join(". ") + "." : "";
@@ -272,6 +274,8 @@ function getCourtCrisisHtml(card, done, step, doneStep) {
             }).join("");
             return doneStep(card.name, line, choices);
         }
+        case commandChaosNumber:
+            return doneStep(card.name, (line || "") + " Do the same on the table.");
         default:
             return step(card.name, card.crisis);
     }

@@ -58,13 +58,15 @@ const laterFates = {
             grand: "Consume Dangerous Lore with the Golems, but Silence Them", conditions: ["At the end of the chapter, you have a Golem and choose to scrap 1 lore card (not Golem Hearth).", "At the end of the chapter, you choose to scrap 1 Golem."] } },
     6: { act2: { start: startByCount(18, 14, 12), setup: "Add Partisan Seizing (16) for everyone, with its reminder (03) by the card play area. Gain People's Hero (17).",
             text: "<b>Show Your Leadership:</b> 1 for each action card you play while you have the initiative. <b>Burnish Your Image:</b> when you clear Outrage with People's Hero, 1 for each Guild card you have.",
-            ask: [{ text: "How many action cards did it play while it had the initiative this chapter?", per: 1 }, { text: "If it cleared Outrage with People's Hero: how many Guild cards did it have?", per: 1 }] },
+            // Both counted as they happen, for bots and human players (campaign/acttwo.js, #284)
+        },
         act3: { setup: "Gain Sower of Division (25).",
             grand: "Form a Dominant Power Bloc", conditions: ["More Guild cards than each Rival.", "Have the initiative marker."] } },
     7: { act2: { start: startAll(30), setup: "Shuffle Command Chaos (13) into the Court deck.",
             text: "<b>Expand the Navy's Holdings:</b> at the end of a chapter, if a Regent, 1 for each planet the Empire controls. <b>Crush the Empire's Foes:</b> while a Regent, 2 for each Outlaw piece taken as a Trophy in battle. <b>Dominate Rival Regents:</b> while a Regent, 2 for each Regent agent you capture.",
             auto: [{ reason: "planets the Empire controls (Expand the Navy's Holdings)", amount: player => isRegent(player) ? boardObjectiveCounts.empirePlanets() : 0 }],
-            ask: [{ text: "How many Outlaw pieces did it take as Trophies in battle this chapter?", per: 2 }, { text: "How many Regent agents did it capture this chapter?", per: 2 }] },
+            // Crush the Empire's Foes and Dominate Rival Regents: counted from battles and captures (campaign/acttwo.js, #284)
+        },
         act3: { setup: "Add Martial Law (20), with its reminder (21) by the card play area.",
             grand: "Keep the Monopoly on Force", conditions: ["You're a Regent and control at least 9 planets.", "You're a Regent and have more Loyal ships on the map than each Rival."],
             // Checked from the board (campaign/fateboard.js)

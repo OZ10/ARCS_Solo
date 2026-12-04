@@ -70,6 +70,19 @@ const fateDeckCards = [
         "Prelude: You may discard 1 non-Event action card to place this next to a played Faithful card (even face down). When the round ends, draw that card into your hand and take this back.",
         { code: "F8 16", prelude: true }),
 
+    // The "B" Fates' (#284)
+    new CourtCard(321, "Portal Seekers", "guild", "relics", 2,
+        "In scoring, you fulfil a grand ambition if you control the Portal token.", { code: "F9 06" }),
+    new CourtCard(322, "Pirate Smugglers", "guild", "weapons", 2,
+        "You may tax Rival cities where you have any Loyal ships, ignoring control. You don't capture an agent unless you control the city.", { code: "F12 05" }),
+    new CourtCard(323, "Blight Hunters", "guild", "weapons", 2,
+        "When attacking, you damage or destroy Blight with 1 hit instead of 2.", { code: "F13 05" }),
+    new CourtCard(324, "Blight Reapers", "guild", "materials", 2,
+        "Harvest (Tax): Destroy 1 damaged Blight in a system you control (no Trophy), and gain 1 resource of that planet (any resource at a gate).", { code: "F13 06" }),
+    new CourtCard(325, "Arms Interest", "guild", "weapons", 2,
+        "Assemble (Build): Gain 1 Weapon. Prelude: You may discard this to gain Weapons up to your number of empty resource slots.",
+        { code: "F15 05", prelude: true }),
+
     new CourtCard(330, "Empire Falls", "vox", null, 0,
         "When Secured: You may move any of your Loyal agents from this card to other Court cards. Bury this card.",
         { code: "F1 09", crisis: "If &#9650; is rolled: all Regents become Outlaws, hit each Imperial ship, and discard this card." }),
@@ -114,7 +127,28 @@ const fateDeckCards = [
         { code: "F7 13", crisis: "Attach Imperial Officers to this card. Shuffle all Rogue Admirals from the Court discard pile into the Court deck." }),
     new CourtCard(344, "Plot to Kidnap", "vox", null, 0,
         "When Secured: Search the action discard pile for the highest Faithful card and draw it, then shuffle the pile. Discard this card.",
-        { code: "F8 17", crisis: "Attach The Young Light or The Prophet to this card. Each player discards their highest Faithful card." })
+        { code: "F8 17", crisis: "Attach The Young Light or The Prophet to this card. Each player discards their highest Faithful card." }),
+    new CourtCard(345, "Call to Pilgrimage", "vox", null, 0,
+        "When Secured: Choose the suit of a Guild card you have. Clockwise, each Rival discards all their Guild cards of that suit. Shuffle this card into the Court deck.",
+        { code: "F9 05", crisis: "If &#9650; is rolled, each player discards 1 Guild card." }),
+    new CourtCard(346, "Against Hegemony", "vox", null, 0,
+        "Scrap this if there are no Banners on the map. When Secured: You may take any Banners you control as Trophies. Discard this card.",
+        { code: "F10 09", crisis: "Bury this card." }),
+    new CourtCard(347, "Planet-Eater Loose", "vox", null, 0,
+        "When Secured: Roll 1 skirmish die for each agent on this card. With 3 or more hits, gain 3 Power, draw the bottom card of the action discard pile, and bury this card. Otherwise this card and its agents stay.",
+        { code: "F11 11", crisis: "Roll the event die again. The same symbol: place a Broken World token on the rolled planet and resolve Breaking Worlds." }),
+    new CourtCard(348, "Blight Purge", "vox", null, 0,
+        "When Secured: Gain 2 Power for each Blight Trophy you have. Return your Rivals' Blight Trophies to the supply. Discard this card.",
+        { code: "F13 07", crisis: "Each player gains 2 Power for each Blight Trophy they have. Bury this card." }),
+    new CourtCard(349, "Blight Panic", "vox", null, 0,
+        "When Secured: Destroy all damaged Blight in a cluster with your Loyal pieces, taking them as Trophies. Bury this card.",
+        { code: "F13 10", crisis: "In turn order, each player returns 1 Loyal agent from the Court for each Blight at a Loyal building or Flagship of theirs. Bury this card." }),
+    new CourtCard(350, "Itinerant Empaths", "vox", null, 0,
+        "When Secured: Gain Psionics up to your number of empty resource slots. Discard this card.",
+        { code: "F14 06", crisis: "The player with the least Power gains Psionics up to their number of empty resource slots. Discard this card." }),
+    new CourtCard(360, "Feast Day", "vox", null, 0,
+        "While this is in the Court, players can't harm each other in Fiefs. When Secured: You may replace 1 Rival city that has a Seat with a Loyal city. Bury this card.",
+        { code: "F16 13", crisis: "Scrap this card and the agents on it." })
 ].concat([1, 2, 3, 4, 5, 6, 7, 8, 9].map(number => new CourtCard(350 + number, "Faithful card " + number, "vox", null, 0,
     "A Faithful action card (Faithful Cards). When Secured: Draw it into your hand.", { code: "F8 " + String(number + 3).padStart(2, "0"), faithful: number })));
 
@@ -181,7 +215,17 @@ const resolutionDecks = {
     8: { 1: { completed: player => ({ add: [[344, 1]].concat(getFaithfulLeft(player)), scrap: [[319, 1], [18, 1]] }),
             failed: player => ({ add: [[319, 1], [18, 1]].concat(getFaithfulLeft(player)), scrap: [[344, 1]] }) },
         2: { completed: { scrap: [[18, 1]] },
-            failed: { add: [[18, 1]] } } }
+            failed: { add: [[18, 1]] } } },
+    // The "B" Fates' Act II Resolutions (#284)
+    9: { 2: { completed: { add: [[345, 1]], scrap: [[321, 1]] }, failed: { add: [[321, 1]], scrap: [[345, 1]] } } },
+    10: { 2: { completed: { add: [[12, 2]], scrap: [[346, 2]] }, failed: { add: [[12, 2], [346, 2]] } } },
+    11: { 2: { completed: { scrap: [[347, 1]] }, failed: { add: [[347, 1]] } } },
+    12: { 2: { completed: { scrap: [[31, 1], [20, 1]] }, failed: { add: [[215, 1], [322, 1], [31, 1], [20, 1]] } } },
+    13: { 2: { completed: { add: [[323, 1], [324, 1], [348, 3]], scrap: [[349, 1], [105, 1]] },
+        failed: { add: [[348, 1], [349, 1], [105, 1]], scrap: [[323, 1], [324, 1], [348, 2]] } } },
+    14: { 2: { completed: { scrap: [[312, 1], [350, 2]] }, failed: { add: [[312, 1], [350, 2]] } } },
+    15: { 2: { completed: { add: [[325, 2]] }, failed: { add: [[216, 1]] } } },
+    16: { 2: { completed: { add: [[360, 2]], scrap: [[13, 1], [22, 1]] }, failed: { add: [[13, 1], [22, 1]], scrap: [[360, 2]] } } }
 };
 
 // Cards a Fate's setup shuffles into the Court deck
@@ -205,7 +249,24 @@ const actTwoResolutions = {
         failed: "Add the 2 Imperial Defectors (15-16) to the Court deck. Scrap the 2 Mass Uprisings (17-18)." },
     8: { completed: "Record the Ideals on the log. If you have The Young Light, scrap it and gain The Prophet (25); otherwise scrap The Prophet. Scrap Secret Order (26), Set Lay Doctrine (27) and Repressed Faith (28).",
         failed: "Record the Ideals on the log. Scrap the Ideal markers not on ambitions, and The Prophet. Add Secret Order to the Court deck. Replace Set Doctrine and Doctrinal Faith with Set Lay Doctrine (27) and Repressed Faith (28).",
-        swap: { from: 320, to: 213 } }
+        swap: { from: 320, to: 213 } },
+    // The "B" Fates' (#284)
+    9: { completed: "Add Call to Pilgrimage (05) to the Court deck. Scrap Portal Seekers (06). Build 1 Upgrade or Armor anywhere.",
+        failed: "Scrap Call to Pilgrimage. Add Portal Seekers (06) to the Court deck. Place the Portal token at the recorded system. Scrap the Clues and both Clue cards." },
+    10: { completed: "Gain Mind Managers (06). Add the 2 Prison Wardens (07-08) to the Court deck. Scrap the 2 Against Hegemony (09-10).",
+        failed: "Scrap Mind Managers. Add the 2 Prison Wardens (07-08) and the 2 Against Hegemony (09-10) to the Court deck. Scrap the Banners not on the map.", gain: [218] },
+    11: { completed: "Scrap Planet-Eater Loose (11). Log the pieces on the Breaking Worlds: they stay for Act III.",
+        failed: "Add Planet-Eater Loose (11) to the Court deck. Resolve the \"all 6 Fragments\" text if you haven't. Put Breaking Worlds and the 6 Hammer tokens in the supply. Scrap Planet Hammer." },
+    12: { completed: "Gain Pirate Smugglers (05). Scrap Call to Action (06) and Silver-Tongues (07). You may spend the Fuel, Material and Relics on the Hoard for Preludes; move the Hoard's resources to your board.",
+        failed: "Add Pirate Fleet (03), Pirate Smugglers (05), Call to Action (06) and Silver-Tongues (07) to the Court deck. Return the Hoard's resources.", gain: [322], loseOnFail: [215] },
+    13: { completed: "Gain Blight Fury (04). Add Blight Hunters (05), Blight Reapers (06) and the 3 Blight Purge (07-09) to the Court deck. Scrap Blight Panic (10) and Blight Looms (11).",
+        failed: "Scrap Blight Fury, Blight Hunters, Blight Reapers and 2 Blight Purge (04-08). Add 1 Blight Purge (09), Blight Panic (10) and Blight Looms (11) to the Court deck." },
+    14: { completed: "Scrap Witnesses (02), Psionic Liaisons (05) and the 2 Itinerant Empaths (06-07). Flip the Witnesses on the map to Psionic and add them to the supply.",
+        failed: "Scrap Witnesses. Add Psionic Liaisons (05) and the 2 Itinerant Empaths (06-07) to the Court deck. Scrap the Witness tokens on the map." },
+    15: { completed: "Add the 2 Arms Interests (05-06) to the Court deck.",
+        failed: "Scrap Oath of Peace. Add Arsenal Keepers (03) to the Court deck.", loseOnFail: [216] },
+    16: { completed: "Gain Warden's Levy (12). Add the 2 Feast Days (13-14) to the Court deck. Scrap Skirmishers (15) and Sworn Guardians (16).",
+        failed: "Scrap Claims of Nobility and the Seat tokens not on the map, with their Lord titles. Scrap Warden's Levy and the 2 Feast Days (12-14). Add Skirmishers (15) and Sworn Guardians (16) to the Court deck." }
 };
 
 function getResolutionRules(fate, act) {

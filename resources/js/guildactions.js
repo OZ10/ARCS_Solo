@@ -44,8 +44,9 @@ function getGuildActionOffers(player) {
         const rivalsOn = entry => getRivalAgents(entry, player).reduce((total, agents) => total + agents, 0);
         const entry = courtMarket.filter(candidate => rivalsOn(candidate) > 0 && rivalsOn(candidate) < weaponIcons).sort((a, b) => rivalsOn(b) - rivalsOn(a))[0];
         if (entry != null) {
-            offers.push({ label: labelFor("Abduct", "battle"), text: "capture the " + rivalsOn(entry) + " Rival agent" + (rivalsOn(entry) == 1 ? "" : "s") + " on " + getCourtCard(entry.number).name + " (add the captives yourself)",
-                decided: true, why: "It has " + weaponIcons + " Weapon icons, more than the Rival agents on that card." });
+            // The app moves them to its Captives, as for a human player's Abduct (guildhuman.js)
+            offers.push({ label: labelFor("Abduct", "battle"), text: "capture the " + rivalsOn(entry) + " Rival agent" + (rivalsOn(entry) == 1 ? "" : "s") + " on " + getCourtCard(entry.number).name + " (the app makes them its Captives)",
+                decided: true, why: "It has " + weaponIcons + " Weapon icons, more than the Rival agents on that card.", abduct: entry.number });
         }
     } else if (holds("Abduct") && can("battle") && weaponIcons >= 2) {
         const chasingTyrant = isAmbitionInPlay("tyrant") && isChasingAmbition(player, "tyrant");
