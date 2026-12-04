@@ -351,11 +351,10 @@ function applySteal() {
 function chooseCrisesOrEdicts() {
     const player = roundEvent.player;
     if (!player.isHuman) {
-        // A bot that's First Regent governs; an Outlaw pays nothing to the Empire, so lets the Crises hit its Rivals
-        roundEvent.choice = isFirstRegent(player) ? "edicts" : "crises";
-        roundEvent.choiceNote = "Player " + player.number + " (bot) chooses " + (roundEvent.choice == "edicts"
-            ? "the <b>Edicts</b>: as First Regent, it governs the Empire."
-            : "the <b>Crises</b>: " + (isRegent(player) ? "it isn't First Regent, so the Edicts would only take from it." : "as an Outlaw it pays nothing to the Empire, and the Crises hit everyone."));
+        // From the board (#259): what each would do to it and to its Rivals
+        const decision = getCouncilChoice(player);
+        roundEvent.choice = decision.choice;
+        roundEvent.choiceNote = "Player " + player.number + " (bot) chooses the <b>" + (decision.choice == "edicts" ? "Edicts" : "Crises") + "</b>: " + decision.reason + ".";
         showCouncilSummary();
         return;
     }
@@ -372,6 +371,198 @@ function showCouncilSummary() {
     const steps = [roundEvent.summitNote, roundEvent.titleNote, roundEvent.choiceNote].map(note => "<div class=\"setstep\"><span class=\"setnum\">&#10003;</span><span>" + note + "</span></div>").join("");
     showCampaignWindow(getRoundEventTitle(), getRoundEventIntro() + "<div class=\"turnsection\">" + steps + "</div>"
         + "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" onclick=\"" + (roundEvent.choice == "edicts" ? "startEdicts()" : "startCrises()") + "\">OK: resolve the " + (roundEvent.choice == "edicts" ? "Edicts" : "Crises") + "</button>", player, true);
+}
+
+// A bot's choice at the Council (#259): the Crises or the Edicts, from the board. Each side adds up
+// what it would do to the bot against what it would do to its Rivals (the leader counts more). The
+// Court Crises' dice aren't rolled yet, so those that use them count by their chances. A Crisis the
+// app can't foresee counts nothing. Close calls keep the old rule: the First Regent governs
+
+const councilWeights = {
+    destroyed: 1, damaged: 0.4, imperial: 0.3, rival: 0.5, leader: 1,
+    resource: [0.4, 0.8, 1.2], rivalResource: 0.4,
+    empireFallsFirst: 3, empireFallsRegent: 1.5, empireFallsOutlaw: 0.5, defectorShip: 0.6,
+    demand: [0.4, 0.8, 1.2], favor: 0.4, weapon: [0.2, 0.5, 1], foundry: 0.3, firstRegentGain: 0.5,
+    closeCall: 0.3
+};
+
+function getCouncilChoice(player) {
+    const crises = getCrisesFactors(player);
+    const edicts = getEdictsFactors(player);
+    const sum = factors => factors.reduce((total, factor) => total + factor.value, 0);
+    const crisesValue = sum(crises), edictsValue = sum(edicts);
+    // The biggest reason for the side it picks: good on that side, or bad on the other
+    const reasonFor = (mine, other) => mine.filter(factor => factor.value > 0).concat(other.filter(factor => factor.value < 0).map(factor => ({ ...factor, value: -factor.value })))
+        .sort((a, b) => b.value - a.value)[0];
+    if (Math.abs(crisesValue - edictsValue) < councilWeights.closeCall) {
+        const choice = isFirstRegent(player) ? "edicts" : "crises";
+        return { choice: choice, crises: crisesValue, edicts: edictsValue,
+            reason: (choice == "edicts" ? "as First Regent, it governs the Empire" : isRegent(player) ? "it isn't First Regent, so the Edicts would mostly serve someone else" : "as an Outlaw it pays nothing to the Empire")
+                + (crises.length + edicts.length > 0 ? " (neither would change much for it)" : "") };
+    }
+    const choice = crisesValue > edictsValue ? "crises" : "edicts";
+    const reason = choice == "crises" ? reasonFor(crises, edicts) : reasonFor(edicts, crises);
+    return { choice: choice, crises: crisesValue, edicts: edictsValue, reason: reason != null ? reason.text : "it comes out better for it" };
+}
+
+function getRivalWeight(player, rival) {
+    return rival === getLeader(player) ? councilWeights.leader : councilWeights.rival;
+}
+
+function addHitLoss(into, outcome) {
+    // From hitPieces: ships destroyed, and fresh ones left damaged (hits turn fresh ones damaged
+    // first, then destroy damaged ones, so those destroyed beyond the damaged ones were fresh)
+    const destroyed = outcome.before.fresh + outcome.before.damaged - outcome.after.fresh - outcome.after.damaged;
+    into.destroyed += destroyed;
+    into.damaged += Math.max(outcome.before.fresh - outcome.after.fresh - Math.max(destroyed - outcome.before.damaged, 0), 0);
+}
+
+function getBlightLosses() {
+    // What the Blight Crises would do, without changing the board (board.js applyBlightCrises):
+    // { imperial: { destroyed, damaged }, players: { number: { destroyed, damaged } } }
+    const result = { imperial: { destroyed: 0, damaged: 0 }, players: {} };
+    const add = addHitLoss;
+    getSystemIds().filter(hasBlight).forEach(id => {
+        const system = getSystem(id);
+        const hits = system.blight.fresh * 3 + system.blight.damaged;
+        const imperial = hitPieces({ ...system.imperial }, hits);
+        add(result.imperial, imperial);
+        if (imperial.left == 0) { return; }
+        Object.keys(system.ships).map(Number).forEach(number => {
+            result.players[number] = result.players[number] || { destroyed: 0, damaged: 0 };
+            add(result.players[number], hitPieces({ ...getShips(id, number) }, imperial.left));
+        });
+    });
+    return result;
+}
+
+function getCrisesFactors(player) {
+    // What the Crises would do: [{ value, text }], good for it positive
+    const w = councilWeights;
+    const factors = [];
+    const rivals = players.filter(other => other !== player);
+    const name = other => "Player " + other.number;
+    const ships = count => count + " ship" + (count == 1 ? "" : "s");
+    // The Blight Crises: exactly, from the board
+    const blight = getBlightLosses();
+    const loss = item => item == null ? 0 : item.destroyed * w.destroyed + item.damaged * w.damaged;
+    const own = blight.players[player.number];
+    if (loss(own) > 0) { factors.push({ value: -loss(own), text: "the Blight would hit " + ships(own.destroyed + own.damaged) + " of its own" }); }
+    rivals.forEach(rival => {
+        const theirs = blight.players[rival.number];
+        if (loss(theirs) > 0) { factors.push({ value: loss(theirs) * getRivalWeight(player, rival), text: "the Blight would hit " + ships(theirs.destroyed + theirs.damaged) + " of " + name(rival) + "'s" }); }
+    });
+    const imperialLoss = loss(blight.imperial);
+    if (imperialLoss > 0) {
+        factors.push({ value: (isRegent(player) ? -1 : 1) * imperialLoss * w.imperial,
+            text: isRegent(player) ? "it would keep the Empire's ships from the Blight" : "the Blight would hit " + (blight.imperial.destroyed + blight.imperial.damaged) + " Imperial ships" });
+    }
+    // Merchant League's Crisis: the resources on it are discarded
+    players.filter(holdsMerchantLeague).forEach(holder => {
+        const league = getLeague(holder);
+        const count = Object.values(league).reduce((total, value) => total + value, 0);
+        if (count == 0) { return; }
+        if (holder === player) {
+            const value = Object.entries(league).reduce((total, [resource, value]) => total + value * w.resource[getResourceNeed(player, resource)], 0);
+            factors.push({ value: -value, text: "it would keep the " + count + " resource" + (count == 1 ? "" : "s") + " on its Merchant League" });
+        } else {
+            factors.push({ value: count * w.rivalResource * getRivalWeight(player, holder), text: "the Crises would discard the " + count + " resource" + (count == 1 ? "" : "s") + " on " + name(holder) + "'s Merchant League" });
+        }
+    });
+    const inCourt = number => courtMarket.some(entry => entry.number == number);
+    // Extortion: for each resource type, whoever has the most (all of them, if tied) discards 1
+    if (inCourt(334)) {
+        preludeResources.forEach(resource => {
+            const most = Math.max(...players.map(other => other[resource + "Value"] || 0));
+            if (most == 0) { return; }
+            players.filter(other => (other[resource + "Value"] || 0) == most).forEach(other => {
+                if (other === player) { factors.push({ value: -w.resource[getResourceNeed(player, resource)], text: "Extortion would take 1 " + preludeResourceNames[resource] + " from it" }); }
+                else { factors.push({ value: w.rivalResource * getRivalWeight(player, other), text: "Extortion would take 1 " + preludeResourceNames[resource] + " from " + name(other) }); }
+            });
+        });
+    }
+    // Empire Falls: if ▲ is rolled (1 in 3), all Regents become Outlaws
+    if (inCourt(330)) {
+        const regents = rivals.filter(isRegent).length;
+        if (isRegent(player)) { factors.push({ value: -(isFirstRegent(player) ? w.empireFallsFirst : w.empireFallsRegent) / 3, text: "Empire Falls could make it an Outlaw" + (isFirstRegent(player) ? " and end its time as First Regent" : "") }); }
+        else if (regents > 0) { factors.push({ value: regents * w.empireFallsOutlaw / 3, text: "Empire Falls could make its Rivals Outlaws too" }); }
+    }
+    // Navy Reprisal: each Imperial ship hits 1 ship of each Outlaw in its system
+    if (inCourt(332)) {
+        players.filter(other => !isRegent(other)).forEach(outlaw => {
+            const hit = { destroyed: 0, damaged: 0 };
+            getSystemIds().forEach(id => {
+                const imperial = getImperial(id).fresh + getImperial(id).damaged;
+                const theirs = getShips(id, outlaw.number);
+                if (imperial == 0 || theirs.fresh + theirs.damaged == 0) { return; }
+                addHitLoss(hit, hitPieces({ ...theirs }, imperial));
+            });
+            if (loss(hit) == 0) { return; }
+            if (outlaw === player) { factors.push({ value: -loss(hit), text: "Navy Reprisal would hit " + ships(hit.destroyed + hit.damaged) + " of its own" }); }
+            else { factors.push({ value: loss(hit) * getRivalWeight(player, outlaw), text: "Navy Reprisal would hit " + ships(hit.destroyed + hit.damaged) + " of " + name(outlaw) + "'s" }); }
+        });
+    }
+    // Imperial Defectors: in the rolled cluster (1 in 6), the earliest Outlaw's ships replace the Imperial ships
+    if (inCourt(333)) {
+        const outlaw = getTurnOrder().find(other => !isRegent(other));
+        const imperial = getSystemIds().reduce((total, id) => total + getImperial(id).fresh + getImperial(id).damaged, 0);
+        if (outlaw != null && imperial > 0) {
+            const expected = imperial / mapClusterCount;
+            if (outlaw === player) { factors.push({ value: expected * w.defectorShip, text: "Imperial Defectors could turn Imperial ships into its own" }); }
+            else {
+                factors.push({ value: -expected * w.defectorShip * getRivalWeight(player, outlaw), text: "Imperial Defectors could turn Imperial ships into " + name(outlaw) + "'s" });
+                if (isRegent(player)) { factors.push({ value: -expected * w.imperial, text: "Imperial Defectors could cost the Empire ships" }); }
+            }
+        }
+    }
+    return factors;
+}
+
+function getEdictsFactors(player) {
+    // What the Edicts would do: Govern the Imperial Reach (its Demand and Action) and the Fates' Edicts
+    const w = councilWeights;
+    const factors = [];
+    const firstRegent = campaign.firstRegent != null ? getPlayer(campaign.firstRegent) : null;
+    if (firstRegent != null) {
+        const policy = policyNames[campaign.policy];
+        if (firstRegent === player) {
+            // It governs: what it would choose (enforce now, or change for later)
+            const value = Math.max(getPolicyValue(player, campaign.policy).value, 0);
+            if (value > 0) { factors.push({ value: value, text: "as First Regent, it would enforce " + policy.replace(/^A /, "a ") }); }
+        } else {
+            // The First Regent's gain is a Rival's
+            const gain = Math.max(getPolicyValue(firstRegent, campaign.policy).value, 0);
+            if (gain > 0) { factors.push({ value: -gain * w.firstRegentGain * getRivalWeight(player, firstRegent), text: "the Edicts would serve Player " + firstRegent.number + ", the First Regent" }); }
+            if (isRegent(player)) {
+                const item = getDemandPlan().find(entry => entry.player === player);
+                if (item != null && item.kind != null) {
+                    const need = preludeResources.includes(item.kind) ? getResourceNeed(player, item.kind) : 0;
+                    factors.push({ value: -w.demand[need], text: "the Demand would take 1 " + getDemandWord(item.kind) + " from it" + (need == 2 ? ", which it needs" : "") });
+                } else if (item != null && item.favor) {
+                    factors.push({ value: -w.favor, text: "the Demand would take 1 of its agents as a Favor" });
+                }
+            }
+        }
+        // The Imperial Action for the Regents
+        if (isRegent(player)) {
+            if (campaign.policy == "peace" && getCityBonus(player) > 0) { factors.push({ value: getCityBonus(player), text: "Celebrate Regency would give it " + getCityBonus(player) + " Power" }); }
+            if (campaign.policy == "war") { factors.push({ value: w.weapon[getResourceNeed(player, "weapons")], text: "Distribute Arms would give it a Weapon" }); }
+        }
+        if (campaign.policy == "peace") {
+            players.filter(other => other !== player && isRegent(other) && other !== firstRegent && getCityBonus(other) > 0)
+                .forEach(other => factors.push({ value: -getCityBonus(other) * getRivalWeight(player, other), text: "Celebrate Regency would give Player " + other.number + " " + getCityBonus(other) + " Power" }));
+        }
+    }
+    // Use Imperial Foundries: the holder of Imperial Officers turns its ships at its starports Imperial
+    if ((campaign.edicts || []).includes(55)) {
+        const holder = players.find(other => (other.guildCards || []).includes(201));
+        if (holder === player && typeof getBotFoundries == "function") {
+            const count = getBotFoundries(player);
+            const admiral = campaign.act == 1 && hasFate(player, 7) && isRegent(player) && isWinningAnAmbition(player);
+            if (count > 0 && admiral) { factors.push({ value: count * (1 + w.foundry), text: "Use Imperial Foundries would advance its objective" }); }
+        }
+    }
+    return factors;
 }
 
 // The event and number dice (rulebook p.13, p.18). Each face of the event die has the Crisis or
