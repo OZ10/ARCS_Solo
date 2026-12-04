@@ -487,7 +487,7 @@ function setTitle(playerNumber, title) {
 }
 
 function applyTitle(playerNumber, title) {
-    // Change a title without a window (a bot's Parade Fleets)
+    // Change a title without a window (Parade Fleets, Command Chaos)
     campaign.players[playerNumber].title = title;
     if (title == "outlaw") { buryOutlawCards(getPlayer(playerNumber)); }
     // An Outlaw can't be First Regent: the tile passes to the Regent with the most Power (rulebook p.16)

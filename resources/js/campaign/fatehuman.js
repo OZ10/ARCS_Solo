@@ -16,6 +16,7 @@ const fateCardActions = [
     ["revolt", "Incite Revolt", "battle", 2, [3]],
     ["portal", "Use the Portal", "move", 9, [3]],
     ["awaken", "Awaken", "influence", 5, [1]],
+    ["teach", "Teach", "influence", 8, [1]],
     ["banner", "Plant a Banner", "prelude", 10, [2, 3]],
     ["witness", "Take a Witness", "prelude", 14, [2]],
     ["pilgrims", "Move Pilgrims", "prelude", 9, [3]],
@@ -70,6 +71,17 @@ function getFatePlaces(player, kind) {
             const systems = getSystemIds().filter(id => has(id, ["golem"]) && controls(id));
             return systems.length == 0 ? [] : [{ where: { kind: "fate:awaken", systems: systems }, label: systems.map(getSystemName).join(" and "), sub: "Take the Golems you control onto Golem Hearth" }];
         }
+        case "teach": {
+            // Spreading the Faith: the top Faithful card onto a Guild card in the Court whose suit
+            // matches a planet with your Loyal city (campaign/fatebots.js)
+            const top = getCampaignPlayer(player).faithfulTop || 0;
+            const suits = getLoyalCitySuits(player);
+            if (top == 0 || suits.length == 0) { return []; }
+            const targets = getTeachTargets(player);
+            const sub = "Faithful card " + top + " attached · then scrap the bottom non-Event card of the action discard pile";
+            if (targets == null) { return [{ where: { kind: "fate:teach", to: null }, label: "A " + suits.map(resource => preludeResourceNames[resource]).join(" or ") + " Guild card in the Court", sub: sub }]; }
+            return targets.map(entry => ({ where: { kind: "fate:teach", to: entry.number }, label: getCourtCard(entry.number).name, sub: sub }));
+        }
         default:
             return [];
     }
@@ -120,7 +132,8 @@ function confirmFateAction(kind, index) {
     if (option == null || action == null) { return; }
     // Awaken: which Golems they are first (the user's mock-up A)
     if (kind == "awaken" && option.where.types == null) { awakenPick = { index: index, types: [] }; renderAwakenPick(); return; }
-    applyFateBoardStep(player, option.where);
+    if (kind == "teach") { applyTeach(player, option.where.to); }
+    else { applyFateBoardStep(player, option.where); }
     // What the card gives besides the board: a Bunker's Captive, a Witness's Psionic
     if (kind == "bunker") { setPlayerResource(player, "captives", (player.captivesValue || 0) + 1); }
     if (kind == "witness") { setPlayerResource(player, "psionics", player.psionicsValue + 1); }

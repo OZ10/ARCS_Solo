@@ -22,8 +22,11 @@ function getResourceSupply(resource) {
     // What's left to take: every token not held by a player, nor by the Imperial Trust in a campaign
     // (#273: it gained a Fuel when the Trust held the last ones). With 2 players some are out of play
     // on the ambitions, so this can be too high, but the Tax question still catches that
-    const trust = typeof campaignMode != "undefined" && campaignMode && typeof campaign != "undefined" && campaign != null && campaign.trust != null ? (campaign.trust[resource] || 0) : 0;
-    return Math.max(resourceTokens - trust - players.reduce((total, player) => total + player[resource + "Value"], 0), 0);
+    const inCampaign = typeof campaignMode != "undefined" && campaignMode && typeof campaign != "undefined" && campaign != null;
+    const trust = inCampaign && campaign.trust != null ? (campaign.trust[resource] || 0) : 0;
+    // Merchant League's frozen resources are out of the supply too
+    const league = inCampaign && campaign.players != null ? Object.values(campaign.players).reduce((total, state) => total + (state != null && state.league != null ? (state.league[resource] || 0) : 0), 0) : 0;
+    return Math.max(resourceTokens - trust - league - players.reduce((total, player) => total + player[resource + "Value"], 0), 0);
 }
 
 function getCaptureTaxCities(player) {

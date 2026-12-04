@@ -61,7 +61,9 @@ function getBargainChoices(player) {
 }
 
 function getHumanGuildBlock(player, kind) {
-    // Why it can't be used now, or null
+    // Why it can't be used now, or null. In a campaign, Guild Overseers first (campaign/fatebots.js)
+    const overseers = typeof getOverseersBlock == "function" ? getOverseersBlock(player) : null;
+    if (overseers != null) { return overseers; }
     if (kind == "manufacture" || kind == "synthesize") { return getEmptySlots(player) == 0 ? "no empty resource slot" : null; }
     if (kind == "pressgang" || kind == "execute") { return player.captivesValue > 0 ? null : "no Captives"; }
     if (kind == "abduct") {
@@ -184,8 +186,25 @@ function renderHumanGuild() {
         ready = state.choice != null;
         label = ready ? "Swap with Player " + state.choice : "Choose a Rival";
     } else if (state.kind == "recover") {
-        html += "<p class=\"mb-2\">Attach the topmost Guild card from the Court discard pile to a Court card with no agents on it. Add it to that card in the Court window.</p>";
-        label = "I attached it";
+        html += "<p class=\"mb-2\">Attach the topmost Guild card from the Court discard pile to a Court card with no agents on it.</p>";
+        const targets = getRecoverTargets();
+        if (!isMarketKnown()) {
+            // The Court isn't entered: on the table, then in the Court window
+            html += "<p class=\"small text-secondary mb-2\">Add it to that card in the Court window.</p>";
+            label = "I attached it";
+        } else {
+            // The top card: the one the app last saw discarded, or another (campaign/fatebots.js)
+            const cards = getRecoverCards();
+            if (!state.recoverStarted) { state.recoverStarted = true; if (getRecoverTop() != null) { state.give = getRecoverTop().number; } }
+            html += "<div class=\"turnlabel\">The top Guild card of the discard pile</div><select class=\"form-select form-select-sm mb-2\" id=\"recoverCard\" aria-label=\"The top Guild card of the discard pile\" onchange=\"chooseHumanGuildGive(this.value == '' ? null : Number(this.value))\">"
+                + "<option value=\"\">Choose&hellip;</option>" + cards.map(card => "<option value=\"" + card.number + "\"" + (state.give == card.number ? " selected" : "") + ">" + card.name + " (" + preludeResourceNames[card.resource] + ")</option>").join("") + "</select>"
+                + (getRecoverTop() != null ? "<div class=\"small text-secondary mb-2\">The app last saw " + getRecoverTop().name + " discarded.</div>" : "")
+                + "<div class=\"turnlabel\">Attach it to</div><div class=\"d-grid gap-2 mb-2\">"
+                + (targets.length > 0 ? targets.map(entry => choice("guildCard" + entry.number, getCourtCard(entry.number).name, "", "chooseHumanGuild(" + entry.number + ")", state.choice == entry.number)).join("")
+                    : "<div class=\"small text-secondary\">No Court card has no agents.</div>") + "</div>";
+            ready = state.give != null && state.choice != null;
+            label = ready ? "Attach " + getCourtCard(state.give).name : state.give == null ? "Choose the top card" : "Choose a Court card";
+        }
     } else if (state.kind == "bargain") {
         const options = getBargainChoices(player);
         html += "<p class=\"mb-2\">Choose a Court card a Rival could secure. They secure it, returning the other agents instead of capturing them.</p><div class=\"d-grid gap-2 mb-2\">"
@@ -225,7 +244,8 @@ function stepHumanGuild(field, change) {
 
 function chooseHumanGuild(choice) {
     humanGuildWindow.choice = choice;
-    humanGuildWindow.give = null;
+    // Recover keeps the chosen discard when the target changes
+    if (humanGuildWindow.kind != "recover") { humanGuildWindow.give = null; }
     renderHumanGuild();
 }
 
@@ -325,8 +345,9 @@ function confirmHumanGuild() {
         applySpy(player, { spy: rival.number });
         text += ": swapped your highest card with Player " + rival.number;
     } else if (state.kind == "recover") {
+        if (state.give != null && state.choice != null) { applyRecover(state.give, state.choice); }
         if (typeof advanceAdvocate == "function") { advanceAdvocate(player, 2, "Recover (Guild Investigators)"); }
-        text += ": a Guild card attached";
+        text += state.give != null && state.choice != null ? ": " + getCourtCard(state.give).name + " attached to " + getCourtCard(state.choice).name : ": a Guild card attached";
     } else if (state.kind == "bargain") {
         const chosen = getBargainChoices(player)[state.choice];
         if (chosen == null) { return; }

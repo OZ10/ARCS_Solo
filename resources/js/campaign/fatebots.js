@@ -189,6 +189,7 @@ registerCampaignHook("afterScoring", carryOn => {
     // What moved this chapter, and what the app needs to be told, then on. Nothing: carry straight on.
     // Acts II and III first count what they can (laterfates.js)
     applyLaterAutoObjectives();
+    applyActOneAutoObjectives();
     // Then The Dead Live's ships come back on the Twisted Passage (campaign/gatewraith.js)
     if (typeof applyDeadLive == "function") { applyDeadLive(); }
     const moved = players.filter(player => (getCampaignPlayer(player).objectiveLog || []).length > 0);
@@ -200,6 +201,16 @@ registerCampaignHook("afterScoring", carryOn => {
 });
 
 let chapterQuestions = [], chapterCarryOn = null;
+
+function applyActOneAutoObjectives() {
+    // At the end of a chapter in Act I, what the board can count. The Founder, Defy the Empire's Grip:
+    // as an Outlaw, 1 for each system it controls (the First Regent controls the Empire's)
+    if (campaign.act != 1) { return; }
+    players.filter(player => hasFate(player, 2) && !isRegent(player) && getCampaignPlayer(player).objective > 0).forEach(player => {
+        const count = getSystemsControlledBy(player.number).length;
+        if (count > 0) { advanceObjective(player, count, count + " system" + (count == 1 ? "" : "s") + " controlled as an Outlaw (Defy the Empire's Grip)"); }
+    });
+}
 
 function showChapterObjectives() {
     const moved = players.filter(player => (getCampaignPlayer(player).objectiveLog || []).length > 0);
@@ -537,23 +548,68 @@ function getSpyOffers(player, wants, can) {
         spy: rival.number, decided: low, why: low ? "Its own highest card is low." : null }];
 }
 
+// Recover (Guild Investigators): the topmost Guild card of the Court discard pile, attached to a Court
+// card with no agents. The app knows the discards it saw, latest on top (courtdeck.js)
+
+function getRecoverSeen() {
+    // The Court discards the app saw, oldest first (none without a campaign)
+    return typeof campaign != "undefined" && campaign != null ? getCourtDeck().seen.map(item => Number(item.number)) : [];
+}
+
+function getRecoverCards() {
+    // The Guild cards that could be in the discard pile, the ones the app saw discarded first, latest first
+    const seen = getRecoverSeen().slice().reverse();
+    const order = number => { const index = seen.indexOf(Number(number)); return index < 0 ? 999 : index; };
+    return getAttachableCards().slice().sort((a, b) => order(a.number) - order(b.number));
+}
+
+function getRecoverTop() {
+    // The top Guild card, if the app saw it discarded
+    const seen = getRecoverSeen();
+    const top = getRecoverCards()[0];
+    return top != null && seen.includes(Number(top.number)) ? top : null;
+}
+
+function getRecoverTargets() {
+    // Court cards with no agents (not the Imperial Council)
+    if (!isMarketKnown()) { return []; }
+    return courtMarket.filter(entry => entry.number != councilNumber && !isMarketCardClosed(entry) && Object.values(entry.agents || {}).every(count => count == 0));
+}
+
 function getRecoverOffers(player, wants, can) {
-    // Recover (Guild Investigators): worth a Move to the Advocate while it has Guild Overseers
+    // Worth a Move to the Advocate while it has Guild Overseers
     if (!(player.guildCards || []).includes(204) || !can("move")) { return []; }
     const overseers = (player.guildCards || []).includes(205);
     if (!overseers && !wants(guildActionChance.trade)) { return []; }
+    const targets = getRecoverTargets();
+    // The market is known and has no card without agents: nothing to attach to
+    if (isMarketKnown() && targets.length == 0) { return []; }
+    const top = getRecoverTop();
+    // The card it would most like to secure next: the Guild card goes with it
+    const target = targets.slice().sort((a, b) => getMarketCardValue(player, b) - getMarketCardValue(player, a))[0];
+    const why = overseers ? "With Guild Overseers, each Recover advances its objective 2." : null;
+    if (top != null && target != null) {
+        return [{ label: "Recover instead of a Move (Guild Investigators)", text: "attach " + top.name + " (the top Guild card of the Court discard pile) to " + getCourtCard(target.number).name + ". The app attaches it",
+            recover: true, recoverCard: top.number, recoverTo: target.number, decided: overseers, why: why }];
+    }
     return [{ label: "Recover instead of a Move (Guild Investigators)", text: "attach the top Guild card of the Court discard pile to a Court card with no agents. Add it to that card in the Court window",
-        recover: true, decided: overseers, why: overseers ? "With Guild Overseers, each Recover advances its objective 2." : null }];
+        recover: true, decided: overseers, why: why }];
+}
+
+function applyRecover(cardNumber, toNumber) {
+    const entry = courtMarket.find(item => item.number == toNumber);
+    if (entry == null || cardNumber == null) { return; }
+    entry.attached = (entry.attached || []).concat(Number(cardNumber));
+    SaveAllSettings();
 }
 
 registerCampaignHook("applyOffer", (player, offer) => {
     if (offer.spy != null) { applySpy(player, offer); }
-    if (offer.recover) { advanceAdvocate(player, 2, "Recover (Guild Investigators)"); }
-    if (offer.teach) {
-        const state = getCampaignPlayer(player);
-        state.faithfulTop = Math.max((state.faithfulTop || 0) - 1, 0);
-        showCampaignPanel(player);
+    if (offer.recover) {
+        if (offer.recoverCard != null) { applyRecover(offer.recoverCard, offer.recoverTo); }
+        advanceAdvocate(player, 2, "Recover (Guild Investigators)");
     }
+    if (offer.teach) { applyTeach(player, offer.teachTo); }
     if (offer.golem) {
         // Its action, then Sleeping into a Rival's slot, and the Caretaker's objective (Use the Golems)
         const golems = getGolems(player);
@@ -605,11 +661,20 @@ function isPlacedInDeclaredAmbition(player) {
     return declaredAmbitions.some(ambition => getAmbitionPlacePoints(player, ambition, ambitionResources[ambition](player)) >= 1);
 }
 
-registerCampaignHook("guildActionsBlocked", player => (player.guildCards || []).includes(205) && !isPlacedInDeclaredAmbition(player) ? true : undefined);
+function getOverseersBlock(player) {
+    // Guild Overseers: "To use actions on Guild cards, you must be in first or second place for a
+    // declared ambition" (its Guild actions and its Guild cards' Preludes). Why not, or null
+    if (typeof campaign == "undefined" || campaign == null || !(player.guildCards || []).includes(205) || isPlacedInDeclaredAmbition(player)) { return null; }
+    return "Guild Overseers: only while you're first or second for a declared ambition";
+}
+
+registerCampaignHook("guildActionsBlocked", player => getOverseersBlock(player) != null ? true : undefined);
 
 registerCampaignHook("preludeOffers", (player, offers) => {
     // The Advocate: a Guild card's Prelude that discards it advances its objective, so it's a
-    // decision. The Caretaker spends its Golems
+    // decision. Guild Overseers stops all of them unless it's placed for a declared ambition. The
+    // Caretaker spends its Golems
+    if (getOverseersBlock(player) != null) { offers = offers.filter(offer => !offer.guildCard); }
     const marked = !hasOverseers(player) ? offers : offers.map(offer => offer.discards != null && getCourtCard(offer.discards) != null
         ? { ...offer, decided: true, why: "Its objective advances 3 for a Guild card's Prelude that discards itself." } : offer);
     return marked.concat(getGolemPreludeOffers(player), getFatePreludeOffers(player));
@@ -634,7 +699,7 @@ registerCampaignHook("ambitionsScored", results => {
 
 // The Founder (Fate 2). Inspire Confidence in the Cause: while an Outlaw, 3 for each ambition it
 // wins. Defy the Empire's Grip: at the end of a chapter, if an Outlaw, 1 for each system it
-// controls (asked in the objectives window). Parade Fleets: when it declares an ambition, it may
+// controls (counted from the board, applyActOneAutoObjectives). Parade Fleets: when it declares an ambition, it may
 // place 2 fresh ships at a Free city, then a Regent may become an Outlaw
 
 registerCampaignHook("ambitionsScored", results => {
@@ -643,58 +708,142 @@ registerCampaignHook("ambitionsScored", results => {
     return undefined;
 });
 
+function getFreeCitySystems() {
+    return getSystemIds().filter(id => getBuildings(id, freeOwner, "city").length > 0);
+}
+
+function getParadeFleetSystem(player) {
+    // A bot's choice: where 2 more fresh ships give it control (Defy the Empire's Grip counts it), not
+    // where the Empire holds it anyway; then the one nearest its ships
+    const n = player.number;
+    const fresh = id => getShips(id, n).fresh;
+    const wins = id => !isEmpireControlled(id) && players.every(other => other === player || getShips(id, other.number).fresh < fresh(id) + 2);
+    const near = id => Math.min(...getSystemsWithShips(n).map(from => getSystemDistance(from, id)).concat(99));
+    return getFreeCitySystems().sort((a, b) => wins(b) - wins(a) || near(a) - near(b))[0] || null;
+}
+
+function placeParadeFleets(player, id) {
+    // 2 fresh ships from its supply, as many as it has. Returns how many
+    const count = Math.min(2, getShipSupply(player));
+    if (id == null || count <= 0) { return 0; }
+    addShips(id, player.number, count);
+    syncPanelFromBoard(player);
+    SaveAllSettings();
+    return count;
+}
+
 registerCampaignHook("ambitionDeclared", player => {
     if (!(player.guildCards || []).includes(207)) { return undefined; }
-    if (player.isHuman) {
-        showMessageToast("Parade Fleets", "You may place 2 fresh ships at a Free city" + (isRegent(player) ? ", then become an Outlaw (tap Regent on your panel)." : "."));
-        return undefined;
-    }
+    if (getFreeCitySystems().length == 0 && !isRegent(player)) { return undefined; }
+    if (player.isHuman) { queueLeaderWindow(() => showParadeFleets(player)); return undefined; }
     // A bot Founder does both: its objective needs it to be an Outlaw
-    adjustCounter(player, "shipsBoard", 2);
+    const id = getParadeFleetSystem(player);
+    const placed = placeParadeFleets(player, id);
     const leaving = isRegent(player);
     if (leaving) { applyTitle(player.number, "outlaw"); }
-    showMessageToast("Player " + player.number + ": Parade Fleets", "Places 2 fresh ships at a Free city" + (leaving ? ", and becomes an Outlaw." : "."));
+    showMessageToast("Player " + player.number + ": Parade Fleets", [placed > 0 ? "Places " + placed + " fresh ship" + (placed == 1 ? "" : "s") + " at " + getSystemName(id) + " (a Free city), on the app's board" : null,
+        leaving ? "becomes an Outlaw" : null].filter(Boolean).join(", and ") + ".");
     return undefined;
 });
 
+function showParadeFleets(player, placedAt) {
+    // A human player's Parade Fleets: the Free city for 2 fresh ships, then, as a Regent, whether to
+    // become an Outlaw
+    const regent = isRegent(player);
+    const cities = getFreeCitySystems();
+    const supply = Math.min(2, getShipSupply(player));
+    let html = "<p class=\"mb-2\">You declared an ambition: you may place 2 fresh ships at a Free city" + (regent ? ", then become an Outlaw" : "") + ".</p>";
+    if (placedAt === undefined && cities.length > 0 && supply > 0) {
+        html += "<div class=\"turnlabel\">Place " + supply + " fresh ship" + (supply == 1 ? "" : "s") + " at</div><div class=\"d-grid gap-2 mb-2\">"
+            + cities.map(id => "<button type=\"button\" class=\"btn btn-outline-secondary text-start\" id=\"paradeFleets_" + id + "\" onclick=\"chooseParadeFleets(" + player.number + ", '" + id + "')\">" + getSystemName(id) + "</button>").join("")
+            + "<button type=\"button\" class=\"btn btn-outline-secondary\" id=\"paradeFleetsNone\" onclick=\"chooseParadeFleets(" + player.number + ", null)\">No ships</button></div>";
+    } else {
+        if (placedAt) { html += "<div class=\"empirenote mb-2\">Placed at " + getSystemName(placedAt) + ", on the app's board.</div>"; }
+        html += "<div class=\"d-grid gap-2\">" + (regent ? "<button type=\"button\" class=\"btn btn-outline-secondary\" id=\"paradeFleetsOutlaw\" onclick=\"applyTitle(" + player.number + ", 'outlaw'); closeLeaderWindow()\">Become an Outlaw</button>" : "")
+            + "<button type=\"button\" class=\"btn btn-secondary\" id=\"paradeFleetsDone\" onclick=\"closeLeaderWindow()\">" + (regent ? "Stay a Regent" : "Done") + "</button></div>";
+    }
+    showLeaderWindow(player, "Parade Fleets", html);
+}
+
+function chooseParadeFleets(playerNumber, id) {
+    const player = getPlayer(playerNumber);
+    if (id != null) { placeParadeFleets(player, id); }
+    // Nothing more to ask of an Outlaw
+    if (!isRegent(player)) { closeLeaderWindow(); return; }
+    showParadeFleets(player, id);
+}
+
 function getChapterQuestions() {
     // What the objectives window asks at the end of a chapter in Act I: the Founder's systems as an
-    // Outlaw, the Golems other players spent for the Caretaker, the Believer's pips
+    // Outlaw, the Golems other players spent for the Caretaker
     if (campaign.act != 1) { return []; }
-    const founders = players.filter(player => hasFate(player, 2) && !isRegent(player) && getCampaignPlayer(player).objective > 0)
-        .map(player => ({ player: player, text: "An Outlaw: how many systems does it control?", reason: "systems controlled as an Outlaw (Defy the Empire's Grip)" }));
+    // (The Founder's systems are counted from the board: applyActOneAutoObjectives)
+    const founders = [];
     const caretakers = players.filter(player => hasFate(player, 5) && getCampaignPlayer(player).objective > 0)
         .map(player => ({ player: player, text: "How many Golems did other players spend in their Preludes this chapter?" + (player.isHuman ? " (Count your own too.)" : " (The app counted its own.)"),
             reason: "Golems spent in Preludes (Use the Golems)", multiplier: 2, othersOnly: !player.isHuman }));
-    const believers = players.filter(player => hasFate(player, 8) && getCampaignPlayer(player).objective > 0 && (getCampaignPlayer(player).wonThisChapter || 0) > 0 && getCampaignPlayer(player).faithfulTop > 0)
-        .map(player => {
-            const state = getCampaignPlayer(player);
-            return { player: player, text: "It won " + state.wonThisChapter + " ambition" + (state.wonThisChapter == 1 ? "" : "s") + ": how many action pips are on the top card of its Faithful stack (the " + state.faithfulTop + ")?",
-                reason: "action pips on its top Faithful card, for each ambition won (Spread the Good Word)", multiplier: state.wonThisChapter, believer: true };
-        });
-    return founders.concat(caretakers, believers);
+    // (The Believer's pips are known from its top Faithful card: the ambitionsScored hook)
+    return founders.concat(caretakers);
 }
 
 // The Believer (Fate 8). Spread the Good Word: for each ambition it wins, 1 for each action pip on
 // the top card of its Faithful stack, or 10 if the stack is empty. Spreading the Faith: Teach
 // instead of an Influence, taking the top card of the stack. Its stack's top card is on its panel
 
+// The action pips on each Faithful card, by its number (the cards, F8 04-12)
+const faithfulPips = [0, 4, 4, 3, 3, 3, 2, 2, 1, 1];
+
 registerCampaignHook("ambitionsScored", results => {
     results.filter(result => campaign.act == 1 && result.place == 1 && !result.player.isNeutral && hasFate(result.player, 8)).forEach(result => {
-        const state = getCampaignPlayer(result.player);
-        if ((state.faithfulTop || 0) == 0) { advanceObjective(result.player, 10, "Won " + capitalise(result.ambition) + " with its Faithful stack empty"); }
-        else { state.wonThisChapter = (state.wonThisChapter || 0) + 1; }
+        const top = getCampaignPlayer(result.player).faithfulTop || 0;
+        if (top == 0) { advanceObjective(result.player, 10, "Won " + capitalise(result.ambition) + " with its Faithful stack empty"); }
+        else { advanceObjective(result.player, faithfulPips[top], "Won " + capitalise(result.ambition) + ": " + faithfulPips[top] + " action pip" + (faithfulPips[top] == 1 ? "" : "s") + " on its top Faithful card, the " + top + " (Spread the Good Word)"); }
     });
     return undefined;
 });
+
+function getLoyalCitySuits(player) {
+    // The resources of the planets with its Loyal cities
+    return [...new Set(getSystemIds().filter(id => isPlanet(id) && getBuildings(id, player.number, "city").length > 0).map(getPlanetResource).filter(resource => resource != null))];
+}
+
+function getTeachTargets(player) {
+    // Guild cards in the Court whose suit matches a planet with its Loyal city (null: the Court isn't
+    // entered in the app)
+    if (!isMarketKnown()) { return null; }
+    const suits = getLoyalCitySuits(player);
+    return courtMarket.filter(entry => !isMarketCardClosed(entry) && getCourtCard(entry.number) != null && getCourtCard(entry.number).type == "guild" && suits.includes(getCourtCard(entry.number).resource));
+}
 
 function getTeachOffers(player, wants, can) {
     // Teach: the top Faithful card goes to a Guild card in the Court matching a planet where it has a
     // city. A lower card on top means more pips for its objective
     const state = hasFate(player, 8) ? getCampaignPlayer(player) : null;
     if (state == null || !(state.faithfulTop > 0) || !can("influence") || getCityCount(player) == 0) { return []; }
-    return [{ label: "Teach instead of an Influence (Spreading the Faith)", text: "attach the top Faithful card (the " + state.faithfulTop + ") from its stack to a Guild card in the Court whose suit matches a planet with its city. If it does, scrap the bottom non-Event card of the action discard",
-        teach: true, decided: true, why: "Each card taught leaves a lower Faithful card on top, with more action pips for its objective." }];
+    const targets = getTeachTargets(player);
+    if (targets != null && targets.length == 0) { return []; }
+    const why = "Each card taught leaves a lower Faithful card on top, with more action pips for its objective.";
+    const rest = ". If it does, scrap the bottom non-Event card of the action discard pile (past Events)";
+    if (targets != null) {
+        // The card it would most like to secure itself: the Faithful card comes into its hand with it
+        const target = targets.slice().sort((a, b) => getMarketCardValue(player, b) - getMarketCardValue(player, a))[0];
+        return [{ label: "Teach instead of an Influence (Spreading the Faith)", text: "attach the top Faithful card (the " + state.faithfulTop + ") from its stack to " + getCourtCard(target.number).name + ". The app attaches it" + rest,
+            teach: true, teachTo: target.number, decided: true, why: why }];
+    }
+    return [{ label: "Teach instead of an Influence (Spreading the Faith)", text: "attach the top Faithful card (the " + state.faithfulTop + ") from its stack to a Guild card in the Court whose suit matches a planet with its city" + rest,
+        teach: true, decided: true, why: why }];
+}
+
+function applyTeach(player, toNumber) {
+    // The top Faithful card leaves the stack, onto that Court card if the app knows it
+    const state = getCampaignPlayer(player);
+    const top = state.faithfulTop || 0;
+    if (top == 0) { return; }
+    const entry = toNumber != null ? courtMarket.find(item => item.number == toNumber) : null;
+    if (entry != null) { entry.attached = (entry.attached || []).concat(350 + top); }
+    state.faithfulTop = top - 1;
+    showCampaignPanel(player);
+    SaveAllSettings();
 }
 
 // The Caretaker (Fate 5). Find the Golems: for each ambition it wins, 2 for each Golem it has. Use

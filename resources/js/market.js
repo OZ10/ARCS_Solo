@@ -89,16 +89,17 @@ function getAttachedValue(player, entry) {
     // Guild cards attached to it (Guild Investigators' Recover, #176) come with it when it's secured
     return (entry.attached || []).map(getCourtCard).filter(card => card != null).reduce((total, card) => total + marketValues.base
         + (card.resource == "weapons" ? (declaredAmbitions.includes("warlord") && isChasingAmbition(player, "warlord") ? marketValues.perNeed * 2 : 0)
-            : marketValues.perNeed * getResourceNeed(player, card.resource)), 0);
+            : card.resource == null ? 0 : marketValues.perNeed * getResourceNeed(player, card.resource)), 0);
 }
 
 function takeAttachedCards(player, entry) {
     // The Guild cards attached to a card it secured or ransacked go to its Guild row (#176)
+    // In a campaign, the Believer's Faithful action cards (Teach) go into its hand instead
     const attached = (entry.attached || []).filter(number => getCourtCard(number) != null);
-    attached.forEach(number => player.guildCards.push(number));
+    attached.filter(number => getCourtCard(number).faithful == null).forEach(number => player.guildCards.push(number));
     entry.attached = [];
     if (attached.length > 0) { showGuildCardsRow(player); }
-    return attached.map(number => getCourtCard(number).name);
+    return attached.map(number => getCourtCard(number).name + (getCourtCard(number).faithful != null ? " (into " + (player.isHuman ? "your" : "its") + " hand)" : ""));
 }
 
 function getMarketReason(player, entry) {

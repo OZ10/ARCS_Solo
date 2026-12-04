@@ -871,17 +871,19 @@ registerCampaignHook("ambitionDeclared", player => {
     // Merchant League: when it declares an ambition, it may gain any 2 resources onto it
     if (!holdsMerchantLeague(player)) { return undefined; }
     if (player.isHuman) {
-        showMessageToast("Merchant League", "You may gain any 2 resources and place them on Merchant League. Add them on its line on your panel.");
+        queueLeaderWindow(() => { leagueGain = null; showLeagueGain(player.number); });
         return undefined;
     }
-    // A bot takes what its Rivals want most, for its deals
+    // A bot takes what its Rivals want most, for its deals: 2 different ones if it can, only from
+    // what's left in the supply
     const rivals = players.filter(other => other !== player);
-    const wanted = preludeResources.filter(resource => getResourceSupply(resource) > 0)
-        .sort((a, b) => rivals.reduce((total, rival) => total + getResourceNeed(rival, b), 0) - rivals.reduce((total, rival) => total + getResourceNeed(rival, a), 0));
+    const byWant = (a, b) => rivals.reduce((total, rival) => total + getResourceNeed(rival, b), 0) - rivals.reduce((total, rival) => total + getResourceNeed(rival, a), 0);
     const league = getLeague(player);
     const taken = [];
-    for (let index = 0; index < 2 && wanted.length > 0; index++) {
-        const resource = wanted[index % wanted.length];
+    for (let index = 0; index < 2; index++) {
+        const wanted = preludeResources.filter(resource => getResourceSupply(resource) > 0).sort(byWant);
+        if (wanted.length == 0) { break; }
+        const resource = wanted.find(choice => !taken.includes(preludeResourceNames[choice])) || wanted[0];
         league[resource] = (league[resource] || 0) + 1;
         taken.push(preludeResourceNames[resource]);
     }
@@ -890,6 +892,44 @@ registerCampaignHook("ambitionDeclared", player => {
     if (taken.length > 0) { showMessageToast("Player " + player.number + ": Merchant League", "Gains " + taken.join(" and ") + " onto Merchant League, for its deals in Summits. Take them from the supply."); }
     return undefined;
 });
+
+// A human player's Merchant League gain: any 2 resources from the supply onto the card
+
+let leagueGain = null;
+
+function showLeagueGain(playerNumber) {
+    if (leagueGain == null || leagueGain.player != playerNumber) { leagueGain = { player: playerNumber, parts: {} }; }
+    const player = getPlayer(playerNumber);
+    const total = Object.values(leagueGain.parts).reduce((sum, count) => sum + count, 0);
+    const pills = preludeResources.map(resource => {
+        const value = leagueGain.parts[resource] || 0;
+        const supply = getResourceSupply(resource);
+        return "<span class=\"dealstep" + (value > 0 ? " on" : "") + "\"><span class=\"dealicon\">" + getGameIcon(resource) + "</span><small>" + supply + " left</small>"
+            + "<button class=\"btn resourcebutton resourceminus\" type=\"button\" id=\"leagueGainMinus_" + resource + "\" onclick=\"stepLeagueGain('" + resource + "', -1)\" aria-label=\"One " + preludeResourceNames[resource] + " fewer\"><i class=\"bi bi-dash-lg\"></i></button><b>" + value + "</b>"
+            + "<button class=\"btn resourcebutton resourceplus\" type=\"button\" id=\"leagueGainPlus_" + resource + "\" onclick=\"stepLeagueGain('" + resource + "', 1)\" aria-label=\"One " + preludeResourceNames[resource] + " more\"><i class=\"bi bi-plus-lg\"></i></button></span>";
+    }).join("");
+    showLeaderWindow(player, "Merchant League", "<p class=\"mb-2\">You declared an ambition: you may gain any 2 resources from the supply and place them on Merchant League. They're frozen: you can only give them away in Summit deals.</p>"
+        + "<div class=\"dealsteps mb-2\">" + pills + "</div>"
+        + "<div class=\"d-grid gap-2\"><button type=\"button\" class=\"btn btn-primary\" id=\"leagueGainDone\" onclick=\"applyLeagueGain()\"" + (total > 0 ? "" : " disabled") + ">Place " + total + " of 2</button>"
+        + "<button type=\"button\" class=\"btn btn-outline-secondary\" id=\"leagueGainNone\" onclick=\"leagueGain = null; closeLeaderWindow()\">None</button></div>");
+}
+
+function stepLeagueGain(resource, change) {
+    const total = Object.values(leagueGain.parts).reduce((sum, count) => sum + count, 0);
+    if (change > 0 && (total >= 2 || getResourceSupply(resource) <= (leagueGain.parts[resource] || 0))) { return; }
+    leagueGain.parts[resource] = Math.max((leagueGain.parts[resource] || 0) + change, 0);
+    showLeagueGain(leagueGain.player);
+}
+
+function applyLeagueGain() {
+    const player = getPlayer(leagueGain.player);
+    const league = getLeague(player);
+    Object.entries(leagueGain.parts).forEach(([resource, count]) => { league[resource] = (league[resource] || 0) + count; });
+    leagueGain = null;
+    showCampaignPanel(player);
+    SaveAllSettings();
+    closeLeaderWindow();
+}
 
 function clearLeaguesInCrisis() {
     // Merchant League's Crisis: discard all resources on it
@@ -928,16 +968,18 @@ function magnateDealt(from, to, given, received) {
 }
 
 function magnateExport(bot) {
-    // Export to the Galactic Core: once a Summit, 3 resources it doesn't need
-    if (!isMagnate(bot) || (roundEvent.exported || []).includes(bot.number)) { return; }
+    // Export to the Galactic Core: each 3 resources it doesn't need. The card allows it any number
+    // of times in one Summit
+    if (!isMagnate(bot)) { return; }
     const spare = [];
     preludeResources.filter(resource => getResourceNeed(bot, resource) == 0).sort((a, b) => bot[b + "Value"] - bot[a + "Value"])
         .forEach(resource => { for (let count = 0; count < bot[resource + "Value"]; count++) { spare.push(resource); } });
-    if (spare.length < magnateValues.exportAt) { return; }
-    const exported = spare.slice(0, magnateValues.exportAt);
+    const times = Math.floor(spare.length / magnateValues.exportAt);
+    if (times == 0) { return; }
+    const exported = spare.slice(0, times * magnateValues.exportAt);
     exported.forEach(resource => setPlayerResource(bot, resource, bot[resource + "Value"] - 1));
     roundEvent.exported = (roundEvent.exported || []).concat(bot.number);
-    advanceObjective(bot, 2, "Exported 3 resources (Export to the Galactic Core)");
+    advanceObjective(bot, 2 * times, "Exported " + exported.length + " resources (Export to the Galactic Core)");
     const counts = {};
     exported.forEach(resource => { counts[resource] = (counts[resource] || 0) + 1; });
     const named = Object.entries(counts).map(([resource, count]) => getDealLabel(resource, count));

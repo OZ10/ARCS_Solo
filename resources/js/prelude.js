@@ -585,7 +585,8 @@ function getPreludeOffers(player) {
             decided: true, why: "A Catapult from its Flagship, once a turn in its prelude: it costs nothing and uses none of its actions." });
     }
 
-    // The bot's own Guild cards
+    // The bot's own Guild cards. Tagged, as Guild Overseers can stop them (campaign/fatebots.js)
+    const guildFrom = offers.length;
     const discard = (card, text, extras) => offers.push(Object.assign({ label: "Discard " + card.name, text: text, discards: card.number }, extras));
 
     // Lattice Spies: seize the initiative, unless it has it or it's been seized this turn. Decided
@@ -694,6 +695,7 @@ function getPreludeOffers(player) {
             }
         });
     }
+    offers.slice(guildFrom).forEach(offer => { offer.guildCard = true; });
 
     // Lore in its prelude (leaderrules.js). In a campaign, a Fate can make some of them decisions (campaignhooks.js)
     const all = offers.concat(getLorePreludeOffers(player, () => true, available));
@@ -1044,8 +1046,10 @@ function getPreludeHtml(player) {
             + options.map(pay => button(getGameIcon(pay) + " " + preludeResourceNames[pay] + ((player.outraged || []).includes(pay) ? " <small class=\"opacity-75\">(Outraged)</small>" : ""), "spendPrelude('" + resource + "', '" + pay + "')", "btn-outline-secondary")).join("")
             + button("Cancel", "choosePreludePay(null)", "btn-link") + "</div>";
     });
-    const guildRows = getGuildPreludeOptions(player).map(option => getTurnRow("<i class=\"bi bi-person-vcard\"></i>", option.card.name + ": " + option.text, option.note,
-        option.use != null ? button("Use", "useGuildPrelude(" + option.card.number + ")", "btn-outline-primary") : ""));
+    // In a campaign, Guild Overseers can stop them (campaign/fatebots.js)
+    const overseers = typeof getOverseersBlock == "function" ? getOverseersBlock(player) : null;
+    const guildRows = getGuildPreludeOptions(player).map(option => getTurnRow("<i class=\"bi bi-person-vcard\"></i>", option.card.name + ": " + option.text, overseers || option.note,
+        option.use != null && overseers == null ? button("Use", "useGuildPrelude(" + option.card.number + ")", "btn-outline-primary") : ""));
     // Your Lore cards' preludes (lorehuman.js)
     const loreRows = (typeof getHumanLorePreludeRows == "function" ? getHumanLorePreludeRows(player) : [])
         // Slipstream Drive (campaign/flagships.js)
