@@ -78,9 +78,9 @@ function getFatePlaces(player, kind) {
             const suits = getLoyalCitySuits(player);
             if (top == 0 || suits.length == 0) { return []; }
             const targets = getTeachTargets(player);
-            const sub = "Faithful card " + top + " attached · then scrap the bottom non-Event card of the action discard pile";
-            if (targets == null) { return [{ where: { kind: "fate:teach", to: null }, label: "A " + suits.map(resource => preludeResourceNames[resource]).join(" or ") + " Guild card in the Court", sub: sub }]; }
-            return targets.map(entry => ({ where: { kind: "fate:teach", to: entry.number }, label: getCourtCard(entry.number).name, sub: sub }));
+            // The window's intro says what happens (showFateAction), so each button is just the card
+            if (targets == null) { return [{ where: { kind: "fate:teach", to: null }, label: "A " + suits.map(resource => preludeResourceNames[resource]).join(" or ") + " Guild card in the Court", sub: "" }]; }
+            return targets.map(entry => { const card = getCourtCard(entry.number); return { where: { kind: "fate:teach", to: entry.number }, label: card.name, icon: card.resource, sub: "" }; });
         }
         default:
             return [];
@@ -118,8 +118,12 @@ function showFateAction(kind) {
     if (kind == "clue") { showClueWindow(player); return; }
     const places = getFatePlaces(player, kind);
     fateWindowPlaces = places;
-    showLeaderWindow(player, action[1], "<p class=\"mb-2\">Choose where:</p><div class=\"d-grid gap-2 mb-2\">"
-        + places.map((option, index) => "<button type=\"button\" class=\"btn btn-outline-secondary text-start " + (option.where.system != null ? getSystemBarClass(option.where.system) : "") + "\" id=\"fatePlace" + index + "\" onclick=\"confirmFateAction('" + kind + "', " + index + ")\">" + option.label + "<small class=\"d-block text-secondary\">" + option.sub + "</small></button>").join("")
+    const intro = kind == "teach"
+        ? "<p class=\"mb-2\">Attach <b>Faithful card " + getCampaignPlayer(player).faithfulTop + "</b> to a Guild card whose suit matches a planet with your Loyal city. Then the app scraps the bottom non-Event card of the action discard pile.</p><div class=\"turnlabel\">Attach it to</div>"
+        : "<p class=\"mb-2\">Choose where:</p>";
+    showLeaderWindow(player, action[1], intro + "<div class=\"d-grid gap-2 mb-2\">"
+        + places.map((option, index) => "<button type=\"button\" class=\"btn btn-outline-secondary text-start " + (option.where.system != null ? getSystemBarClass(option.where.system) : "") + "\" id=\"fatePlace" + index + "\" onclick=\"confirmFateAction('" + kind + "', " + index + ")\">"
+            + (option.icon ? getGameIcon(option.icon) + " " : "") + option.label + (option.sub ? "<small class=\"d-block text-secondary\">" + option.sub + "</small>" : "") + "</button>").join("")
         + "</div><button type=\"button\" class=\"btn btn-link w-100\" onclick=\"closeLeaderWindow()\">Don't</button>");
 }
 
