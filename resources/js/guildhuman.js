@@ -298,18 +298,15 @@ function confirmHumanGuild() {
         if (getAbductCards(player) != null) {
             const entry = courtMarket.find(item => item.number == state.choice);
             if (entry == null) { return; }
-            let captured = 0;
-            players.filter(other => other !== player).forEach(rival => {
-                const agents = getMarketAgents(entry, rival);
-                if (agents > 0) { entry.agents[rival.number] = 0; rival.agentsCaptive = (rival.agentsCaptive || 0) + agents; captured += agents; }
-            });
-            add(player, "captives", captured);
+            // The same as a bot's Abduct (market.js), with the campaign's count of who was captured
+            const captured = captureCourtAgents(player, entry.number);
             text += ": " + captured + " from " + getCourtCard(entry.number).name;
         } else {
             const count = sumOf(state.whose);
             if (count == 0) { return; }
             Object.entries(state.whose).forEach(([number, agents]) => { const rival = getPlayer(Number(number)); if (rival != null) { rival.agentsCaptive = (rival.agentsCaptive || 0) + agents; } });
             add(player, "captives", count);
+            runCampaignHook("agentsCaptured", player, state.whose);
             text += ": " + count + " Captive" + (count == 1 ? "" : "s");
         }
     } else if (state.kind == "trade") {

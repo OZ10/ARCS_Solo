@@ -820,6 +820,8 @@ function applyPrelude(player, offers) {
         Object.entries(offer.costs || {}).forEach(([resource, amount]) => setPlayerResource(player, resource, player[resource + "Value"] - amount));
         Object.entries(offer.gains || {}).forEach(([resource, amount]) => setPlayerResource(player, resource, player[resource + "Value"] + amount));
         if (offer.discards != null) { player.guildCards = player.guildCards.filter(number => number != offer.discards); }
+        // Abduct (Court Enforcers) with the market known: the Rival agents become its Captives (market.js)
+        if (offer.abduct != null) { captureCourtAgents(player, offer.abduct); }
         applyLorePrelude(player, offer);
         // A campaign's Fate offers (campaignhooks.js)
         runCampaignHook("applyOffer", player, offer);

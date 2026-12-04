@@ -137,9 +137,32 @@ function hasNoAgents(player) {
 
 function recordCapturedAgents(entry, player, kind) {
     // The Rival agents on a card it took are now held by it, as Captives or Trophies (#123)
+    const byRival = {};
     players.filter(other => other !== player).forEach(other => {
         other[kind] = (other[kind] || 0) + getMarketAgents(entry, other);
+        if (getMarketAgents(entry, other) > 0) { byRival[other.number] = getMarketAgents(entry, other); }
     });
+    // A campaign objective can advance for agents captured (the Admiral's Dominate Rival Regents)
+    if (kind == "agentsCaptive") { runCampaignHook("agentsCaptured", player, byRival); }
+}
+
+function captureCourtAgents(player, number) {
+    // Abduct (Court Enforcers): capture all Rival agents on a Court card. Returns how many
+    const entry = courtMarket.find(item => item.number == number);
+    if (entry == null) { return 0; }
+    const byRival = {};
+    let captured = 0;
+    players.filter(other => other !== player).forEach(rival => {
+        const agents = getMarketAgents(entry, rival);
+        if (agents == 0) { return; }
+        entry.agents[rival.number] = 0;
+        rival.agentsCaptive = (rival.agentsCaptive || 0) + agents;
+        byRival[rival.number] = agents;
+        captured += agents;
+    });
+    adjustCounter(player, "captives", captured);
+    runCampaignHook("agentsCaptured", player, byRival);
+    return captured;
 }
 
 function getCardsToInfluence(player) {
