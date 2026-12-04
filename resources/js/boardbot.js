@@ -656,7 +656,8 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
         // A campaign: more willing to leave buildings unguarded, to chase its Fate and ambitions while
         // its Rivals do the same (the user, #259). One of its own ships stays on a city when it has more
         // than one there; none on other buildings. A city a Rival fleet threatens is defended separately
-        if (campaignMode) { return getBuildings(from, player.number, "city").length > 0 && fresh > 1 ? 1 : 0; }
+        // Settlers on an open planet stay, as many as it sent there to build: only the extra ships go (#281)
+        if (campaignMode) { return Math.max(getBuildings(from, player.number, "city").length > 0 && fresh > 1 ? 1 : 0, getSettlerCount(player, from)); }
         if (getBuildings(from, player.number, "city").length > 0) { return Math.min(fresh, Math.max(1, reach[from] > 0 ? reach[from] + 1 : 0)); }
         return holdsLoot && getBuildings(from, player.number).length > 0 && fresh > 1 ? 1 : 0;
     };
@@ -821,6 +822,15 @@ function isSettledSpot(player, id) {
     // A campaign: ships sent out to open space (#259) stay until they've built there, as many as it sent
     const settlers = getBuildings(id, player.number).length == 0 ? getExpansionNeed(id) : 2;
     return isPlanet(id) && getEmptySlotCount(id) > 0 && !hasRivalPlayerPieces(id, player) && ships.fresh + ships.damaged > 0 && ships.fresh + ships.damaged <= settlers;
+}
+
+function getSettlerCount(player, id) {
+    // A campaign: of a bigger group on an open planet it hasn't built on yet, the fresh ships that stay
+    // to build there, as many as it would send (#281: 3 ships at 2h, one more than it needed, all went
+    // on to the next open planet each turn and never built). 0 anywhere else
+    // A Free building there doesn't stop it building in the empty slot
+    if (!campaignMode || !isPlanet(id) || getEmptySlotCount(id) == 0 || getRivalShipCount(id, player.number) > 0 || isControlledByOther(id, player.number) || getBuildings(id, player.number).length > 0) { return 0; }
+    return Math.min(getShips(id, player.number).fresh, getExpansionNeed(id));
 }
 
 function getMoveWhy(where) {

@@ -528,6 +528,15 @@ function getTurnPlan(player) {
     setFleetFromBoard(player);
     // A Battle needs a Rival it can fight this turn (#188): who it wants to fight; can it, sharing a
     // system now, or with a Move first; if not, anyone else it can; and only at good odds
+    // A campaign's target needs a Move first if its ships aren't there yet (#282)
+    if (chosen.some(pick => pick.action == "battle") && player.campaignTarget) {
+        chosen = keepCampaignTargetReachable(player, chosen, available, preludeSpent);
+        // The target gone: its Battles' reasons are against a Rival now, or none, and they go if there's none
+        if (!player.campaignTarget) {
+            scores.battle = getActionPlanScore(player, "battle", focus);
+            chosen = chosen.map(pick => pick.action == "battle" && /with a Weapon|Bargain/.test(pick.reason || "") == false ? { ...pick, reason: scores.battle.reason || "" } : pick);
+        }
+    }
     if (chosen.some(pick => pick.action == "battle") && !player.campaignTarget) {
         chosen = makeBattleReachable(player, chosen, available, scores, preludeSpent);
     }
@@ -619,6 +628,27 @@ function getTurnPlan(player) {
         }
         return { action: pick.action, text: name + (reason ? " (" + reason + ")" : ""), tag: pick.tag || "", hints: getLeaderPlanHints(player, pick.action, details), card: details.card };
     }));
+}
+
+function keepCampaignTargetReachable(player, chosen, available, preludeSpent) {
+    // The Blight, the Free States or the Empire, chosen as its target before it chose its card
+    // (campaign/targets.js), one Move away: a Move first, from a spare action. With none to spare, as
+    // on a Pivot with one action, the target goes and its Battles are checked against its Rivals as
+    // usual (#282: a Pivot's only action was a Battle at 3a, with its ships two systems away)
+    const target = player.campaignTarget;
+    if (target == null || target.system == null || typeof getSpecialTargetNeeded != "function") { return chosen; }
+    if (getShips(target.system, player.number).fresh >= getSpecialTargetNeeded(target.system, target)) { return chosen; }
+    if (chosen.some(pick => pick.action == "move") || preludeSpent.some(offer => offer.action == "move")) { return chosen; }
+    if (hasTacticalMove(player)) { chosen.unshift({ action: "move", reason: "a free Move before the Battle (Warrior, Tactical)", tag: "" }); return chosen; }
+    if (available.includes("move")) {
+        // Not a Bargain's own steps (campaign/fatebots.js)
+        const spare = chosen.findIndex(pick => pick.action != "battle" && !/Bargain/.test(pick.reason || ""));
+        const battles = chosen.filter(pick => pick.action == "battle").length;
+        const index = spare >= 0 ? spare : battles > 1 ? chosen.findIndex(pick => pick.action == "battle") : -1;
+        if (index >= 0) { chosen[index] = { action: "move", reason: "to set up the Battle", tag: "" }; return chosen; }
+    }
+    player.campaignTarget = null;
+    return chosen;
 }
 
 function makeBattleReachable(player, chosen, available, scores, preludeSpent) {
