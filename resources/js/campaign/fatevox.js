@@ -689,9 +689,34 @@ registerCampaignHook("voxUsable", (player, card) => {
 function getGuildDiscardHtml(player, prefix, verb) {
     // Ticks for 1 Guild card to bury or discard; protected ones can't go (rulebook p.27)
     const cards = getPlayerGuildCards(player).filter(card => card != null && !card.protected);
-    if (cards.length == 0) { return "<div class=\"small text-secondary\">Player " + player.number + " has no Guild card to " + verb + ".</div>"; }
-    return "<div class=\"small mb-1\">Player " + player.number + ": tick <b>1</b> Guild card to " + verb + ".</div>"
-        + "<div data-fiasco=\"" + player.number + "\" data-over=\"1\">" + cards.map(card => "<label class=\"d-flex align-items-center gap-2 small mb-1\"><input class=\"form-check-input m-0\" type=\"checkbox\" id=\"" + prefix + card.number + "\" value=\"" + card.number + "\">" + card.name + "</label>").join("") + "</div>";
+    if (cards.length == 0) { return "<div class=\"small text-secondary\">" + getPlayerTag(player) + " has no Guild card to " + verb + ".</div>"; }
+    return "<div class=\"small mb-1\">" + getPlayerTag(player) + ": tick <b>1</b> Guild card to " + verb + ".</div>"
+        + "<div data-fiasco=\"" + player.number + "\" data-over=\"1\" data-list=\"" + prefix + "\" data-verb=\"" + verb + "\" data-title=\"" + (guildDiscardTitles[prefix] || "") + "\">" + cards.map(card => "<label class=\"d-flex align-items-center gap-2 small mb-1\"><input class=\"form-check-input m-0\" type=\"checkbox\" id=\"" + prefix + card.number + "\" value=\"" + card.number + "\" onchange=\"syncGuildDiscardTicks()\">" + card.name + "</label>").join("") + "</div>"
+        + (prefix == "pilgrimageCrisis" ? "<div class=\"small text-secondary d-none\" data-pilgrimagenone=\"" + player.number + "\">No other Guild card to discard.</div>" : "");
+}
+
+const guildDiscardTitles = { withdrawCrisis: "Guilds Withdraw", withdrawVox: "Guilds Withdraw", pilgrimageCrisis: "Call to Pilgrimage" };
+
+function syncGuildDiscardTicks() {
+    // In the Crises window, Guilds Withdraw comes first: a card ticked to bury can't also be the
+    // one Call to Pilgrimage discards. With none left, that list asks for none
+    document.querySelectorAll("#campaignBody [data-list=pilgrimageCrisis]").forEach(list => {
+        const playerNumber = list.dataset.fiasco;
+        const first = document.querySelector("#campaignBody [data-list=withdrawCrisis][data-fiasco=\"" + playerNumber + "\"]");
+        const buried = first == null ? [] : [...first.querySelectorAll("input:checked")].map(box => box.value);
+        let left = 0;
+        list.querySelectorAll("input").forEach(box => {
+            const taken = buried.includes(box.value);
+            if (taken) { box.checked = false; }
+            box.disabled = taken;
+            box.closest("label").classList.toggle("text-decoration-line-through", taken);
+            box.closest("label").classList.toggle("text-secondary", taken);
+            if (!taken) { left++; }
+        });
+        list.dataset.over = Math.min(1, left);
+        const none = document.querySelector("#campaignBody [data-pilgrimagenone=\"" + playerNumber + "\"]");
+        if (none != null) { none.classList.toggle("d-none", left > 0); }
+    });
 }
 
 function applyBotGuildDiscard(player, verb) {
@@ -757,7 +782,7 @@ function applyBlightPanicCrisis() {
         return "Player " + player.number + " has " + count + " Blight at its buildings: returns " + (returned.length > 0 ? returned.length + " agent" + (returned.length == 1 ? "" : "s") + " from " + returned.join(", ") : "no agents (none in the Court)");
     }).filter(line => line != null);
     refreshTurnSummary();
-    return lines.length > 0 ? lines.join(". ") + "." : (players.some(player => player.isHuman && getBlightPanicCount(player) > 0) ? "" : "No bot has Blight at its buildings.");
+    return lines.length > 0 ? lines.join(". ") + "." : "No bot has Blight at its buildings.";
 }
 
 function getBlightPanicHumanHtml(player) {

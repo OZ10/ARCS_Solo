@@ -299,7 +299,7 @@ function applyHumanCrisisChoices() {
     // At Done: human players' discards (Diplomatic Fiasco) and cities (Song of Freedom). false if one is missing
     for (const container of document.querySelectorAll("#campaignBody [data-fiasco]")) {
         const ticked = readHumanFiasco(container);
-        if (ticked.numbers.length != ticked.over) { showMessageToast("Diplomatic Fiasco", "Player " + ticked.player.number + ": tick " + ticked.over + " card" + (ticked.over == 1 ? "" : "s") + " to discard."); return false; }
+        if (ticked.numbers.length != ticked.over) { showMessageToast(container.dataset.title || "Diplomatic Fiasco", "Player " + ticked.player.number + ": tick " + ticked.over + " card" + (ticked.over == 1 ? "" : "s") + " to " + (container.dataset.verb || "discard") + "."); return false; }
     }
     document.querySelectorAll("#campaignBody [data-fiasco]").forEach(container => { const ticked = readHumanFiasco(container); discardGuildCards(ticked.player, ticked.numbers); });
     players.filter(player => player.isHuman).forEach(player => {
