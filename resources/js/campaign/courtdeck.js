@@ -589,6 +589,15 @@ function applyDeckSetup() {
         if (result == null) { return; }
         const from = getFate(pick.fate).name + ", " + actNames[1] + " " + (pick.completed ? "completed" : "failed");
         result.add.forEach(([number, copies]) => deck.changes.push({ number: number, copies: copies, from: from, byHand: true }));
+        // The cards its Resolution sends back into the Court deck, as the Intermission does
+        // (fatebots.js applyResolutions): Dealmakers when the Steward failed, Guild Overseers either way
+        const rules = getResolutionRules(pick.fate, 1) || {};
+        const going = (rules.lose || []).concat(pick.completed ? [] : rules.loseOnFail || []).filter(number => (player.guildCards || []).includes(number));
+        if (going.length > 0) {
+            player.guildCards = player.guildCards.filter(number => !going.includes(number));
+            showGuildCardsRow(player);
+            showMessageToast("Player " + player.number, going.map(number => getCourtCard(number).name).join(" and ") + " back into the Court deck (its " + getFate(pick.fate).name + " Resolution). Do the same on the table.");
+        }
     });
     applySetupDeck(campaign.act);
     courtDeckSetup = null;
