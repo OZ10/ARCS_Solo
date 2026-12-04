@@ -11,7 +11,7 @@
 // they are loaded as plain scripts, in order, by index.html
 
 // Those that leave the Court after their Crisis (endofround.js finishCrises)
-const fateVoxLeaving = [331, 342, 346, 350];
+const fateVoxLeaving = [331, 342, 346, 350, 334, 341, 348, 360];
 
 function mustChoose(choose, headline, reason, buttons) {
     // A When Secured that isn't optional: no "Don't" or "None"
@@ -247,7 +247,7 @@ function applyFateVoxCrises(dice) {
     if (inCourt(342)) { done[342] = applyTerrorStrike(); }
     if (inCourt(346)) { done[346] = "Bury it."; }
     if (inCourt(350)) { done[350] = applyEmpathsCrisis(); }
-    return done;
+    return Object.assign(done, applyFateVoxCrisesC(dice));
 }
 
 // When Secured: a bot's decision, or a human player's window (vox.js)
@@ -286,6 +286,390 @@ registerCampaignHook("voxUsable", (player, card) => {
         case 342: return getTerrorValue(player) > 0;
         case 346: return getHegemonyBanners(player).some(banner => banner.owner != player.number);
         case 350: return getEmpathsGain(player) > 0;
+        default: return undefined;
+    }
+});
+
+// Group C (#259, the user's mock-ups, 2026-12-04), from the scans (sheets 16, 22, 37, 43, 54, 57):
+// - 334 Extortion: steal 1 resource from a Rival / the player(s) with the most of each type discard 1
+// - 341 Golem Worship: take any Golem, Awake / each player with Golems returns 1 Loyal city
+// - 344 Plot to Kidnap: draw the highest Faithful card from the action discard pile / attach The Young
+//   Light (first, the user) or The Prophet; each player discards their highest Faithful card
+// - 345 Call to Pilgrimage: choose a suit of your Guild cards; Rivals discard all theirs of it.
+//   Protected cards stay (rulebook: they can't be removed unless named or by Outrage)
+// - 348 Blight Purge: 2 Power per Blight Trophy. The app doesn't keep Blight Trophies apart, so the
+//   counts are entered; the last ones entered are kept as a start
+// - 360 Feast Day: replace a Rival city with a Seat with your Loyal city (the Seat stays: you're Lord)
+
+function renderVoxBody(choose, card, html) {
+    // A human player's window from the mock-ups: the card's text, then the choices
+    choose("", "", []);
+    document.getElementById("guildBody").innerHTML = "<div class=\"small text-muted mb-2\">" + card.text + "</div>" + tagPlayerNames(html);
+}
+
+function voxOption(onclick, id, label, sub) {
+    return "<button type=\"button\" class=\"btn btn-outline-secondary text-start\" id=\"" + id + "\" onclick=\"" + onclick + "\">" + label
+        + (sub ? "<small class=\"d-block text-secondary\">" + sub + "</small>" : "") + "</button>";
+}
+
+// Extortion (334)
+
+function getExtortionOptions(player) {
+    // [{ rival, resource, count, value }]: what it would most like to take, from whom
+    return players.filter(rival => rival !== player).flatMap(rival => preludeResources.filter(resource => (rival[resource + "Value"] || 0) > 0)
+        .map(resource => ({ rival: rival, resource: resource, count: rival[resource + "Value"],
+            value: getResourceNeed(player, resource) + 0.3 * getResourceNeed(rival, resource) + (rival === getLeader(player) ? 0.5 : 0) })));
+}
+
+function stealExtortion(playerNumber, rivalNumber, resource) {
+    const player = getPlayer(playerNumber), rival = getPlayer(rivalNumber);
+    setPlayerResource(rival, resource, rival[resource + "Value"] - 1);
+    setPlayerResource(player, resource, (player[resource + "Value"] || 0) + 1);
+    // A bot with no room returns what it needs least (#167)
+    const room = !player.isHuman && typeof returnOverCapacity == "function" ? returnOverCapacity(player) : null;
+    players.forEach(showCampaignPanel);
+    finishVox(player, "Stole 1 " + preludeResourceNames[resource] + " from Player " + rivalNumber + "." + (room ? " " + room : "") + " Do the same on the table.");
+}
+
+function applyExtortionCrisis() {
+    const lines = [];
+    preludeResources.forEach(resource => {
+        const most = Math.max(...players.map(player => player[resource + "Value"] || 0));
+        if (most == 0) { return; }
+        players.filter(player => (player[resource + "Value"] || 0) == most).forEach(player => {
+            setPlayerResource(player, resource, most - 1);
+            lines.push("Player " + player.number + " discards 1 " + preludeResourceNames[resource]);
+        });
+    });
+    players.forEach(showCampaignPanel);
+    return lines.length > 0 ? lines.join(". ") + "." : "No one has any resources.";
+}
+
+// Golem Worship (341)
+
+function getHeldGolemList() {
+    // [{ holder, index, golem }] for every Golem a player holds
+    return players.filter(player => campaign.players[player.number] != null)
+        .flatMap(player => getGolems(player).map((golem, index) => ({ holder: player, index: index, golem: golem })));
+}
+
+function takeGolemAwake(playerNumber, holderNumber, index) {
+    const player = getPlayer(playerNumber), holder = getPlayer(holderNumber);
+    const golem = getGolems(holder)[index];
+    if (golem == null) { return; }
+    golem.awake = true;
+    if (holder !== player) {
+        getGolems(holder).splice(index, 1);
+        golem.hearth = false;
+        getGolems(player).push(golem);
+        getCampaignPlayer(holder).golems = getGolems(holder).length;
+        getCampaignPlayer(player).golems = getGolems(player).length;
+    }
+    players.forEach(showCampaignPanel);
+    finishVox(player, (holder === player ? "Flipped " + (player.isHuman ? "your " : "its ") : "Took Player " + holder.number + "'s ") + getGolemName(golem) + " Awake." + (holder === player ? "" : " Do the same on the table."));
+}
+
+function getBotGolemPick(player) {
+    // A Rival's Golem, the leader's first, Awake ones first; else its own Sleeping one to flip
+    const list = getHeldGolemList();
+    const rival = list.filter(item => item.holder !== player).sort((a, b) => (b.holder === getLeader(player)) - (a.holder === getLeader(player)) || b.golem.awake - a.golem.awake)[0];
+    return rival || list.find(item => item.holder === player && !item.golem.awake) || null;
+}
+
+function getCityToReturn(player) {
+    // The Loyal city it needs least
+    return getBoardBuildings(player.number, "city").sort((a, b) => getCityWorth(player, a.system) - getCityWorth(player, b.system))[0] || null;
+}
+
+function returnCityToBoard(player, id) {
+    removeBuilding(id, player.number, "city");
+    syncPanelFromBoard(player);
+    return "Player " + player.number + " returns their city at " + getSystemName(id) + " to their player board";
+}
+
+function applyGolemWorshipCrisis() {
+    // Bots now; human players choose in the Crises window (applyFateVoxCrisisChoices)
+    const lines = getTurnOrder().filter(player => getGolems(player).length > 0 && !player.isHuman).map(player => {
+        const city = getCityToReturn(player);
+        return city == null ? "Player " + player.number + " has Golems but no Loyal city" : returnCityToBoard(player, city.system) + " (the one it needs least)";
+    });
+    return lines.length > 0 ? lines.join(". ") + "." : (players.some(player => getGolems(player).length > 0) ? "" : "No one holds a Golem.");
+}
+
+// Plot to Kidnap (344)
+
+function getHighestFaithful(cards) {
+    return cards.filter(isFaithfulCard).sort((a, b) => b.number - a.number)[0] || null;
+}
+
+function applyPlotToKidnap(player) {
+    const card = getHighestFaithful(discardPile);
+    if (card == null) { return "There's no Faithful card in the action discard pile."; }
+    drawCardIntoHand(player, card);
+    discardPile = shuffleCards(discardPile);
+    createCardButtonsForHumanPlayer();
+    updateCardCounts();
+    SaveAllSettings();
+    return "Drew Faithful card " + card.number + " from the action discard pile into " + (player.isHuman ? "your" : "its") + " hand, then shuffled the pile. Do the same on the table.";
+}
+
+function applyPlotToKidnapCrisis() {
+    const lines = [];
+    // The Young Light first, then The Prophet (the user): from a player, or the Court
+    const entry = courtMarket.find(item => item.number == 344);
+    for (const number of [320, 213]) {
+        const holder = players.find(player => (player.guildCards || []).includes(number));
+        const inCourt = courtMarket.find(item => item.number == number);
+        if (holder == null && inCourt == null) { continue; }
+        if (holder != null) { holder.guildCards = holder.guildCards.filter(held => held != number); showGuildCardsRow(holder); }
+        else { courtMarket = courtMarket.filter(item => item !== inCourt); }
+        if (entry != null) { entry.attached = (entry.attached || []).concat(number); }
+        lines.push("Attach " + getCourtCard(number).name + " (from " + (holder != null ? "Player " + holder.number : "the Court: refill it") + ") to Plot to Kidnap");
+        break;
+    }
+    players.forEach(player => {
+        const card = getHighestFaithful(getUnplayedCards(player.cards || []));
+        if (card == null) { return; }
+        // From the hand (removePlayedCard only takes played ones)
+        player.cards.splice(player.cards.indexOf(card), 1);
+        discardPile.push(card);
+        lines.push("Player " + player.number + " discards Faithful card " + card.number);
+    });
+    createCardButtonsForHumanPlayer();
+    updateCardCounts();
+    return lines.length > 0 ? lines.join(". ") + "." : "Neither The Young Light nor The Prophet is in play, and no one holds a Faithful card.";
+}
+
+// Call to Pilgrimage (345)
+
+function getPilgrimageOptions(player) {
+    // The suits of its Guild cards: [{ resource, losses: [{ rival, cards }], value }]
+    const suits = [...new Set(getPlayerGuildCards(player).filter(card => card != null && card.resource != null).map(card => card.resource))];
+    return suits.map(resource => {
+        const losses = players.filter(rival => rival !== player).map(rival => ({ rival: rival, cards: getPlayerGuildCards(rival).filter(card => card != null && card.resource == resource && !card.protected) }));
+        return { resource: resource, losses: losses, value: losses.reduce((total, loss) => total + loss.cards.length * getRivalWeight(player, loss.rival), 0) };
+    });
+}
+
+function choosePilgrimage(playerNumber, resource) {
+    const player = getPlayer(playerNumber);
+    const option = getPilgrimageOptions(player).find(item => item.resource == resource);
+    const lines = option.losses.filter(loss => loss.cards.length > 0).map(loss => {
+        discardGuildCards(loss.rival, loss.cards.map(card => card.number));
+        return "Player " + loss.rival.number + " discards " + loss.cards.map(card => card.name).join(", ");
+    });
+    finishVox(player, preludeResourceNames[resource] + ": " + (lines.length > 0 ? lines.join(". ") + "." : "no Rival has a Guild card of that suit to discard.") + " Do the same on the table.");
+}
+
+// Blight Purge (348)
+
+function getBlightTrophyCounts() {
+    return players.map(player => getCampaignPlayer(player).blightTrophies || 0);
+}
+
+function getBlightStepsHtml(prefix) {
+    // The steppers from the mock-up: each player's Blight Trophies, the last counts entered to start
+    return "<span class=\"dealsteps\" data-blightsteps=\"" + prefix + "\">" + players.map(player => {
+        const value = getCampaignPlayer(player).blightTrophies || 0;
+        return "<span class=\"dealstep" + (value > 0 ? " on" : "") + "\"><small>" + getPlayerTag(player) + "</small>"
+            + "<button class=\"btn resourcebutton resourceminus\" type=\"button\" id=\"" + prefix + "Minus_" + player.number + "\" onclick=\"stepBlightTrophies(this, -1)\" aria-label=\"One fewer\"><i class=\"bi bi-dash-lg\"></i></button>"
+            + "<b data-blight=\"" + player.number + "\">" + value + "</b>"
+            + "<button class=\"btn resourcebutton resourceplus\" type=\"button\" id=\"" + prefix + "Plus_" + player.number + "\" onclick=\"stepBlightTrophies(this, 1)\" aria-label=\"One more\"><i class=\"bi bi-plus-lg\"></i></button></span>";
+    }).join("") + "</span>";
+}
+
+function stepBlightTrophies(button, change) {
+    const step = button.closest(".dealstep");
+    const count = step.querySelector("b");
+    const value = Math.max(Number(count.textContent) + change, 0);
+    count.textContent = value;
+    step.classList.toggle("on", value > 0);
+    const note = document.getElementById("blightPurgeNote");
+    if (note != null) { note.innerHTML = getBlightPurgeNote(Number(note.dataset.player)); }
+}
+
+function readBlightTrophies(prefix) {
+    // { number: count } from the steppers, kept as the start for next time
+    const counts = {};
+    document.querySelectorAll("[data-blightsteps=" + prefix + "] b[data-blight]").forEach(element => {
+        counts[element.dataset.blight] = Number(element.textContent);
+        getCampaignPlayer(getPlayer(Number(element.dataset.blight))).blightTrophies = Number(element.textContent);
+    });
+    return counts;
+}
+
+function getBlightPurgeNote(playerNumber) {
+    const counts = {};
+    document.querySelectorAll("[data-blightsteps=purge] b[data-blight]").forEach(element => { counts[element.dataset.blight] = Number(element.textContent); });
+    const player = getPlayer(playerNumber);
+    const rivals = players.filter(other => other !== player && (counts[other.number] || 0) > 0);
+    return (player.isHuman ? "You gain" : "Player " + playerNumber + " gains") + " <b>" + 2 * (counts[playerNumber] || 0) + " Power</b>."
+        + (rivals.length > 0 ? " " + tagPlayerNames(rivals.map(other => "Player " + other.number).join(" and ")) + " return" + (rivals.length == 1 ? "s" : "") + " their Blight Trophies to the supply." : "");
+}
+
+function applyBlightPurge(playerNumber) {
+    const player = getPlayer(playerNumber);
+    const counts = readBlightTrophies("purge");
+    const gain = 2 * (counts[playerNumber] || 0);
+    if (gain > 0) { setPlayerPower(player, player.powerValue + gain); }
+    players.filter(other => other !== player && (counts[other.number] || 0) > 0).forEach(other => {
+        adjustCounter(other, "trophies", -Math.min(counts[other.number], other.trophiesValue || 0));
+        getCampaignPlayer(other).blightTrophies = 0;
+    });
+    players.forEach(showCampaignPanel);
+    finishVox(player, "Gained " + gain + " Power; Rivals' Blight Trophies returned to the supply. Do the same on the table.");
+}
+
+// Feast Day (360)
+
+function getFeastDayOptions(player) {
+    // Rival cities with a Seat: [{ id, owner }]
+    return getSystemIds().flatMap(id => getTokens(id).filter(token => token.kind == "seat" && token.owner != null && token.owner != player.number && getBuildings(id, token.owner, "city").length > 0)
+        .map(token => ({ id: id, owner: token.owner })));
+}
+
+function chooseFeastDay(playerNumber, id) {
+    const player = getPlayer(playerNumber);
+    const seat = getTokens(id).find(token => token.kind == "seat" && token.owner != playerNumber);
+    const owner = seat.owner;
+    const damaged = getBuildings(id, owner, "city").some(building => building.damaged);
+    removeBuilding(id, owner, "city");
+    placeBuilding(id, playerNumber, "city", damaged);
+    seat.owner = playerNumber;
+    players.forEach(syncPanelFromBoard);
+    finishVox(player, "Replaced Player " + owner + "'s city at " + getSystemName(id) + " with " + (player.isHuman ? "your" : "its") + " Loyal city: the Seat stays, so " + (player.isHuman ? "you're" : "it's") + " Lord of cluster " + getCluster(id) + ". Do the same on the table.");
+}
+
+// The Crises: done by the app, and the human players' choices in the Crises window
+
+function applyFateVoxCrisesC(dice) {
+    const done = {};
+    const inCourt = number => courtMarket.some(entry => entry.number == number);
+    if (inCourt(334)) { done[334] = applyExtortionCrisis(); }
+    if (inCourt(341)) { done[341] = applyGolemWorshipCrisis(); }
+    if (inCourt(344)) { done[344] = applyPlotToKidnapCrisis(); }
+    if (inCourt(348)) { done[348] = "Each player gains 2 Power for each Blight Trophy they have. How many does each have? The app adds the Power when you press Done."; }
+    if (inCourt(360)) { done[360] = "Scrap Feast Day and the agents on it."; }
+    return done;
+}
+
+function getFateVoxCrisisExtra(number) {
+    // What human players choose in the Crises window, under the card's step
+    if (number == 348) { return getBlightStepsHtml("purgeCrisis"); }
+    if (number != 341) { return ""; }
+    return players.filter(player => player.isHuman && getGolems(player).length > 0).map(player => {
+        const cities = getBoardBuildings(player.number, "city");
+        if (cities.length == 0) { return "<div class=\"small text-secondary\">Player " + player.number + " has Golems but no Loyal city.</div>"; }
+        return "<div class=\"small mb-1\">" + tagPlayerNames("Player " + player.number) + " has Golems: choose the Loyal city to return to your player board.</div>"
+            + cities.map((city, index) => "<label class=\"d-flex align-items-center gap-2 small mb-1\"><input class=\"form-check-input m-0\" type=\"radio\" name=\"worshipCrisis" + player.number + "\" value=\"" + city.system + "\"" + (index == 0 ? " checked" : "") + ">" + getSystemName(city.system) + "</label>").join("");
+    }).join("");
+}
+
+function applyFateVoxCrisisChoices() {
+    // At the Crises window's Done (campvox.js applyHumanCrisisChoices)
+    players.filter(player => player.isHuman).forEach(player => {
+        const chosen = document.querySelector("#campaignBody input[name=worshipCrisis" + player.number + "]:checked");
+        if (chosen != null) { showMessageToast("Golem Worship", returnCityToBoard(player, chosen.value) + ". Do the same on the table."); }
+    });
+    if (document.querySelector("[data-blightsteps=purgeCrisis]") != null) {
+        const counts = readBlightTrophies("purgeCrisis");
+        const lines = players.filter(player => (counts[player.number] || 0) > 0).map(player => {
+            setPlayerPower(player, player.powerValue + 2 * counts[player.number]);
+            return "Player " + player.number + " gains " + 2 * counts[player.number] + " Power";
+        });
+        if (lines.length > 0) { showMessageToast("Blight Purge", lines.join("<br>")); }
+    }
+    return true;
+}
+
+// When Secured
+
+registerCampaignHook("voxCard", (player, card, choose, close) => {
+    const number = card.number;
+    if (![334, 341, 344, 345, 348, 360].includes(number)) { return undefined; }
+    const human = player.isHuman;
+    const n = player.number;
+    if (number == 334) {
+        const options = getExtortionOptions(player);
+        if (options.length == 0) { choose("No Rival has a resource to steal", "", []); return true; }
+        if (human) {
+            const rivals = [...new Set(options.map(option => option.rival))];
+            renderVoxBody(choose, card, "<div class=\"turnlabel\">Steal 1 resource from</div>" + rivals.map(rival => "<div class=\"mb-1\">Player " + rival.number + "</div><div class=\"d-flex flex-wrap gap-2 mb-2\">"
+                + options.filter(option => option.rival === rival).map(option => "<button type=\"button\" class=\"btn btn-outline-secondary\" id=\"extortion_" + rival.number + "_" + option.resource + "\" onclick=\"stealExtortion(" + n + ", " + rival.number + ", '" + option.resource + "')\" aria-label=\"" + preludeResourceNames[option.resource] + "\">" + getGameIcon(option.resource) + " " + option.count + "</button>").join("") + "</div>").join(""));
+            return true;
+        }
+        const pick = options.sort((a, b) => b.value - a.value)[0];
+        mustChoose(choose, "Steal 1 " + preludeResourceNames[pick.resource] + " from Player " + pick.rival.number, getResourceNeed(player, pick.resource) == 2 ? "For an ambition it's chasing." : pick.rival === getLeader(player) ? "From the leader." : "What it needs most.",
+            [{ label: "Done", run: () => stealExtortion(n, pick.rival.number, pick.resource) }]);
+        return true;
+    }
+    if (number == 341) {
+        const list = getHeldGolemList();
+        if (list.length == 0) { choose("No one holds a Golem", "Take one on the table if there is one, and add it on the panel.", []); return true; }
+        if (human) {
+            renderVoxBody(choose, card, "<div class=\"turnlabel\">Take a Golem and flip it Awake</div><div class=\"d-grid gap-2 mb-2\">"
+                + list.map(item => voxOption("takeGolemAwake(" + n + ", " + item.holder.number + ", " + item.index + ")", "worship_" + item.holder.number + "_" + item.index, getGolemName(item.golem),
+                    (item.holder === player ? "Yours" : "Player " + item.holder.number + "'s") + (isOnHearth(item.holder, item.golem) ? ", on Golem Hearth" : "") + ", " + (item.golem.awake ? "Awake" : "Sleeping"))).join("") + "</div>");
+            return true;
+        }
+        const pick = getBotGolemPick(player);
+        if (pick == null) { choose("It keeps its Golems", "Its own are Awake already, and no Rival holds one.", []); return true; }
+        mustChoose(choose, (pick.holder === player ? "Flip its " : "Take Player " + pick.holder.number + "'s ") + getGolemName(pick.golem) + " Awake", pick.holder === player ? "No Rival holds a Golem." : pick.holder === getLeader(player) ? "From the leader." : "An Awake Golem has an action.",
+            [{ label: "Done", run: () => takeGolemAwake(n, pick.holder.number, pick.index) }]);
+        return true;
+    }
+    if (number == 344) {
+        const top = getHighestFaithful(discardPile);
+        mustChoose(choose, top != null ? "Draw Faithful card " + top.number : "No Faithful card to draw", top != null ? "The highest in the action discard pile, then the pile is shuffled." : "There's none in the action discard pile.",
+            [{ label: "Done", run: () => finishVox(player, applyPlotToKidnap(player)) }]);
+        return true;
+    }
+    if (number == 345) {
+        const options = getPilgrimageOptions(player);
+        if (options.length == 0) { choose(human ? "You have no Guild card with a suit" : "It has no Guild card with a suit", "", []); return true; }
+        const lossText = option => option.losses.map(loss => "Player " + loss.rival.number + (loss.cards.length > 0 ? " discards " + loss.cards.map(card => card.name).join(" and ") : " has none")).join("; ");
+        if (human) {
+            renderVoxBody(choose, card, "<div class=\"turnlabel\">Choose a suit</div><div class=\"d-grid gap-2 mb-2\">"
+                + options.map(option => voxOption("choosePilgrimage(" + n + ", '" + option.resource + "')", "pilgrimage_" + option.resource, getGameIcon(option.resource) + " " + preludeResourceNames[option.resource], tagPlayerNames(lossText(option)))).join("") + "</div>");
+            return true;
+        }
+        const pick = options.sort((a, b) => b.value - a.value)[0];
+        mustChoose(choose, preludeResourceNames[pick.resource] + ": Rivals discard their " + preludeResourceNames[pick.resource] + " Guild cards", lossText(pick) + ".", [{ label: "Done", run: () => choosePilgrimage(n, pick.resource) }]);
+        return true;
+    }
+    if (number == 348) {
+        const html = "<p class=\"mb-2\">How many Blight Trophies does each player have?</p><div class=\"mb-2\">" + getBlightStepsHtml("purge") + "</div><div class=\"empirenote mb-2\" id=\"blightPurgeNote\" data-player=\"" + n + "\"></div>";
+        if (human) {
+            renderVoxBody(choose, card, html + "<button type=\"button\" class=\"btn btn-primary w-100\" id=\"blightPurgeDone\" onclick=\"applyBlightPurge(" + n + ")\">Done</button>");
+        } else {
+            mustChoose(choose, "Gain 2 Power for each of its Blight Trophies", "Rivals return theirs to the supply. The app doesn't keep Blight Trophies apart from others: enter the counts.", [{ label: "Done", run: () => applyBlightPurge(n) }]);
+            document.querySelector("#guildBody .d-flex.flex-wrap.gap-2.mt-3").insertAdjacentHTML("beforebegin", html);
+        }
+        document.getElementById("blightPurgeNote").innerHTML = getBlightPurgeNote(n);
+        return true;
+    }
+    // Feast Day (360): optional
+    const options = getFeastDayOptions(player);
+    if (options.length == 0) { choose("No Rival city has a Seat", "", []); return true; }
+    if (human) {
+        renderVoxBody(choose, card, "<div class=\"turnlabel\">Replace with your Loyal city</div><div class=\"d-grid gap-2 mb-2\">"
+            + options.map(option => voxOption("chooseFeastDay(" + n + ", '" + option.id + "')", "feastDay_" + option.id, "Player " + option.owner + "'s city at " + getSystemName(option.id), "Cluster " + getCluster(option.id) + "'s Seat is on it: you become its Lord")).join("")
+            + "</div><button type=\"button\" class=\"btn btn-link w-100\" id=\"feastDayNone\" onclick=\"finishVox(getPlayer(" + n + "), 'Feast Day: nothing replaced')\">Don't</button>");
+        return true;
+    }
+    const pick = options.sort((a, b) => getBoardBuildings(null, "city").filter(city => getCluster(city.system) == getCluster(b.id)).length - getBoardBuildings(null, "city").filter(city => getCluster(city.system) == getCluster(a.id)).length)[0];
+    choose("Replace Player " + pick.owner + "'s city at " + getSystemName(pick.id) + " with its own", "The Seat stays: it becomes Lord of cluster " + getCluster(pick.id) + ".", [{ label: "OK", run: () => chooseFeastDay(n, pick.id) }]);
+    return true;
+});
+
+registerCampaignHook("voxUsable", (player, card) => {
+    switch (card.number) {
+        case 334: return getExtortionOptions(player).length > 0;
+        case 341: return getBotGolemPick(player) != null;
+        case 344: return getHighestFaithful(discardPile) != null;
+        case 345: return getPilgrimageOptions(player).some(option => option.value > 0);
+        case 348: return (getCampaignPlayer(player).blightTrophies || 0) > 0;
+        case 360: return getFeastDayOptions(player).length > 0;
         default: return undefined;
     }
 });

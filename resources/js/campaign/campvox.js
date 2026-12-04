@@ -291,7 +291,7 @@ function getCourtCrisisHtml(card, done, step, doneStep) {
             return doneStep(card.name, (line || "") + " Do the same on the table.");
         default:
             // Done by the app (fatevox.js), or a step to tick
-            return line != null ? doneStep(card.name, line + " Do the same on the table.") : step(card.name, card.crisis);
+            return line != null ? doneStep(card.name, line + " Do the same on the table.", getFateVoxCrisisExtra(card.number)) : step(card.name, card.crisis);
     }
 }
 
@@ -306,6 +306,8 @@ function applyHumanCrisisChoices() {
         const chosen = document.querySelector("#campaignBody input[name=songCrisis" + player.number + "]:checked");
         if (chosen != null) { showMessageToast("Song of Freedom", freeCity({ system: chosen.value, owner: player.number }) + ". Do the same on the table."); }
     });
+    // The Fate Vox cards' (fatevox.js): Golem Worship's cities, Blight Purge's counts
+    applyFateVoxCrisisChoices();
     players.forEach(syncPanelFromBoard);
     return true;
 }
