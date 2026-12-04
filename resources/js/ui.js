@@ -101,6 +101,26 @@ function announceTurn(isRoundStart) {
     announceTimer = setTimeout(closeAnnouncement, (announceSeconds + 0.4) * 1000);
 }
 
+function announceSummit(caller) {
+    // A Summit called (#276, the user's mock-up): like a turn's announcement, in the caller's colour
+    const who = isYou(caller) ? "<b>You</b> called a Summit!" : getPlayerTag(caller) + " called a Summit!";
+    const note = (caller.isHuman ? "" : "Its Call to Order and offers follow. ") + "Tap anywhere to carry on.";
+    closeAnnouncement();
+    const dim = document.createElement("div");
+    dim.className = "announcedim";
+    dim.id = "announceDim";
+    const card = document.createElement("div");
+    card.className = "announce";
+    card.id = "announce";
+    card.setAttribute("role", "status");
+    card.innerHTML = "<div class=\"announcehead playerbanner" + getPlayerColour(caller) + "\"><div class=\"announcetitle\">Summit</div>"
+        + "<div class=\"announceline\"></div><div class=\"announcesub\">End of chapter " + roundNumber + "</div></div>"
+        + "<div class=\"announcebody\">" + who + "<div class=\"mt-2\"><i class=\"bi bi-megaphone-fill\"></i> <b>The Call to Order</b></div><div class=\"sub\">" + note + "</div></div>"
+        + "<div class=\"announcebar\"><div style=\"animation-duration: " + announceSeconds + "s\"></div></div>";
+    [dim, card].forEach(element => { element.onclick = closeAnnouncement; document.body.appendChild(element); });
+    announceTimer = setTimeout(closeAnnouncement, (announceSeconds + 0.4) * 1000);
+}
+
 function closeAnnouncement() {
     clearTimeout(announceTimer);
     ["announce", "announceDim"].forEach(id => { const element = document.getElementById(id); if (element != null) { element.remove(); } });

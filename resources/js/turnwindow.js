@@ -302,18 +302,21 @@ const suitColours = { Administration: "#5f7a8a", Aggression: "#8a2323", Construc
 const playVerbs = { LEAD: "LED", DECLARE: "LED", SURPASS: "SURPASSED!", PIVOT: "PIVOTED", COPY: "COPIED" };
 
 function getBotPlayCardHtml(player) {
-    // The Card played section's content, or null when it has played nothing yet
+    // The Card played section's content, or null when it has played nothing yet. A human player's too
+    // (#278, the user), without the reveal: their own copied card shows, noted as face down
     const cards = playedCardList.filter(card => card.playedByPlayerNumber == player.number);
     const main = cards.find(card => card.cardAction != "CLAIM");
     if (main == null) { return null; }
+    const human = player.isHuman;
     const seized = cards.some(card => card.cardAction == "CLAIM");
-    const faceDown = main.cardAction == "COPY";
+    const faceDown = main.cardAction == "COPY" && !human;
     const verb = (word, big) => "<span class=\"playverb" + (big ? " playbadge" : "") + "\">" + (big ? "<i class=\"bi bi-lightning-charge-fill\"></i> " : "") + word + "</span>";
     const stars = "&#9733;".repeat(Math.max(Number(main.pips) || 0, 0));
     const downs = faceDown ? 1 + (seized ? 1 : 0) : (seized ? 1 : 0);
     const down = count => "<span class=\"playcard playcarddown\"><i class=\"bi bi-eye-slash-fill\"></i> FACE DOWN" + (count > 1 ? " &times;" + count : "") + "</span>";
     const card = faceDown ? down(downs)
         : "<span class=\"playcard\" style=\"background:" + (suitColours[main.name] || "#6c757d") + "\">" + String(main.name).toUpperCase() + " " + main.number + (stars ? " <span class=\"playstars\">" + stars + "</span>" : "") + "</span>"
+            + (human && main.cardAction == "COPY" ? "<span class=\"small text-secondary ms-1\"><i class=\"bi bi-eye-slash\"></i> face down</span>" : "")
             + (seized ? down(1) : "");
     const words = [verb(playVerbs[main.cardAction] || String(main.cardAction || "played").toUpperCase(), main.cardAction == "SURPASS")].concat(seized ? [verb("SEIZED", true)] : []);
     // The actions it gets: its own card's, or the lead card's for a Copy
@@ -326,17 +329,17 @@ function getBotPlayCardHtml(player) {
         const actions = String(play.actions).split(",").map(capitalise);
         const list = actions.length > 1 ? actions.slice(0, -1).join(", ") + " or " + actions[actions.length - 1] : actions[0];
         const lead = playedCardList[0];
-        const whose = main.cardAction == "COPY" && lead != null ? ": the lead card's (" + lead.name + ")" : main.cardAction == "PIVOT" ? ": its own card's action" : "";
+        const whose = main.cardAction == "COPY" && lead != null ? ": the lead card's (" + lead.name + ")" : main.cardAction == "PIVOT" ? (human ? ": your card's actions" : ": its own card's action") : "";
         lines.push(line("bi-list-check", "<b>" + play.count + " action" + (play.count == 1 ? "" : "s") + "</b> &middot; " + list + whose));
     }
-    if (seized) { lines.push(line("bi-lightning-charge-fill", "<b>Seized the initiative</b> with a second card face down: it leads next turn", true)); }
+    if (seized) { lines.push(line("bi-lightning-charge-fill", "<b>Seized the initiative</b> with a second card face down: " + (human ? "you lead" : "it leads") + " next turn", true)); }
     else if (main.cardAction == "SURPASS") { lines.push(line("bi-lightning-charge-fill", "<b>Takes the initiative</b>, unless someone plays higher or seizes it", true)); }
     return "<div class=\"playrow\">" + words.join("") + card + "</div>" + lines.join("");
 }
 
 function getCardHtml(player) {
-    // A bot's play laid out (#278)
-    const play = player.isHuman ? null : getBotPlayCardHtml(player);
+    // A play laid out (#278): a bot's, and a human player's
+    const play = getBotPlayCardHtml(player);
     if (play != null) { return play; }
     // What it played, then what that gives it. e.g. "Led with Aggression 5" and "2 actions (...)"
     const lines = describePlayerPlays(player).map(line => {

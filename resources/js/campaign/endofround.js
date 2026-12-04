@@ -3,7 +3,7 @@
 // (or, as an Outlaw, stealing from the Imperial Trust), then Crises or Edicts by choice. Otherwise,
 // if an Event card was played, the player with the initiative may call a Summit, then rolls the
 // event and number dice: Crises or Edicts. Then the round is scored as usual.
-// Bots don't call Summits or negotiate yet (#85, to improve later).
+// Bots call Summits and negotiate (negotiation.js). A Summit called is announced like a turn (#276).
 // Part of the ARCS bot. Every file in resources/js shares the same global names, so
 // they are loaded as plain scripts, in order, by index.html
 
@@ -52,6 +52,8 @@ function askForSummit() {
     const player = roundEvent.player;
     if (!player.isHuman) {
         botSummit(player);
+        // Announced like a turn (#276)
+        if (roundEvent.summitCalled) { announceSummit(player); }
         const carryOn = () => {
             // The Favors it called in, in its Call to Order (negotiation.js)
             if ((roundEvent.callInResults || []).length > 0) { roundEvent.summitNote += "<br>" + roundEvent.callInResults.join("<br>"); }
@@ -70,7 +72,7 @@ function askForSummit() {
     }
     showCampaignWindow(getRoundEventTitle(), getRoundEventIntro()
         + "<div class=\"turnsection\"><div class=\"turnlabel\">" + (isYou(player) ? "You" : "Player " + player.number) + " may call a Summit</div>"
-        + "<div class=\"brseg\"><button type=\"button\" class=\"btn btn-outline-secondary\" onclick=\"showSummit()\">Call a Summit<small>Call to Order, then deals</small></button>"
+        + "<div class=\"brseg\"><button type=\"button\" class=\"btn btn-outline-secondary\" onclick=\"announceSummit(roundEvent.player); showSummit()\">Call a Summit<small>Call to Order, then deals</small></button>"
         + "<button type=\"button\" class=\"btn btn-outline-secondary\" onclick=\"afterSummit()\">No Summit<small>Carry on</small></button></div></div>", player, true);
 }
 
