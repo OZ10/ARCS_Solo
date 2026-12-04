@@ -376,15 +376,28 @@ function removeToken(id, kind) {
 
 // A bot's ships in its Fate's setup (#85 stage 7d part 2b): making up its Loyal ships on the map,
 // scrapping some, or the Pirate's ship on each gate. A human player does theirs on the table
-// makeUp: Loyal ships on the map it makes up to (besides its Flagship); scrapBefore/After: ships scrapped
+// makeUp: Loyal ships on the map it makes up to (besides its Flagship); scrapBefore/After: ships scrapped;
+// onePerSystem: at most 1 added to each system, Blight systems first (the Blight Speaker, confirmed by the user)
 const fateShipSetups = {
     10: { act: 2, makeUp: 6, scrapAfter: 4 },
-    13: { act: 2, scrapBefore: 2, makeUp: 8 },
+    13: { act: 2, scrapBefore: 2, makeUp: 8, onePerSystem: true },
     14: { act: 2, makeUp: 8 },
     15: { act: 2, makeUp: 8 },
     16: { act: 2, makeUp: 8 },
     12: { act: 2, gateShips: true }
 };
+
+function getMakeUpPlaces(player, setup) {
+    // Where its ships go, the best first. Most Fates: systems with its Loyal pieces, its buildings first,
+    // then where it has most ships. 1 per system: any system, Blight systems first, then systems with its
+    // pieces, then the rest
+    const n = player.number;
+    const shipsOn = id => getShips(id, n).fresh + getShips(id, n).damaged;
+    const byPieces = (a, b) => getBuildings(b, n).length - getBuildings(a, n).length || shipsOn(b) - shipsOn(a);
+    if (!setup.onePerSystem) { return getSystemIds().filter(id => hasLoyalPiece(id, n)).sort(byPieces); }
+    return getSystemIds()
+        .sort((a, b) => hasBlight(b) - hasBlight(a) || hasLoyalPiece(b, n) - hasLoyalPiece(a, n) || byPieces(a, b));
+}
 
 function applyBotFateShips(player, act) {
     const setup = fateShipSetups[getFateNumber(player)];
@@ -406,11 +419,11 @@ function applyBotFateShips(player, act) {
     };
     if (setup.scrapBefore) { scrap(setup.scrapBefore); }
     if (setup.makeUp) {
-        // Into systems with its Loyal pieces: its buildings first, then where it has most ships
-        const places = getSystemIds().filter(id => hasLoyalPiece(id, n)).sort((a, b) => getBuildings(b, n).length - getBuildings(a, n).length || shipsOn(b) - shipsOn(a));
+        const places = getMakeUpPlaces(player, setup);
         const added = {};
         let index = 0;
-        while (getBoardShips(n) < setup.makeUp && getShipSupply(player) > 0 && places.length > 0) {
+        // 1 per system: once round the places at most
+        while (getBoardShips(n) < setup.makeUp && getShipSupply(player) > 0 && places.length > 0 && !(setup.onePerSystem && index >= places.length)) {
             const id = places[index % places.length];
             addShips(id, n, 1);
             added[id] = (added[id] || 0) + 1;

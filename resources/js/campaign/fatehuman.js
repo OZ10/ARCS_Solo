@@ -351,7 +351,7 @@ function showFateShipsWindow(player, setup) {
     const scrapping = (setup.scrapBefore || 0) + (setup.scrapAfter || 0);
     const onMap = getBoardShips(n) - sum(fateShipsEdit.scrap) + sum(fateShipsEdit.add);
     const toAdd = setup.makeUp ? Math.max(setup.makeUp - (getBoardShips(n) - (setup.scrapBefore || 0)), 0) : 0;
-    const stepper = (part, id, count) => "<div class=\"d-flex align-items-center justify-content-between py-1 border-bottom\"><span>" + getSystemName(id) + "</span><span class=\"favorstep\">"
+    const stepper = (part, id, count, blight) => "<div class=\"d-flex align-items-center justify-content-between py-1 border-bottom\"><span>" + getSystemName(id) + (blight ? " <small class=\"text-secondary\">&middot; Blight</small>" : "") + "</span><span class=\"favorstep\">"
         + "<button type=\"button\" onclick=\"stepFateShips('" + part + "', '" + id + "', -1)\" aria-label=\"Fewer\"><i class=\"bi bi-dash\"></i></button><b>" + count + "</b>"
         + "<button type=\"button\" onclick=\"stepFateShips('" + part + "', '" + id + "', 1)\" aria-label=\"More\"><i class=\"bi bi-plus\"></i></button></span></div>";
     let html = "<div class=\"small text-secondary mb-2\">" + getFateName(player) + " &middot; Act " + ["", "I", "II", "III"][campaign.act] + " setup</div>";
@@ -359,15 +359,17 @@ function showFateShipsWindow(player, setup) {
         const gates = getPirateGates(player);
         html += "<p class=\"mb-2\">Place 1 ship on the gate of each cluster with none of your ships: " + gates.map(getSystemName).join(", ") + ".</p>";
     } else {
-        html += "<p class=\"mb-2\">" + (setup.scrapBefore ? "Scrap " + setup.scrapBefore + " Loyal ships, then make" : "Make") + " up " + setup.makeUp + " Loyal ships on the map, in systems with your pieces" + (setup.scrapAfter ? ", then scrap " + setup.scrapAfter : "") + ".</p>";
+        html += "<p class=\"mb-2\">" + (setup.scrapBefore ? "Scrap " + setup.scrapBefore + " Loyal ships, then make" : "Make") + " up " + setup.makeUp + " Loyal ships on the map, "
+            + (setup.onePerSystem ? "1 per system, Blight systems first" : "in systems with your pieces") + (setup.scrapAfter ? ", then scrap " + setup.scrapAfter : "") + ".</p>";
         if (scrapping > 0) {
             html += "<div class=\"turnlabel\">Scrap " + scrapping + " (" + sum(fateShipsEdit.scrap) + " chosen)</div>"
                 + getSystemIds().filter(id => getShips(id, n).fresh + getShips(id, n).damaged > 0).map(id => stepper("scrap", id, fateShipsEdit.scrap[id] || 0)).join("");
         }
         html += "<div class=\"turnlabel mt-2\">Add " + toAdd + " (" + sum(fateShipsEdit.add) + " placed, " + onMap + " on the map)</div>"
-            + getSystemIds().filter(id => hasLoyalPiece(id, n)).map(id => stepper("add", id, fateShipsEdit.add[id] || 0)).join("");
+            + getMakeUpPlaces(player, setup).map(id => stepper("add", id, fateShipsEdit.add[id] || 0, setup.onePerSystem && hasBlight(id))).join("");
     }
-    const ready = setup.gateShips || (sum(fateShipsEdit.scrap) == scrapping && sum(fateShipsEdit.add) == Math.min(toAdd, getShipSupply(player) + scrapping));
+    const most = Math.min(toAdd, getShipSupply(player) + scrapping, setup.onePerSystem ? getMakeUpPlaces(player, setup).length : Infinity);
+    const ready = setup.gateShips || (sum(fateShipsEdit.scrap) == scrapping && sum(fateShipsEdit.add) == most);
     html += "<button type=\"button\" class=\"btn btn-primary w-100 mt-3\" id=\"fateShipsDone\" onclick=\"confirmFateShips()\"" + (ready ? "" : " disabled") + ">Done: on the app's board</button>";
     document.getElementById("guildTitle").innerHTML = setup.gateShips ? "Place your ships" : "Make up your ships";
     const header = document.querySelector("#guildModal .modal-header");
@@ -392,7 +394,7 @@ function stepFateShips(part, id, change) {
     const step = campaign.setupSteps[0];
     const player = getPlayer(step.player);
     const list = fateShipsEdit[part];
-    const most = part == "scrap" ? getShips(id, player.number).fresh + getShips(id, player.number).damaged : 99;
+    const most = part == "scrap" ? getShips(id, player.number).fresh + getShips(id, player.number).damaged : step.setup.onePerSystem ? 1 : 99;
     list[id] = Math.min(Math.max((list[id] || 0) + change, 0), most);
     showFateShipsWindow(player, step.setup);
 }
