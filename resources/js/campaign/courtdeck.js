@@ -1,0 +1,544 @@
+// Blighted Reach campaign (#285): the Court deck. The app keeps which cards are in it, so it can offer
+// the right ones when the Court refills: the Campaign Court cards (courtcards.js), then the cards
+// each Fate's Resolution adds or scraps at the Intermission, and the Court discard pile scrapped
+// there. The "A" Fates' Act I and Act II Resolutions are known here; the rest are set by hand in the
+// Court window.
+// Part of the ARCS bot. Every file in resources/js shares the same global names, so
+// they are loaded as plain scripts, in order, by index.html
+//
+// campaign.courtDeck:
+// changes - [{ number, copies (+ added, - scrapped), from }], on top of the Campaign Court cards
+// seen    - [{ number, why }], cards the app saw go to the Court discard pile this Act
+// held    - { number: player }, the Guild cards held at the last save, to see which are discarded
+// ticks   - { number: true/false }, the Intermission's discard pile list as ticked
+
+// The Fates' own Court cards, numbered 301 and up. Cards "as base" keep the base game's numbers
+const fateDeckCards = [
+    new CourtCard(301, "Tax Collectors", "guild", "relics", 3,
+        "Bury this if you're an Outlaw. When you tax an Outlaw's city, you may take the resource from their player board.",
+        { code: "F1 06", buryIfOutlaw: true }),
+    new CourtCard(302, "Hunter Squads", "guild", "weapons", 3,
+        "When you attack an Outlaw, you may reroll a number of assault dice up to your total Weapon icons from resources and cards. Prelude: You may discard this to place 3 ships in a system you control.",
+        { code: "F1 07", prelude: true, placesShips: true }),
+    new CourtCard(303, "Lesser Regent", "guild", "psionics", 2,
+        "Prelude: You may discard this to declare any ambition.",
+        { code: "F1 10", prelude: true }),
+    new CourtCard(304, "Council Insiders", "guild", "psionics", 2,
+        "When you secure a Guild card, you may flip the Imperial Council to In Session, or influence it if it's In Session.",
+        { code: "F1 16" }),
+    new CourtCard(305, "Weapon Cartel", "guild", "weapons", 2,
+        "You keep the Weapon supply on here. (You add it to Warlord but can't spend it.) After scoring, Rivals discard all Weapons. Prelude: You may discard this to steal 1 Weapon.",
+        { code: "F3 09", prelude: true, holdsSupply: "weapons" }),
+    new CourtCard(306, "Psionic Cartel", "guild", "psionics", 2,
+        "You keep the Psionic supply on here. (You add it to Empath but can't spend it.) After scoring, Rivals discard all Psionics. Prelude: You may discard this to steal 1 Psionic.",
+        { code: "F3 10", prelude: true, holdsSupply: "psionics" }),
+    new CourtCard(307, "Relic Cartel", "guild", "relics", 2,
+        "You keep the Relic supply on here. (You add it to Keeper but can't spend it.) After scoring, Rivals discard all Relics. Prelude: You may discard this to steal 1 Relic.",
+        { code: "F3 11", prelude: true, holdsSupply: "relics" }),
+    new CourtCard(308, "Material Liaisons", "guild", "materials", 2,
+        "When you copy to Build, you may gain 1 Material. Prelude: You may attach this to a Court card with no agents to declare Tycoon.",
+        { code: "F4 05", prelude: true }),
+    new CourtCard(309, "Fuel Liaisons", "guild", "fuel", 2,
+        "When you copy to Move, you may gain 1 Fuel. Prelude: You may attach this to a Court card with no agents to declare Tycoon.",
+        { code: "F4 06", prelude: true }),
+    new CourtCard(310, "Weapons Liaisons", "guild", "weapons", 2,
+        "When you copy to Battle, you may gain 1 Weapon. Prelude: You may attach this to a Court card with no agents to declare Warlord.",
+        { code: "F4 07", prelude: true }),
+    new CourtCard(311, "Relic Liaisons", "guild", "relics", 2,
+        "When you copy to Secure, you may gain 1 Relic. Prelude: You may attach this to a Court card with no agents to declare Keeper.",
+        { code: "F4 08", prelude: true }),
+    new CourtCard(312, "Psionic Liaisons", "guild", "psionics", 2,
+        "When you copy to Influence, you may gain 1 Psionic. Prelude: You may attach this to a Court card with no agents to declare Empath.",
+        { code: "F4 09", prelude: true }),
+    new CourtCard(313, "Material Guildmasters", "guild", "materials", 3,
+        "When you declare Tycoon, you may steal a Material Guild card.", { code: "F4 17" }),
+    new CourtCard(314, "Fuel Guildmasters", "guild", "fuel", 3,
+        "When you declare Tycoon, you may steal a Fuel Guild card.", { code: "F4 18" }),
+    new CourtCard(315, "Weapons Guildmasters", "guild", "weapons", 3,
+        "When you declare Warlord, you may steal a Weapon Guild card.", { code: "F4 19" }),
+    new CourtCard(316, "Relic Guildmasters", "guild", "relics", 3,
+        "When you declare Keeper, you may steal a Relic Guild card.", { code: "F4 20" }),
+    new CourtCard(317, "Psionic Guildmasters", "guild", "psionics", 3,
+        "When you declare Empath, you may steal a Psionic Guild card.", { code: "F4 21" }),
+    new CourtCard(318, "Rogue Admirals", "guild", "weapons", 2,
+        "Bury this if you're an Outlaw. You ignore the Presence, Movement and Truce Laws. Prelude: You may discard this to place 3 Imperial ships in a system you control.",
+        { code: "F7 06", prelude: true, buryIfOutlaw: true }),
+    new CourtCard(319, "The Prodigal One", "guild", "psionics", 1,
+        "Prelude: You may discard 1 non-Event action card to place this next to a played Faithful card (even face down). When the round ends, draw that card into your hand and take this back.",
+        { code: "F8 18", prelude: true }),
+    new CourtCard(320, "The Young Light", "guild", "psionics", 3,
+        "Prelude: You may discard 1 non-Event action card to place this next to a played Faithful card (even face down). When the round ends, draw that card into your hand and take this back.",
+        { code: "F8 16", prelude: true }),
+
+    new CourtCard(330, "Empire Falls", "vox", null, 0,
+        "When Secured: You may move any of your Loyal agents from this card to other Court cards. Bury this card.",
+        { code: "F1 09", crisis: "If &#9650; is rolled: all Regents become Outlaws, hit each Imperial ship, and discard this card." }),
+    new CourtCard(331, "Political Intrigue", "vox", null, 0,
+        "When Secured: Take 1 Favor from each Rival. Discard this card.",
+        { code: "F2 05", crisis: "Each player gives Favors: &#9650; one to the player on their left, &#11042; one to the player on their right, &#9790; one to both. Bury this card." }),
+    new CourtCard(332, "Navy Reprisal", "vox", null, 0,
+        "When Secured: Resolve the Crisis in one cluster, or hit all Imperial ships in a cluster. Bury this card.",
+        { code: "F1 15", crisis: "Each Imperial ship hits 1 ship of each Outlaw in its system (fresh ships first). Bury this card." }),
+    new CourtCard(333, "Imperial Defectors", "vox", null, 0,
+        "When Secured: You may resolve the Crisis in a cluster of your choice. Bury or discard this card.",
+        { code: "F7 10", crisis: "In the rolled cluster, replace all Imperial ships with ships of the earliest Outlaw in turn order. Bury this card." }),
+    new CourtCard(334, "Extortion", "vox", null, 0,
+        "When Secured: Steal 1 resource from a Rival. Discard this card.",
+        { code: "F3 23", crisis: "For each resource type, the player with the most (all of them, if tied) discards 1 of it. Discard this card." }),
+    new CourtCard(335, "Guild Fair", "vox", null, 0,
+        "When Secured: Return the Rival agents on the Guild cards in the Court, then secure all the Guild cards you can. Bury this card.",
+        { code: "F4 16", crisis: "Players secure all the Guild cards they can now. Bury this card." }),
+    new CourtCard(336, "Guilds Withdraw", "vox", null, 0,
+        "When Secured: Each Rival buries 1 Guild card. Bury this card.",
+        { code: "F4 22", crisis: "If &#11042; or &#9650; is rolled, each player in turn order buries 1 Guild card. Bury this card." }),
+    new CourtCard(337, "Unstable Harvester", "vox", null, 0,
+        "Scrap this if the Harvester isn't in play. When Secured: Flip the Harvester Awake and take it. Discard this card.",
+        { code: "F5 08", golem: "harvester", crisis: "Whoever holds the Harvester discards all their resources." }),
+    new CourtCard(338, "Unstable Seeker", "vox", null, 0,
+        "Scrap this if the Seeker isn't in play. When Secured: Flip the Seeker Awake and take it. Discard this card.",
+        { code: "F5 09", golem: "seeker", crisis: "Whoever holds the Seeker moves their Loyal ships at planets of the rolled symbol to the gate of the rolled cluster." }),
+    new CourtCard(339, "Unstable Protector", "vox", null, 0,
+        "Scrap this if the Protector isn't in play. When Secured: Flip the Protector Awake and take it. Discard this card.",
+        { code: "F5 10", golem: "protector", crisis: "Repair all ships except those of whoever holds the Protector." }),
+    new CourtCard(340, "Unstable Warrior", "vox", null, 0,
+        "Scrap this if the Warrior isn't in play. When Secured: Flip the Warrior Awake and take it. Discard this card.",
+        { code: "F5 11", golem: "warrior", crisis: "Destroy all damaged Loyal ships of whoever holds the Warrior." }),
+    new CourtCard(341, "Golem Worship", "vox", null, 0,
+        "When Secured: Take any Golem and flip it Awake. Discard this card.",
+        { code: "F5 17", crisis: "In turn order, each player with Golems returns 1 Loyal city to their player board. Bury this card." }),
+    new CourtCard(342, "Terror Strike", "vox", null, 0,
+        "When Secured: Resolve the Crisis, but don't destroy your Loyal pieces.",
+        { code: "F6 20", crisis: "Destroy all damaged pieces at planets matching any player's Outrage. Shuffle this card into the Court deck." }),
+    new CourtCard(343, "Command Chaos", "vox", null, 0,
+        "When Secured: Influence once. You may become a Regent. Shuffle this card into the Court deck.",
+        { code: "F7 13", crisis: "Attach Imperial Officers to this card. Shuffle all Rogue Admirals from the Court discard pile into the Court deck." }),
+    new CourtCard(344, "Plot to Kidnap", "vox", null, 0,
+        "When Secured: Search the action discard pile for the highest Faithful card and draw it, then shuffle the pile. Discard this card.",
+        { code: "F8 17", crisis: "Attach The Young Light or The Prophet to this card. Each player discards their highest Faithful card." })
+].concat([1, 2, 3, 4, 5, 6, 7, 8, 9].map(number => new CourtCard(350 + number, "Faithful card " + number, "vox", null, 0,
+    "A Faithful action card (Faithful Cards). When Secured: Draw it into your hand.", { code: "F8 " + String(number + 3).padStart(2, "0"), faithful: number })));
+
+// How much a bot wants them in the market, like the other Vox cards
+fateDeckCards.filter(card => card.type == "vox").forEach(card => { marketValues.vox[card.number] = card.faithful != null ? 1.5 : 1; });
+
+// The base game's Vox cards a Fate adds have a Crisis in the campaign. .crisis is only read by
+// the campaign's files, so the base game is untouched
+courtCards.find(card => card.number == 26).crisis = "Destroy every damaged ship. Bury this card.";
+courtCards.find(card => card.number == 30).crisis = "Each player gives 1 Guild card to the player on their left (not one they've just been given). Bury this card.";
+
+registerCampaignHook("courtCard", number => fateDeckCards.find(card => card.number == number));
+
+const liaisonFor = { materials: 308, fuel: 309, weapons: 310, relics: 311, psionics: 312 };
+const unstableFor = { harvester: 337, seeker: 338, protector: 339, warrior: 340 };
+const cartelNumbers = [3, 6, 305, 306, 307];
+const guildmasterNumbers = [313, 314, 315, 316, 317];
+const loyalNumbers = [1, 7, 15, 19, 21];
+
+// Each "A" Fate's Resolutions: the cards added to the Court deck ([number, copies]), and the ones
+// it scraps from its own set (shown, but never in the deck). keep: cards taken back from the Court
+// discard pile into the deck. note: what the app can't tell
+const resolutionDecks = {
+    1: { 1: { completed: { add: [[102, 1], [301, 1], [302, 1]], scrap: [[330, 1], [303, 2]] },
+            failed: { add: [[330, 1], [303, 2], [206, 1]], scrap: [[102, 1], [301, 1], [302, 1]] } },
+        2: { completed: { add: [[332, 1], [304, 1], [25, 1]], scrap: [[333, 2], [303, 2]] },
+            failed: { add: [[333, 2], [303, 2]], scrap: [[332, 1], [304, 1], [25, 1]] } } },
+    2: { 1: { completed: { add: [[331, 3]], note: "2 Construction Union and 2 Admin Union wait behind the Act II Resolution." },
+            failed: { add: [[5, 2], [4, 2]], scrap: [[331, 3]] } },
+        2: { completed: { scrap: [[5, 2], [4, 2]] },
+            failed: { add: [[5, 2], [4, 2]] } } },
+    3: { 1: { completed: { add: [[23, 1], [24, 1], [12, 1]], keep: [2, 9], note: "The 5 Cartels wait behind the Act II Resolution." },
+            failed: { add: cartelNumbers.map(number => [number, 1]), scrap: [[23, 1], [24, 1], [12, 1]] } },
+        2: { completed: { keep: [2, 9], scrap: cartelNumbers.map(number => [number, 1]).concat([[334, 2]]) },
+            failed: { add: [[334, 2]], note: "Add the Cartels for the Monopolies no one holds in the Court window." } } },
+    4: { 1: { completed: { add: [[205, 1]].concat(Object.values(liaisonFor).map(number => [number, 1]), [[103, 1]]), scrap: [[30, 1]] },
+            failed: player => {
+                // The Liaison of each Guild suit it has more of than each Rival
+                const count = (who, resource) => getPlayerGuildCards(who).filter(card => card != null && card.resource == resource).length;
+                const more = preludeResources.filter(resource => players.every(other => other === player || count(player, resource) > count(other, resource)));
+                return { add: [[205, 1]].concat(more.map(resource => [liaisonFor[resource], 1]), [[30, 1]]),
+                    scrap: preludeResources.filter(resource => !more.includes(resource)).map(resource => [liaisonFor[resource], 1]).concat([[103, 1]]) };
+            } },
+        2: { completed: { add: [[335, 1]].concat(guildmasterNumbers.map(number => [number, 1])), scrap: [[336, 1]] },
+            failed: { add: [[336, 1]], scrap: [[335, 1]].concat(guildmasterNumbers.map(number => [number, 1])) } } },
+    5: { 1: { completed: { add: Object.values(unstableFor).map(number => [number, 1]), note: "Shuffle 1 random lore card for each player into the Court deck too." },
+            failed: () => {
+                // The Unstable cards of the Golems still in play
+                const held = new Set(players.flatMap(player => getGolems(player).map(golem => golem.type)).filter(type => type != null));
+                const types = Object.keys(unstableFor);
+                return { add: [[208, 1]].concat(types.filter(type => held.has(type)).map(type => [unstableFor[type], 1])),
+                    scrap: types.filter(type => !held.has(type)).map(type => [unstableFor[type], 1]) };
+            } },
+        2: { completed: { add: [[341, 3]] },
+            failed: { keep: Object.values(unstableFor), scrap: [[341, 3]] } } },
+    6: { 1: { completed: { add: loyalNumbers.map(number => [number, 1]), scrap: [[10, 1], [11, 1], [28, 2]] },
+            failed: { add: [[25, 1], [10, 1], [11, 1], [28, 2]], scrap: loyalNumbers.map(number => [number, 1]) } },
+        2: { completed: { add: [[342, 2]], scrap: [[10, 1], [11, 1]] },
+            failed: { add: [[10, 1], [11, 1]], scrap: [[342, 2]] } } },
+    7: { 1: { completed: { add: [[318, 2], [14, 2]], scrap: [[333, 2]] },
+            failed: { add: [[14, 2], [333, 2]], scrap: [[318, 2]] } },
+        2: { completed: { add: [[26, 2]], scrap: [[333, 2]] },
+            failed: { add: [[333, 2]], scrap: [[26, 2]] } } },
+    8: { 1: { completed: player => ({ add: [[344, 1]].concat(getFaithfulLeft(player)), scrap: [[319, 1], [18, 1]] }),
+            failed: player => ({ add: [[319, 1], [18, 1]].concat(getFaithfulLeft(player)), scrap: [[344, 1]] }) },
+        2: { completed: { scrap: [[18, 1]] },
+            failed: { add: [[18, 1]] } } }
+};
+
+// Cards a Fate's setup shuffles into the Court deck
+const setupDecks = { 7: { 2: [[343, 1]] } };
+
+// The "A" Fates' Act II Resolution cards (Act I's are in fatebots.js fateRules)
+const actTwoResolutions = {
+    1: { completed: "Add Navy Reprisal (15), Council Insiders (16) and Galactic Bards (17) to the Court deck. Scrap Imperial Defectors (18-19) and the 2 Lesser Regents (20-21).",
+        failed: "Scrap Navy Reprisal, Council Insiders and Galactic Bards (15-17). Add Imperial Defectors (18-19) and the 2 Lesser Regents (20-21) to the Court deck." },
+    2: { completed: "Gain Spirit of Freedom (24). Scrap the 2 Construction Union and 2 Admin Union (08-11).",
+        failed: "Scrap Spirit of Freedom (24), the Founder of the Commonwealth title and its marker. Add the 2 Construction Union and 2 Admin Union (08-11) to the Court deck." },
+    3: { completed: "Gain Prospectors (22). Scrap the Cartels (07-11) and the 2 Extortion (23-24). If Mining or Shipping Interest is in the Court discard pile, add it to the Court deck.",
+        failed: "Scrap Prospectors and the Monopolies no one holds. Add the Cartels matching those Monopolies to the Court deck, and scrap the rest. Add the 2 Extortion (23-24) to the Court deck.", gain: [211] },
+    4: { completed: "Add Guild Fair (16) and the 5 Guildmasters (17-21) to the Court deck. Scrap Guilds Withdraw (22).",
+        failed: "Scrap Guild Fair and the Guildmasters (16-21). Add Guilds Withdraw (22) to the Court deck. Scrap Advocate's Demand." },
+    5: { completed: "Add the 3 Golem Worship (17-19) to the Court deck.",
+        failed: "Scrap the 3 Golem Worship (17-19). Add all the Unstable cards in the Court discard pile to the Court deck." },
+    6: { completed: "Add Guilds Decry Terror (19) to the rules booklet. Add the 2 Terror Strikes (20-21) to the Court deck. Scrap Spacing Union (22) and Arms Union (23).",
+        failed: "Scrap Guilds Decry Terror and the 2 Terror Strikes (19-21). Add Spacing Union and Arms Union (22-23) to the Court deck." },
+    7: { completed: "Scrap the 2 Imperial Defectors (15-16). Add the 2 Mass Uprisings (17-18) to the Court deck.",
+        failed: "Add the 2 Imperial Defectors (15-16) to the Court deck. Scrap the 2 Mass Uprisings (17-18)." },
+    8: { completed: "Record the Ideals on the log. If you have The Young Light, scrap it and gain The Prophet (25); otherwise scrap The Prophet. Scrap Secret Order (26), Set Lay Doctrine (27) and Repressed Faith (28).",
+        failed: "Record the Ideals on the log. Scrap the Ideal markers not on ambitions, and The Prophet. Add Secret Order to the Court deck. Replace Set Doctrine and Doctrinal Faith with Set Lay Doctrine (27) and Repressed Faith (28).",
+        swap: { from: 320, to: 213 } }
+};
+
+function getResolutionRules(fate, act) {
+    // The Resolution card for the Act just played: { completed, failed, gain, lose, ... }
+    if (act == 1) { return fateRules[fate] != null ? fateRules[fate].resolution : null; }
+    return act == 2 ? actTwoResolutions[fate] || null : null;
+}
+
+function getFaithfulLeft(player) {
+    // The Believer's Faithful cards left in its stack, "1" at the bottom
+    const top = getCampaignPlayer(player).faithfulTop || 0;
+    return Array.from({ length: top }, (unused, index) => [351 + index, 1]);
+}
+
+function getCourtDeck() {
+    if (campaign.courtDeck == null) { campaign.courtDeck = { changes: [], seen: [], held: {} }; }
+    return campaign.courtDeck;
+}
+
+function getBaseDeckNumbers() {
+    // The Campaign Court cards: its 10 Guild cards and 5 Vox cards (not the Imperial Council)
+    return campaignGuildCards.concat(campaignCourtCards.filter(card => !card.council).map(card => card.number));
+}
+
+function getDeckCount(number) {
+    // Copies of a card in the Court deck, the market and the Court discard pile together
+    const base = getBaseDeckNumbers().includes(Number(number)) ? 1 : 0;
+    return Math.max(base + getCourtDeck().changes.filter(change => change.number == number).reduce((total, change) => total + change.copies, 0), 0);
+}
+
+function getDeckNumbers() {
+    const numbers = [...new Set(getBaseDeckNumbers().concat(getCourtDeck().changes.map(change => Number(change.number))))];
+    return numbers.filter(number => getDeckCount(number) > 0 && getCourtCard(number) != null);
+}
+
+function getHeldCount(number) {
+    return players.reduce((total, player) => total + (player.guildCards || []).filter(held => held == number).length, 0);
+}
+
+function isInCourt(number) {
+    return courtMarket.some(entry => entry.number == number || (entry.attached || []).includes(Number(number)));
+}
+
+function getDeckOutOfPlay(number) {
+    // Copies not held, not in the market: in the Court deck or its discard pile
+    return Math.max(getDeckCount(number) - getHeldCount(number) - (isInCourt(number) ? 1 : 0), 0);
+}
+
+registerCampaignHook("courtPool", () => getDeckNumbers().map(getCourtCard)
+    // Lore cards no one holds (courtcards.js)
+    .concat(loreCards.filter(lore => !players.some(player => (player.lore || []).includes(lore.number))).map(lore => getLoreCourtCard(loreCourtBase + lore.number))));
+
+registerCampaignHook("courtCardFree", card => {
+    // A copy left to add to the market: not already there, and not all held (market.js)
+    if (card.type == "lore") { return undefined; }
+    return !courtMarket.some(entry => entry.number == card.number) && getHeldCount(card.number) < getDeckCount(card.number);
+});
+
+// What the app sees discarded: Guild cards a player no longer holds, and Vox cards secured that say
+// to discard them
+
+function isTrackedDeckCard(number) {
+    // Not the Fates' protected cards (200s) or Lore in the Court (500s)
+    return Number(number) < 200 || (Number(number) >= 300 && Number(number) < 400);
+}
+
+function noteCourtDiscards() {
+    // At each save (campaign.js)
+    if (campaign == null || campaign.act == null) { return; }
+    giveMissedSetupCards();
+    const deck = getCourtDeck();
+    const now = {};
+    players.forEach(player => (player.guildCards || []).filter(isTrackedDeckCard).forEach(number => { now[number] = player.number; }));
+    Object.keys(deck.held || {}).forEach(number => {
+        if (now[number] != null || isInCourt(number)) { return; }
+        const card = getCourtCard(number);
+        const owner = getPlayer(deck.held[number]);
+        if (card == null || owner == null) { return; }
+        // Buried, not discarded
+        if (card.buryIfOutlaw && !isRegent(owner)) { return; }
+        deck.seen.push({ number: Number(number), why: "Discarded by Player " + owner.number });
+    });
+    deck.held = now;
+}
+
+function giveMissedSetupCards() {
+    // Games set up in Act II before the app gave the Act II setups' Fate Guild cards (Spore Ships,
+    // #284): once
+    if (campaign.act != 2 || campaign.fatesApplied !== 2 || campaign.setupCardsGiven === 2) { return; }
+    campaign.setupCardsGiven = 2;
+    players.forEach(player => {
+        const state = getCampaignPlayer(player);
+        if (state == null) { return; }
+        const missing = (actTwoSetupCards[state.fate] || []).filter(number => !(player.guildCards || []).includes(number));
+        if (missing.length == 0) { return; }
+        player.guildCards = (player.guildCards || []).concat(missing);
+        showGuildCardsRow(player);
+    });
+}
+
+function noteSecuredVox(entry, player) {
+    // A Vox card that says to discard it (not bury it, or shuffle it back into the Court deck)
+    const card = getCourtCard(entry.number);
+    if (card == null || card.type != "vox" || card.council || !/\bDiscard (this|it\b|[A-Z])/.test(card.text)) { return; }
+    getCourtDeck().seen.push({ number: card.number, why: "Secured by Player " + player.number + ": it says to discard it" });
+}
+
+// The Resolutions' changes to the Court deck
+
+function getResolutionDeck(player, fate, act, completed) {
+    // { add, scrap, keep, note } for a Fate's Resolution, or null if the app doesn't know it
+    const set = (resolutionDecks[fate] || {})[act];
+    if (set == null) { return null; }
+    const side = completed ? set.completed : set.failed;
+    const result = typeof side == "function" ? side(player) : side;
+    return { add: result.add || [], scrap: result.scrap || [], keep: result.keep || [], note: result.note || null };
+}
+
+function getDeckChipHtml(number, copies, scrapped) {
+    const card = getCourtCard(number);
+    if (card == null) { return ""; }
+    const style = card.type == "vox" ? " guild-vox" : card.resource != null ? " guild-" + card.resource : "";
+    return "<span class=\"guildchip deckchip" + style + (scrapped ? " deckscrap" : "") + "\">" + (scrapped ? "" : "<i class=\"bi bi-plus-lg\"></i> ") + card.name + (copies > 1 ? " &times;" + copies : "") + "</span>";
+}
+
+function getDiscardRows() {
+    // The cards that could be in the Court discard pile, the ones the app saw first: [{ number, why, kept }]
+    const deck = getCourtDeck();
+    const keep = new Set(players.flatMap(player => {
+        const state = getCampaignPlayer(player);
+        const result = getResolutionDeck(player, state.fate, campaign.act, state.completed);
+        return result != null ? result.keep : [];
+    }));
+    const numbers = getDeckNumbers().filter(number => getDeckOutOfPlay(number) > 0);
+    const why = number => (deck.seen.slice().reverse().find(item => item.number == number) || {}).why || null;
+    const rows = numbers.map(number => ({ number: number, why: why(number), kept: keep.has(number) }));
+    return rows.sort((a, b) => (a.why == null) - (b.why == null) || byCardName(getCourtCard(a.number), getCourtCard(b.number)));
+}
+
+function isDiscardTicked(row) {
+    const ticks = getCourtDeck().ticks || {};
+    return !row.kept && (ticks[row.number] != null ? ticks[row.number] : row.why != null);
+}
+
+function setDiscardTick(number, ticked) {
+    const deck = getCourtDeck();
+    deck.ticks = deck.ticks || {};
+    deck.ticks[number] = ticked;
+    SaveAllSettings();
+    showIntermission();
+}
+
+function getNextDeckSize() {
+    // The Guild and Vox cards in the Court deck after the Intermission: the Resolutions' changes, less
+    // the discard pile scrapped and the cards players keep
+    const extra = {};
+    const lose = {};
+    players.forEach(player => {
+        const state = getCampaignPlayer(player);
+        const result = getResolutionDeck(player, state.fate, campaign.act, state.completed);
+        if (result != null) { result.add.forEach(([number, copies]) => { extra[number] = (extra[number] || 0) + copies; }); }
+        const rules = getResolutionRules(state.fate, campaign.act) || {};
+        (rules.lose || []).concat(state.completed ? [] : rules.loseOnFail || []).forEach(number => { lose[number] = (lose[number] || 0) + 1; });
+    });
+    const numbers = [...new Set(getDeckNumbers().concat(Object.keys(extra).map(Number)))];
+    const scrapped = getDiscardRows().filter(isDiscardTicked).length;
+    return numbers.reduce((total, number) => total + Math.max(getDeckCount(number) + (extra[number] || 0) - Math.max(getHeldCount(number) - (lose[number] || 0), 0), 0), 0) - scrapped;
+}
+
+function getIntermissionDeckHtml() {
+    // B. The Court deck (the user's mock-up A): what each Resolution adds and scraps, then the
+    // discard pile to scrap
+    const act = campaign.act;
+    const players_ = players.map(player => {
+        const state = getCampaignPlayer(player);
+        const result = getResolutionDeck(player, state.fate, act, state.completed);
+        const head = "<div class=\"deckplayer\">Player " + player.number + " &middot; " + getFate(state.fate).name + " &middot; " + (state.completed ? "completed" : "failed") + "</div>";
+        if (result == null) { return head + "<div class=\"small text-secondary mb-1\">Follow its Resolution card; add or scrap its cards in the Court window.</div>"; }
+        const chips = result.add.map(([number, copies]) => getDeckChipHtml(number, copies, false)).join("") + result.scrap.map(([number, copies]) => getDeckChipHtml(number, copies, true)).join("");
+        const kept = result.keep.length > 0 ? "<small class=\"d-block text-secondary\">Back from the Court discard pile, if there: " + result.keep.map(number => getCourtCard(number).name).join(" and ") + ".</small>" : "";
+        return head + "<div class=\"deckchips\">" + (chips || "<span class=\"small text-secondary\">No change to the Court deck.</span>") + "</div>" + kept
+            + (result.note ? "<small class=\"d-block text-secondary\">" + result.note + "</small>" : "");
+    }).join("");
+    const rows = getDiscardRows().map(row => {
+        const chip = getDeckChipHtml(row.number, 1, false).replace("<i class=\"bi bi-plus-lg\"></i> ", "");
+        const note = row.kept ? "Goes back into the Court deck (a Resolution)" : row.why;
+        return "<label class=\"setstep\"><input class=\"form-check-input\" type=\"checkbox\" id=\"deckDiscard_" + row.number + "\"" + (isDiscardTicked(row) ? " checked" : "") + (row.kept ? " disabled" : "")
+            + " onchange=\"setDiscardTick(" + row.number + ", this.checked)\"><span>" + chip + (note ? "<small>" + note + "</small>" : "") + "</span></label>";
+    }).join("");
+    return "<div class=\"turnsection\"><div class=\"turnlabel\">B &middot; The Court deck</div>"
+        + "<div class=\"small text-secondary mb-1\">The app keeps the Court deck, so it can offer the right cards when the Court refills. The Resolutions change it:</div>"
+        + players_ + "<small class=\"text-secondary d-block mt-1\">Changes with each objective you tick above.</small>"
+        + "<div class=\"turnlabel mt-3\">Scrap the Court discard pile</div>"
+        + "<div class=\"small text-secondary mb-1\">Which cards are in it? The app ticked the ones it saw discarded. Tick any others, then put them all back in the box.</div>"
+        + (rows || "<div class=\"small text-secondary\">Every Court card is in the market or held.</div>")
+        + "<div class=\"decktotal\"><span>Court deck for " + actNames[act + 1] + "</span><b>" + getNextDeckSize() + " cards</b></div></div>";
+}
+
+function applyCourtDeckIntermission() {
+    // Once, with the rest of the Intermission (intermission.js applyIntermission)
+    const deck = getCourtDeck();
+    const act = campaign.act;
+    const scrapped = getDiscardRows().filter(isDiscardTicked);
+    players.forEach(player => {
+        const state = getCampaignPlayer(player);
+        const result = getResolutionDeck(player, state.fate, act, state.completed);
+        if (result == null) { return; }
+        const from = getFate(state.fate).name + ", " + actNames[act] + " " + (state.completed ? "completed" : "failed");
+        result.add.forEach(([number, copies]) => deck.changes.push({ number: number, copies: copies, from: from }));
+    });
+    scrapped.forEach(row => deck.changes.push({ number: row.number, copies: -1, from: "Court discard pile, end of " + actNames[act] }));
+    deck.seen = [];
+    deck.ticks = null;
+    deck.held = {};
+}
+
+function applySetupDeck(act) {
+    // Cards a Fate's setup shuffles into the Court deck (Command Chaos), once
+    const deck = getCourtDeck();
+    players.forEach(player => {
+        const fate = getCampaignPlayer(player).fate;
+        const from = getFate(fate).name + ", " + actNames[act] + " setup";
+        ((setupDecks[fate] || {})[act] || []).forEach(([number, copies]) => {
+            if (!deck.changes.some(change => change.number == number && change.from == from)) { deck.changes.push({ number: number, copies: copies, from: from }); }
+        });
+    });
+}
+
+// The Court window's Court deck section (the user's mock-up B)
+
+let courtDeckOpen = false;
+let courtDeckSetup = null;
+
+registerCampaignHook("courtWindowEnd", body => {
+    if (courtSetup || campaign == null) { return undefined; }
+    body.insertAdjacentHTML("beforeend", getCourtDeckHtml());
+    return undefined;
+});
+
+function getCourtDeckSize() {
+    return getDeckNumbers().reduce((total, number) => total + getDeckOutOfPlay(number), 0);
+}
+
+function getCourtDeckHtml() {
+    const chevron = "<i class=\"bi bi-chevron-" + (courtDeckOpen ? "up" : "down") + " ms-auto\"></i>";
+    const head = "<button type=\"button\" class=\"courtdeckhead\" id=\"courtDeckToggle\" onclick=\"courtDeckOpen = !courtDeckOpen; showCourtWindow()\">Court deck &middot; " + getCourtDeckSize() + " cards" + chevron + "</button>";
+    if (!courtDeckOpen) { return "<div class=\"courtdeck\">" + head + "</div>"; }
+    const changes = getCourtDeck().changes;
+    const row = (number, from) => "<div class=\"deckrow\"><div class=\"flex-fill\">" + getDeckChipHtml(number, getDeckCount(number), false).replace("<i class=\"bi bi-plus-lg\"></i> ", "")
+        + (from ? "<small class=\"d-block text-secondary\">" + from + "</small>" : "") + "</div>"
+        + "<button type=\"button\" class=\"btn btn-outline-secondary btn-sm\" id=\"deckScrap_" + number + "\" onclick=\"scrapDeckCard(" + number + ")\"><i class=\"bi bi-x-lg\"></i> Scrap</button></div>";
+    const added = getDeckNumbers().filter(number => changes.some(change => change.number == number && change.copies > 0));
+    const base = getDeckNumbers().filter(number => !added.includes(number));
+    const fromText = number => [...new Set(changes.filter(change => change.number == number && change.copies > 0).map(change => change.from))].join("; ");
+    const all = courtCards.concat(campaignCourtCards.filter(card => !card.council), fateDeckCards, [205, 206, 208].map(getCourtCard)).sort(byCardName);
+    const option = card => "<option value=\"" + card.number + "\">" + card.name + (card.type == "vox" ? " (Vox)" : " (" + preludeResourceNames[card.resource] + ")") + "</option>";
+    const add = "<select class=\"form-select form-select-sm mt-2\" id=\"deckAdd\" aria-label=\"Add a card to the Court deck\" onchange=\"if (this.value != '') { addDeckCard(this.value); }\">"
+        + "<option value=\"\">Add a card to the Court deck&hellip;</option><optgroup label=\"Guild\">" + all.filter(card => card.type == "guild").map(option).join("")
+        + "</optgroup><optgroup label=\"Vox\">" + all.filter(card => card.type == "vox").map(option).join("") + "</optgroup></select>";
+    const setup = campaign.act >= 2 ? (courtDeckSetup != null ? getDeckSetupHtml()
+        : "<button type=\"button\" class=\"btn btn-outline-secondary btn-sm w-100 mt-2\" id=\"deckSetUp\" onclick=\"startDeckSetup()\">Set up from the Act I Resolutions&hellip;</button>"
+            + "<div class=\"small text-secondary mt-1\">For a game that reached " + actNames[campaign.act] + " before the app kept the deck: choose each player's Act I Fate and whether they completed it.</div>") : "";
+    return "<div class=\"courtdeck\">" + head
+        + "<div class=\"small text-secondary mb-2\">The cards that can come up when the Court refills: the Campaign Court cards, with each Fate's cards. Fix it here if it doesn't match the table.</div>"
+        + (added.length > 0 ? "<div class=\"deckgroup\">Added by Fates</div>" + added.map(number => row(number, fromText(number))).join("") : "")
+        + "<div class=\"deckgroup\">Campaign Court</div>" + base.map(number => row(number, null)).join("")
+        + add + setup + "</div>";
+}
+
+function scrapDeckCard(number) {
+    if (getDeckCount(number) == 0) { return; }
+    getCourtDeck().changes.push({ number: number, copies: -1, from: "Scrapped by hand" });
+    SaveAllSettings();
+    showCourtWindow();
+}
+
+function addDeckCard(number) {
+    getCourtDeck().changes.push({ number: parseInt(number), copies: 1, from: "Added by hand" });
+    SaveAllSettings();
+    showCourtWindow();
+}
+
+// Setting up from the Act I Resolutions, for a game that was already past Act I
+
+function startDeckSetup() {
+    // Each Act I Fate, as kept for Restart (campaign.js). Still the same Fate: it was kept, so it was
+    // completed; an "A" Fate now can only have been kept from Act I
+    courtDeckSetup = {};
+    players.forEach(player => {
+        const fate = getCampaignPlayer(player).fate;
+        const first = (campaign.firstFates || {})[player.number];
+        courtDeckSetup[player.number] = first != null ? { fate: first, completed: first == fate }
+            : getFate(fate).set == "A" ? { fate: fate, completed: true } : { fate: null, completed: false };
+    });
+    showCourtWindow();
+}
+
+function getDeckSetupHtml() {
+    const aFates = fates.filter(fate => fate.set == "A");
+    const rows = players.map(player => {
+        const pick = courtDeckSetup[player.number];
+        const select = "<select class=\"form-select form-select-sm\" id=\"deckSetupFate_" + player.number + "\" aria-label=\"Player " + player.number + "'s Act I Fate\" onchange=\"courtDeckSetup[" + player.number + "].fate = this.value == '' ? null : parseInt(this.value); showCourtWindow()\">"
+            + "<option value=\"\">Choose&hellip;</option>" + aFates.map(fate => "<option value=\"" + fate.number + "\"" + (pick.fate == fate.number ? " selected" : "") + ">" + fate.name + "</option>").join("") + "</select>";
+        const side = (completed, label) => "<button type=\"button\" class=\"btn btn-outline-secondary btn-sm" + (pick.completed == completed ? " active" : "") + "\" onclick=\"courtDeckSetup[" + player.number + "].completed = " + completed + "; showCourtWindow()\">" + label + "</button>";
+        return "<div class=\"decksetuprow\"><span>" + getPlayerTag(player) + "</span>" + select + "<div class=\"brseg\">" + side(true, "Completed") + side(false, "Failed") + "</div></div>";
+    }).join("");
+    const ready = players.every(player => courtDeckSetup[player.number].fate != null);
+    return "<div class=\"decksetup\"><div class=\"deckgroup\">Act I Fates</div>" + rows
+        + "<div class=\"d-flex gap-2 mt-2\"><button type=\"button\" class=\"btn btn-outline-secondary btn-sm flex-fill\" onclick=\"courtDeckSetup = null; showCourtWindow()\">Cancel</button>"
+        + "<button type=\"button\" class=\"btn btn-primary btn-sm flex-fill\" id=\"deckSetupApply\"" + (ready ? "" : " disabled") + " onclick=\"applyDeckSetup()\">Set up the Court deck</button></div></div>";
+}
+
+function applyDeckSetup() {
+    // The Act I Resolutions' cards, in place of any set up this way before, then this Act's setup cards
+    const deck = getCourtDeck();
+    deck.changes = deck.changes.filter(change => !change.byHand);
+    players.forEach(player => {
+        const pick = courtDeckSetup[player.number];
+        const result = getResolutionDeck(player, pick.fate, 1, pick.completed);
+        if (result == null) { return; }
+        const from = getFate(pick.fate).name + ", " + actNames[1] + " " + (pick.completed ? "completed" : "failed");
+        result.add.forEach(([number, copies]) => deck.changes.push({ number: number, copies: copies, from: from, byHand: true }));
+    });
+    applySetupDeck(campaign.act);
+    courtDeckSetup = null;
+    SaveAllSettings();
+    showCourtWindow();
+}
+
+// A new Vox card's When Secured: done on the table, for bots too (campvox.js has the ones the app does)
+registerCampaignHook("voxCard", (player, card, choose, close) => {
+    if (fateDeckCards.find(item => item.number == card.number) == null) { return undefined; }
+    if (player.isHuman) { choose("Carry out its When Secured on the table", "", [{ label: "Done", run: close }]); return true; }
+    choose("It carries out the When Secured", "Do it for it on the table, as best helps it.", []);
+    return true;
+});

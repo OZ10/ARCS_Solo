@@ -70,8 +70,10 @@ function showIntermission() {
         + "<small class=\"text-secondary\">Tick each completed objective; each player follows their Resolution card. The app adds any cards gained to the panels.</small></div>"
         + "<div class=\"turnsection\"><div class=\"turnlabel\">Power, worked out by the app</div><table class=\"ptable\"><tr><th>Player</th><th>Power</th><th>Objective</th><th>" + actNames[act + 1] + "</th></tr>" + powerRows + "</table>"
         + "<small class=\"text-secondary d-block mt-1\">A failed objective loses its marker's space, then anyone above 1 Power loses half (rounding to lose less). Player " + highest.number + " takes the initiative.</small></div>"
+        // B. What the Resolutions do to the Court deck, and the discard pile to scrap (campaign/courtdeck.js, #285)
+        + getIntermissionDeckHtml()
         + "<div class=\"turnsection\"><div class=\"turnlabel\">B&ndash;D &middot; On the table</div>"
-        + step("Clear the Court", "All cards but the Imperial Council back into the Court deck (with any attached cards), agents home, scrap the Court discard.")
+        + step("Clear the Court", "All cards but the Imperial Council back into the Court deck (with any attached cards), agents home, scrap the Court discard pile (ticked above).")
         + step("Clear pieces", "Trophies and Captives home, frozen resources and the Imperial Trust to the supply." + (players.length == 2 ? " The resources on the ambition boxes go to the supply." : "") + " The app clears these on the panels.")
         + getIntermissionBoardHtml(step) + "</div>"
         + "<div class=\"turnsection\"><div class=\"turnlabel\">F &middot; Choose Fate</div><div>Players who completed their objective draw 1 \"" + next + "\" Fate and choose between it and their own. The others draw 2 \"" + next + "\" Fates.</div></div>"
@@ -142,6 +144,9 @@ function applyIntermission() {
     if (campaign.intermissionDone !== campaign.act) {
         const powers = {};
         players.forEach(player => { powers[player.number] = getIntermissionPower(player); });
+        // The Court deck: the Resolutions' cards, and the discard pile scrapped (courtdeck.js, #285).
+        // Before the Resolutions take any cards back from the players
+        applyCourtDeckIntermission();
         // The Resolution cards: cards gained, Edicts scrapped (fatebots.js)
         applyResolutions();
         players.forEach(player => {

@@ -289,6 +289,93 @@ header {
   border-left-color: #e0609a;
 }
 
+/* The Court deck (#285, the user's mock-ups): Vox cards brown, scrapped cards dashed and struck out */
+.guildchip.guild-vox,
+.modal .guildchip.guild-vox {
+  background-color: #6b4f2e;
+  color: #fff;
+}
+
+.deckchips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.deckchip {
+  font-size: 0.85rem;
+}
+
+.guildchip.deckscrap {
+  background-color: transparent !important;
+  color: #888 !important;
+  border: 1px dashed #aaa;
+  text-decoration: line-through;
+}
+
+.deckplayer {
+  font-weight: 700;
+  text-transform: uppercase;
+  font-size: 0.85rem;
+  border-top: 1px solid rgba(0, 0, 0, 0.1);
+  padding-top: 6px;
+  margin-top: 6px;
+  margin-bottom: 4px;
+}
+
+.decktotal {
+  display: flex;
+  justify-content: space-between;
+  border-top: 1px solid rgba(0, 0, 0, 0.1);
+  margin-top: 8px;
+  padding-top: 6px;
+  font-size: 0.9rem;
+}
+
+.courtdeck {
+  margin-top: 12px;
+  border-top: 1px solid rgba(0, 0, 0, 0.1);
+  padding-top: 6px;
+}
+
+.courtdeckhead {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  border: none;
+  background: none;
+  padding: 4px 0;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #6c757d;
+}
+
+.deckgroup {
+  font-weight: 700;
+  text-transform: uppercase;
+  font-size: 0.85rem;
+  margin: 8px 0 4px;
+}
+
+.deckrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.decksetuprow {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
 /* The Move window: a line for each cluster, its 4 systems a quarter each (the user, 2026-11-27) */
 .movechiprow .movechip,
 .movechiprow .movechipgap {

@@ -88,6 +88,8 @@ registerCampaignHook("afterSetup", () => {
 });
 
 registerCampaignHook("save", () => {
+    // Guild cards gone to the Court discard pile since the last save (campaign/courtdeck.js, #285)
+    if (campaign != null) { noteCourtDiscards(); }
     saveSettingObject("campaignMode", true);
     saveSettingObject("campaign", campaign);
 });

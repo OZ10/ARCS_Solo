@@ -508,7 +508,9 @@ function isCatapultStop(id, playerNumber, withImperial = false) {
     // (rulebook p.10, p.19). Control is checked before the ships move in (p.13)
     // Catapult Overdrive: the Gate Wraith carries on through the Twisted Passage, ignoring control and Blight
     if (id == twistedPassageId && typeof hasCatapultOverdrive == "function" && hasCatapultOverdrive(playerNumber)) { return false; }
-    if (hasBlight(id)) { return true; }
+    // Spore Ships (the Blight Speaker, #284): Blight doesn't end its holder's Catapult moves
+    const sporeShips = typeof playerNumber == "number" && getPlayer(playerNumber) != null && (getPlayer(playerNumber).guildCards || []).includes(212);
+    if (hasBlight(id) && !sporeShips) { return true; }
     if (isEmpireControlled(id)) { return isOutlawNumber(playerNumber); }
     const controller = getController(id);
     // withImperial: a Regent's ships moving with Imperial ships carry on through a Rival Regent's

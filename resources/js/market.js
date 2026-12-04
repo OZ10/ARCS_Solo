@@ -334,8 +334,16 @@ function dealCourtForMe() {
     // takes the same cards from their Court deck (#136)
     const target = getCourtSize();
     // Not Lore cards: a campaign shuffles them into the deck after the Court is dealt
-    const available = getCourtPool().filter(card => card.type != "lore" && !courtMarket.some(entry => entry.number == card.number) && getGuildCardHolder(card.number) == null);
+    const available = getCourtPool().filter(card => card.type != "lore" && isCourtCardFree(card));
     shuffleCards(available).slice(0, Math.max(target - courtMarket.length, 0)).forEach(card => addToMarket(card.number));
+}
+
+function isCourtCardFree(card) {
+    // A card that can be added to the market: not in it already, and not held. A campaign's Court
+    // deck can have copies of a card (campaign/courtdeck.js)
+    const free = runCampaignHook("courtCardFree", card);
+    if (free !== undefined) { return free; }
+    return !courtMarket.some(entry => entry.number == card.number) && getGuildCardHolder(card.number) == null;
 }
 
 function removeMarketCard(number) {
@@ -475,7 +483,7 @@ function showCourtWindow() {
     });
 
     // Add a card, until the market is full: any Court card not held by anyone or already in the market
-    const available = getCourtPool().filter(card => !courtMarket.some(entry => entry.number == card.number) && getGuildCardHolder(card.number) == null).sort(byCardName);
+    const available = getCourtPool().filter(isCourtCardFree).sort(byCardName);
     const add = document.createElement("select");
     add.classList.add("form-select", "form-select-sm", "mt-2");
     add.id = "courtAdd";
@@ -494,6 +502,9 @@ function showCourtWindow() {
         body.insertAdjacentHTML("beforeend", "<div class=\"courtdeal\"><div class=\"small flex-fill\">Or let the app deal them, then take the same cards from your Court deck.</div>"
             + "<button type=\"button\" class=\"btn btn-primary btn-sm\" id=\"courtDealForMe\" onclick=\"dealCourtForMe()\"><i class=\"bi bi-shuffle\"></i> Deal for me</button></div>");
     }
+
+    // In a campaign, the Court deck (campaign/courtdeck.js, #285)
+    runCampaignHook("courtWindowEnd", body);
 
     if (courtSetup) {
         const done = document.createElement("button");

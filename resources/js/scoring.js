@@ -419,8 +419,8 @@ function confirmScoring() {
     });
 
     // A Cartel's holder keeps that resource's supply, and after scoring their Rivals discard
-    // all of it (Material Cartel, Fuel Cartel)
-    courtCards.filter(card => card.holdsSupply != null).forEach(card => {
+    // all of it (Material Cartel, Fuel Cartel, and a campaign's other Cartels)
+    players.flatMap(getPlayerGuildCards).filter(card => card != null && card.holdsSupply != null).forEach(card => {
         const holder = getGuildCardHolder(card.number);
         if (holder == null) { return; }
         players.filter(player => player !== holder).forEach(player => {

@@ -72,6 +72,12 @@ function getLoreCourtValue(player) {
 }
 
 registerCampaignHook("secureCard", (entry, player) => {
+    // First: a Vox card that says to discard it goes on the Court discard pile (campaign/courtdeck.js, #285)
+    noteSecuredVox(entry, player);
+    return undefined;
+});
+
+registerCampaignHook("secureCard", (entry, player) => {
     const card = getLoreCourtCard(entry.number);
     if (card == null) { return undefined; }
     removeFromMarket(entry.number);
@@ -88,10 +94,7 @@ registerCampaignHook("courtCard", number => {
     return (card != null && card.council && isCouncilDecided()) ? { ...card, name: card.name + " (Decided)" } : card;
 });
 
-registerCampaignHook("courtPool", () => campaignGuildCards.map(number => courtCards.find(card => card.number == number))
-    .concat(campaignCourtCards.filter(card => !card.council))
-    // Lore cards no one holds
-    .concat(loreCards.filter(lore => !players.some(player => (player.lore || []).includes(lore.number))).map(lore => getLoreCourtCard(loreCourtBase + lore.number))));
+// The Court pool is the Court deck as the app keeps it (campaign/courtdeck.js, #285)
 
 registerCampaignHook("courtSize", () => openingCourtCards[players.length] + (getCouncilEntry() != null ? 1 : 0));
 

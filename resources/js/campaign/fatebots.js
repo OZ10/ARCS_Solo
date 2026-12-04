@@ -37,8 +37,33 @@ const fateGuildCards = [
         { protected: true, code: "F8 02" }),
     new CourtCard(210, "Merchant League", "guild", "fuel", 0,
         "Crisis: Discard all resources on this card. When you declare an ambition, you may gain any 2 resources and place them here. They're frozen, except for Transfer Asset in Summits.",
-        { protected: true, code: "F3 02", crisis: "Discard all resources on Merchant League." })
+        { protected: true, code: "F3 02", crisis: "Discard all resources on Merchant League." }),
+    // Gained by a Resolution or an Act II setup (campaign/courtdeck.js, #284, #285)
+    new CourtCard(211, "Prospectors", "guild", "materials", 0,
+        "You may build cities on any planets whose type's Monopoly you don't have (you don't need Loyal pieces there).",
+        { protected: true, code: "F3 22" }),
+    new CourtCard(212, "Spore Ships", "guild", "psionics", 0,
+        "Your Catapult moves aren't ended by Blight. Spawn (Build): Damage 1 fresh Blight you control to place 1 damaged Blight in the same system.",
+        { protected: true, code: "F13 02" }),
+    new CourtCard(213, "The Prophet", "guild", "psionics", 0,
+        "Prelude: You may discard 1 non-Event action card to place this next to a played Faithful card (even face down). When the round ends, draw that card into your hand and take this back.",
+        { protected: true, code: "F8 25" }),
+    new CourtCard(214, "Librarians", "guild", "relics", 0,
+        "Crisis: The holder attaches this to a Court card. After you secure a card, you may draw 1 lore card and attach it to the card that refilled the Court.",
+        { protected: true, code: "F5 13", crisis: "Whoever holds Librarians attaches it to a Court card." }),
+    new CourtCard(215, "Pirate Fleet", "guild", "weapons", 0,
+        "When attacking, you may collect raid dice even with no defending buildings or Flagships. Then you may only steal resources, at most 1 for each damaged defending ship.",
+        { protected: true, code: "F12 03" }),
+    new CourtCard(216, "Arsenal Keepers", "guild", "weapons", 0,
+        "When you take a Weapon, you may place it here (even one for the Imperial Trust). They're frozen; raid cost 2 keys each.",
+        { protected: true, code: "F15 03" }),
+    new CourtCard(217, "Sycophants", "guild", "weapons", 0,
+        "When you Provoke Outrage, keep this card, and once per turn you may place 2 fresh ships at a planet of that Outrage's type. Prelude: You may discard this to place 3 ships.",
+        { protected: true, code: "F11 02" })
 ];
+
+// Fate Guild cards gained at the Act II setup (#284)
+const actTwoSetupCards = { 5: [214], 11: [217], 12: [215], 13: [212], 15: [216] };
 
 // Fates the bots aren't dealt yet. None since bots negotiate in Summits (the Magnate, negotiation.js)
 const botsNotDealt = [];
@@ -51,7 +76,7 @@ const botsNotDealt = [];
 // taught      - the bots play towards its objective
 const fateRules = {
     1: { cards: [206], other: ["Imperial Authority"], taught: true, resolution: { completed: "Add Council Intrigue (05), Tax Collectors (06) and Hunter Squads (07) to the Court deck. Add Imperial Protectors (08) to the rules booklet. Scrap Empire Falls (09) and 2 Lesser Regents (10-11).",
-        failed: "Scrap Council Intrigue, Tax Collectors, Hunter Squads and Imperial Protectors (05-08). Add Empire Falls (09), 2 Lesser Regents (10-11) and Dealmakers (03) to the Court deck." } },
+        failed: "Scrap Council Intrigue, Tax Collectors, Hunter Squads and Imperial Protectors (05-08). Add Empire Falls (09), 2 Lesser Regents (10-11) and Dealmakers (03) to the Court deck.", loseOnFail: [206] } },
     2: { cards: [207], taught: true, resolution: { completed: "Gain Book of Liberation (04). Add 3 Political Intrigue (05-07) to the Court deck. Put 2 Construction Union (08-09) and 2 Admin Union (10-11) behind the next Resolution card (23).",
         failed: "Scrap Book of Liberation and 3 Political Intrigue (04-07). Add 2 Construction Union and 2 Admin Union (08-11) to the Court deck." } },
     3: { cards: [210], taught: true, resolution: { completed: "Add Elder Broker (04), Relic Fence (05) and Prison Wardens (06) to the Court deck. Put the 5 Cartels (07-11) behind the next Resolution card (21). If Mining or Shipping Interest is in the Court discard, add it to the Court deck.",
@@ -60,13 +85,13 @@ const fateRules = {
         resolution: { completed: "Add Guild Overseers (03), the 5 Liaisons (05-09) and Diplomatic Fiasco (10) to the Court deck. Scrap Guild Struggle (11).",
             failed: "Add Guild Overseers to the Court deck. For each Guild suit you have more of than each Rival, add its Liaison; scrap the rest. Scrap Diplomatic Fiasco. Add Guild Struggle to the Court deck.", lose: [205] } },
     5: { cards: [208], other: ["Golem Beacon", "Golem Hearth", "Golems", "Golem Actions"], taught: true, resolution: { completed: "Scrap Golem Beacon. Put all the Golems on the map onto Golem Hearth. Add 1 random lore card for each player and the 4 Unstable cards (08-11) to the Court deck.",
-        failed: "Scrap Golem Beacon. Add Stone-Speakers to the Court deck. Scrap the Golems on the map. Add the Unstable cards matching Golems still in play; scrap the rest." } },
+        failed: "Scrap Golem Beacon. Add Stone-Speakers to the Court deck. Scrap the Golems on the map. Add the Unstable cards matching Golems still in play; scrap the rest.", loseOnFail: [208] } },
     6: { cards: [203], other: ["Partisan Seizing"], taught: true,
         resolution: { completed: "Add the 5 Loyal cards (05-09) to the Court deck. Gain Galactic Bards (10). Scrap Spacing Union (11), Arms Union (12) and 2 Outrage Spreads (13-14).",
             failed: "Scrap the 5 Loyal cards (05-09). Add Galactic Bards, Spacing Union, Arms Union and 2 Outrage Spreads (10-14) to the Court deck. Scrap Partisan Seizing and clear your Outrage.", gain: [25], failClearsOutrage: true } },
     8: { cards: [209], other: ["Spreading the Faith", "Faithful Cards", "Pluralistic Faith"], taught: true,
         resolution: { completed: "Gain The Young Light (16). Add Plot to Kidnap (17) to the Court deck. Scrap Spreading the Faith, The Prodigal One (18) and Secret Order (19). Add the Faithful cards left in your stack to the Court deck.",
-            failed: "Scrap Spreading the Faith, The Young Light and Plot to Kidnap. Add The Prodigal One and Secret Order to the Court deck. Add the Faithful cards left in your stack to the Court deck." } },
+            failed: "Scrap Spreading the Faith, The Young Light and Plot to Kidnap. Add The Prodigal One and Secret Order to the Court deck. Add the Faithful cards left in your stack to the Court deck.", gain: [320] } },
     7: { cards: [201], edicts: [55], other: ["Use Imperial Foundries (Edict 55)"], taught: true,
         resolution: { completed: "Gain Honor Guard (05). Add 2 Rogue Admirals (06-07) and 2 Court Enforcers (08-09) to the Court deck. Scrap 2 Imperial Defectors (10-11).",
             failed: "Scrap Use Imperial Foundries. Scrap Honor Guard and 2 Rogue Admirals (05-07). Add 2 Court Enforcers and 2 Imperial Defectors (08-11) to the Court deck.", gain: [202], scrapEdicts: [55] } }
@@ -96,6 +121,12 @@ function applyFateSetups(act) {
         state.objectiveLog = [];
         // The Caretaker shuffles a 4th Event card into the action deck in Act II (events.js)
         if (act == 2 && state.fate == 5) { campaign.extraEvent = true; }
+        // Act II setups' Fate Guild cards (#284)
+        if (act == 2) {
+            (actTwoSetupCards[state.fate] || []).forEach(number => { if (!player.guildCards.includes(number)) { player.guildCards.push(number); } });
+            showGuildCardsRow(player);
+            campaign.setupCardsGiven = 2;
+        }
         const rules = fateRules[state.fate];
         if (act != 1 || rules == null) { return; }
         (rules.cards || []).forEach(number => { if (!player.guildCards.includes(number)) { player.guildCards.push(number); } });
@@ -104,6 +135,8 @@ function applyFateSetups(act) {
         if (state.fate == 8) { state.faithfulTop = 9; state.wonThisChapter = 0; }
         showGuildCardsRow(player);
     });
+    // Cards a Fate's setup shuffles into the Court deck (campaign/courtdeck.js, #285)
+    applySetupDeck(act);
 }
 
 function ignoresPresenceLaw(playerNumber) {
@@ -1359,24 +1392,28 @@ function getFatePanelHtml(player) {
 // The Intermission: each Fate's Resolution card
 
 function getResolutionHtml(player) {
+    // The Act just played's Resolution card (Act II's: campaign/courtdeck.js)
     const state = getCampaignPlayer(player);
-    const rules = fateRules[state.fate];
-    if (rules == null || rules.resolution == null) { return "Follow its Resolution card."; }
-    return state.completed ? rules.resolution.completed : rules.resolution.failed;
+    const rules = getResolutionRules(state.fate, campaign.act);
+    if (rules == null) { return "Follow its Resolution card."; }
+    return state.completed ? rules.completed : rules.failed;
 }
 
 function applyResolutions() {
     players.forEach(player => {
         const state = getCampaignPlayer(player);
-        const rules = fateRules[state.fate];
-        if (rules == null || rules.resolution == null) { return; }
-        // Cards that go back into the Court deck either way (Guild Overseers)
-        player.guildCards = player.guildCards.filter(number => !(rules.resolution.lose || []).includes(number));
+        const rules = getResolutionRules(state.fate, campaign.act);
+        if (rules == null) { return; }
+        // Cards that go back into the Court deck either way (Guild Overseers), or on a fail (Dealmakers, Stone-Speakers)
+        const lose = (rules.lose || []).concat(state.completed ? [] : rules.loseOnFail || []);
+        player.guildCards = player.guildCards.filter(number => !lose.includes(number));
         if (state.completed) {
-            (rules.resolution.gain || []).forEach(number => { if (!player.guildCards.includes(number)) { player.guildCards.push(number); } });
+            (rules.gain || []).forEach(number => { if (!player.guildCards.includes(number)) { player.guildCards.push(number); } });
+            // The Believer: The Young Light becomes The Prophet
+            if (rules.swap != null && player.guildCards.includes(rules.swap.from)) { player.guildCards = player.guildCards.filter(number => number != rules.swap.from).concat(rules.swap.to); }
         } else {
-            campaign.edicts = (campaign.edicts || []).filter(number => !(rules.resolution.scrapEdicts || []).includes(number));
-            if (rules.resolution.failClearsOutrage) { player.outraged = []; }
+            campaign.edicts = (campaign.edicts || []).filter(number => !(rules.scrapEdicts || []).includes(number));
+            if (rules.failClearsOutrage) { player.outraged = []; }
         }
         showGuildCardsRow(player);
     });
