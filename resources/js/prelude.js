@@ -617,10 +617,15 @@ function getPreludeOffers(player) {
             decided: true, why: "It's chasing Tycoon, and has " + emptySlots + " empty resource slot" + (emptySlots == 1 ? "" : "s") + "." });
     }
 
-    // Elder Broker: a material, fuel and weapon, when it can spare the card's relic icon
-    if (holds(23) && canSpareResource(player, "relics") && getEmptySlots(player) >= 2) {
-        discard(getCourtCard(23), "gain 1 Material, 1 Fuel and 1 Weapon", { gains: { materials: 1, fuel: 1, weapons: 1 },
-            decided: true, why: "It can spare the card's Relic, and has " + getEmptySlots(player) + " empty resource slots." });
+    // Elder Broker: a material, fuel and weapon, when it can spare the card's relic icon. Only those
+    // left in the supply, and only with room for all of them, at least 2 (#273: it gained 3 with 2
+    // empty slots, and a Fuel the supply didn't have)
+    const brokerGains = ["materials", "fuel", "weapons"].filter(resource => getResourceSupply(resource) > 0);
+    if (holds(23) && canSpareResource(player, "relics") && brokerGains.length >= 2 && getEmptySlots(player) >= brokerGains.length) {
+        const names = brokerGains.map(resource => "1 " + preludeResourceNames[resource]);
+        discard(getCourtCard(23), "gain " + names.slice(0, -1).join(", ") + " and " + names[names.length - 1], { gains: Object.fromEntries(brokerGains.map(resource => [resource, 1])),
+            decided: true, why: "It can spare the card's Relic, and has " + getEmptySlots(player) + " empty resource slots"
+                + (brokerGains.length < 3 ? " (the supply has no " + ["materials", "fuel", "weapons"].filter(resource => !brokerGains.includes(resource)).map(resource => preludeResourceNames[resource]).join(" or ") + " left)" : "") + "." });
     }
 
     // Relic Fence (kept): swap a spare resource for a relic, when chasing Keeper

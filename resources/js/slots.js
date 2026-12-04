@@ -30,10 +30,19 @@ function wantsToKeep(player, resource) {
     return declaredAmbitions.length < 3;
 }
 
+function getResourceKeepLevel(player, resource) {
+    // How much it wants to keep a resource: 2 for an ambition it's chasing (Weapons for Warlord), 1 for
+    // one that could still be declared, 0 for none. An Outraged one it isn't chasing can't be spent
+    // either, so it goes before them all (#273, the user)
+    const need = Math.max(getResourceNeed(player, resource), resource == "weapons" && wantsToKeep(player, resource) ? 2 : 0);
+    return need < 2 && (player.outraged || []).includes(resource) ? -1 : need;
+}
+
 function getResourceToLose(player) {
-    // The resource it needs least. Of equally unwanted ones, the one it has most of
+    // The resource it needs least, never one it's chasing before one it isn't (#273: it returned the
+    // Psionic it had just taxed for Empath). Of equally unwanted ones, the one it has most of
     const held = preludeResources.filter(resource => player[resource + "Value"] > 0);
-    return held.sort((a, b) => (wantsToKeep(player, a) - wantsToKeep(player, b)) || (player[b + "Value"] - player[a + "Value"]))[0];
+    return held.sort((a, b) => (getResourceKeepLevel(player, a) - getResourceKeepLevel(player, b)) || (player[b + "Value"] - player[a + "Value"]))[0];
 }
 
 function provokeOutrage(player, resource) {

@@ -19,9 +19,11 @@ function hasCityOfType(player, resource) {
 }
 
 function getResourceSupply(resource) {
-    // What's left to take: every token not held by a player. With 2 players some are out of play
+    // What's left to take: every token not held by a player, nor by the Imperial Trust in a campaign
+    // (#273: it gained a Fuel when the Trust held the last ones). With 2 players some are out of play
     // on the ambitions, so this can be too high, but the Tax question still catches that
-    return Math.max(resourceTokens - players.reduce((total, player) => total + player[resource + "Value"], 0), 0);
+    const trust = typeof campaignMode != "undefined" && campaignMode && typeof campaign != "undefined" && campaign != null && campaign.trust != null ? (campaign.trust[resource] || 0) : 0;
+    return Math.max(resourceTokens - trust - players.reduce((total, player) => total + player[resource + "Value"], 0), 0);
 }
 
 function getCaptureTaxCities(player) {
@@ -368,7 +370,9 @@ function getActionPlanScore(player, action, focus) {
             // chasing an ambition with, replacing one it isn't (#255, the user)
             if (getEmptySlots(player) == 0) {
                 if (targets.length == 0) { return { score: planImpossible }; }
-                reason = "its resource slots are full: it returns one it isn't chasing an ambition with";
+                // Which one, so the player needn't work it out from its panel (#273, the user)
+                const lose = getResourceToLose(player);
+                reason = "its resource slots are full: it returns " + (lose != null ? "1 " + preludeResourceNames[lose] + ", which it needs least" : "one it isn't chasing an ambition with");
             }
             if (action != focus && targets.length == 0 && !player.startingCity) { return { score: planImpossible }; }
             if (targets.length > 0) { score += getResourceNeed(player, targets[0]) * weights.taxPerNeed; }
