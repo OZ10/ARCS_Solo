@@ -242,6 +242,8 @@ function applyCourtCrises(dice) {
         done[332] = lines.length > 0 ? lines.join(". ") + "." : "No Outlaw's ships share a system with Imperial ships.";
     }
     if (courtMarket.some(entry => entry.number == 333)) { done[333] = "Cluster " + dice.cluster + ": " + applyDefectors(dice.cluster).join(". ") + "."; }
+    // The other Fate Vox cards the app carries out (fatevox.js)
+    Object.assign(done, applyFateVoxCrises(dice));
     if (courtMarket.some(entry => entry.number == 103)) {
         const lines = getTurnOrder().filter(player => !player.isHuman).map(applyBotFiasco).filter(line => line != null);
         done[103] = lines.length > 0 ? lines.join(". ") + "." : "";
@@ -288,7 +290,8 @@ function getCourtCrisisHtml(card, done, step, doneStep) {
         case 333:
             return doneStep(card.name, (line || "") + " Do the same on the table.");
         default:
-            return step(card.name, card.crisis);
+            // Done by the app (fatevox.js), or a step to tick
+            return line != null ? doneStep(card.name, line + " Do the same on the table.") : step(card.name, card.crisis);
     }
 }
 
