@@ -483,8 +483,12 @@ function getTurnPlan(player) {
     // Another Battle isn't worth less when attacking again can clear most or all of a Rival's
     // pieces at good odds (#200 phase 3, the user)
     const repeatBattle = available.includes("battle") && hasRepeatableBattle(player);
+    // An Aggression card is for fighting (#287, the user): what it was played for counts once, so a
+    // Battle it can fight comes before a second Move or Secure (the user's save: two Moves, no Battle)
+    const focusOnce = available.includes("battle") && focus != "battle" && scores.battle != null && scores.battle.score > planImpossible;
     while (actionsLeft > 0) {
         const value = action => scores[action].score + player.planVariation[action]
+            - (focusOnce && action == focus && chosen.some(pick => pick.action == action) ? turnPlanWeights.focus : 0)
             - (action == "battle" && repeatBattle ? 0 : chosen.filter(pick => pick.action == action).length * turnPlanWeights.repeat)
             + (action == "move" && chosen.some(pick => pick.action == "battle") && !chosen.some(pick => pick.action == "move") ? turnPlanWeights.moveForBattle : 0);
         // No more Taxes than it has cities to tax, unless it's taxing Rivals to capture

@@ -113,7 +113,8 @@ function getFateMoveTarget(player) {
         [/no Banner/, true, id => isPlanet(id) && !has(id, "banner") && !others(id)],
         [/Hammer Fragment/, true, id => has(id, "hammerFragment")],
         [/with fresh Blight/, false, id => getBlight(id).fresh > 0 && notMine(id)],
-        [/with Blight/, false, id => blight(id)],
+        // The Blight Speaker counts the Blight in systems with its ships: only a Move that raises it (#287)
+        [/with Blight/, false, id => blight(id), player => boardObjectiveCounts.blightWithShips(player)],
         [/Weapon planet/, false, id => getPlanetResource(id) == "weapons" && notMine(id)],
         [/cluster with no Seat/, false, id => getBuildings(id, n, "city").length > 0 && !getSystemIds().some(other => getCluster(other) == getCluster(id) && has(other, "seat"))],
         [/cluster with none of its ships/, false, id => !getSystemIds().some(other => getCluster(other) == getCluster(id) && getShips(other, n).fresh + getShips(other, n).damaged > 0)],
@@ -121,7 +122,7 @@ function getFateMoveTarget(player) {
         [/gate with a Golem/, false, id => isGate(id) && has(id, "golem") && notMine(id)]
     ];
     const match = targets.find(([pattern]) => pattern.test(text));
-    return match == null ? null : { flagship: match[1], test: match[2], why: "for its Fate: " + text.replace(/^(its Flagship|ships) to /, "to ") };
+    return match == null ? null : { flagship: match[1], test: match[2], score: match[3] || null, why: "for its Fate: " + text.replace(/^(its Flagship|ships) to /, "to ") };
 }
 
 // The Pacifist's Witnesses: Loyal tokens that move with its ships

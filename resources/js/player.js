@@ -64,6 +64,8 @@ class player {
     // A bot's plan, set when its turn window first opens so it doesn't change as its steps are
     // carried out (#105, turnwindow.js)
     turnPlan = null;
+    // A bot's ships and why they went where they are, over its last turns (#287, boardbot.js)
+    fleetIntents = [];
     // Union cards placed this turn: [{ guild, card }], drawn when the turn ends (prelude.js)
     unionDraws = [];
     // Your prelude this turn, spent from your turn window (#127, prelude.js)
