@@ -327,6 +327,17 @@ const marketValues = {
     vox: { 26: 1.5, 27: 2, 28: 0.5, 29: 1, 30: 1.5, 31: 1 }
 };
 
+// Influence (#286, the user): an agent goes where the bot can win the card, where it evens the count
+// against a Rival who'd secure a card worth a lot to them, or on an empty card. Not on a crowded card
+// it's unlikely to win, where the agent would only become a Rival's Captive
+const influenceWeights = {
+    needChance: [1, 1, 0.6, 0.3, 0.1],  // its chance of winning the card by agents it still needs to lead (0-4+)
+    perRival: 0.75,         // x for each Rival with agents on it, who may add more
+    noSecure: 0.4,          // x with no card in hand that can Secure (a Copy of an Aggression lead still might)
+    lossCost: 0.5,          // - the agent a Rival captures if it loses the card, by how likely that is
+    block: 0.5              // + of what the card is worth to a Rival who could secure it now, when one agent evens the count
+};
+
 // The chance (%) a turn that a bot wants a city on a resource it has no city on, when no declared
 // ambition calls for it (#92). This could also become part of the bot personalities (#71)
 const newCityChance = 40;

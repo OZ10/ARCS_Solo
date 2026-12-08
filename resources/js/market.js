@@ -172,28 +172,60 @@ function captureCourtAgents(player, number) {
     return captured;
 }
 
-function getCardsToInfluence(player) {
-    // The cards worth an agent, best first: what it's worth for the agents it takes to get ahead.
-    // None on its last card, as there's no later turn to secure one. It leaves alone a card it's
-    // already ahead on. None with no agents left (#123)
-    if (getUnplayedCards(player.cards).length == 0 || hasNoAgents(player)) { return []; }
+function getInfluenceNeed(player, entry) {
+    // Agents it still needs to lead the card
+    return Math.max(...getRivalAgents(entry, player)) + 1 - getMarketAgents(entry, player);
+}
 
-    const agentsNeeded = entry => Math.max(...getRivalAgents(entry, player)) + 1 - getMarketAgents(entry, player);
-    // #200 phase 4: blocking a Rival who could secure a card now that's worth a lot to them (an
-    // agent ties it); leaving alone a card it can't win, or where a Rival has 2 or more agents and
-    // it needs 3 or more, as its agents would likely become their Captives
-    const block = entry => players.some(rival => rival !== player && canSecureEntry(entry, rival) && getMarketCardValue(rival, entry) >= marketValues.base + marketValues.perNeed * 2);
-    const turnsLeft = getUnplayedCards(player.cards).length;
+function canSecureLater(player) {
+    // A card left in its hand that can Secure (Aggression, a Faithful card's Wisdom side), or a Relic to
+    // spend in a prelude for a Secure, unless it's Outraged in Relics (the user, #286). Only used to weigh
+    // its chances, never said (#236)
+    if ((player.relicsValue || 0) > 0 && !(player.outraged || []).includes("relics")) { return true; }
+    return getUnplayedCards(player.cards).some(card => (card.actions || "").split(",").includes("secure"));
+}
+
+function getInfluenceWinChance(player, entry) {
+    // How likely it is to end up securing the card if it puts agents on it (#286): by the agents it still
+    // needs, the Rivals already on it (each may add more), and whether it can Secure later at all.
+    // 0 when it hasn't the agents or the turns to get ahead
+    const need = getInfluenceNeed(player, entry);
     const agentsLeft = getAgentsLeft(player);
-    const winnable = entry => agentsNeeded(entry) <= Math.min(agentsLeft == null ? 10 : agentsLeft, turnsLeft + 1)
-        && !(Math.max(...getRivalAgents(entry, player)) >= 2 && agentsNeeded(entry) >= 3);
-    // Blocking the leader comes first (#200)
-    const leader = typeof getLeader == "function" ? getLeader(player) : null;
-    const blocksLeader = entry => leader != null && canSecureEntry(entry, leader);
-    const score = entry => getMarketCardValue(player, entry) / agentsNeeded(entry) + (block(entry) ? marketValues.blocking : 0)
-        + (blocksLeader(entry) ? leaderWeights.blocking * Math.min(getLeaderThreat(player, leader), 2) : 0);
-    return courtMarket.filter(entry => agentsNeeded(entry) > 0 && !isMarketCardClosed(entry) && (winnable(entry) || block(entry)))
-        .sort((a, b) => score(b) - score(a));
+    if (need > Math.min(agentsLeft == null ? 10 : agentsLeft, getUnplayedCards(player.cards).length + 1)) { return 0; }
+    const weights = influenceWeights;
+    const rivalsOn = getRivalAgents(entry, player).filter(agents => agents > 0).length;
+    return weights.needChance[Math.min(need, weights.needChance.length - 1)] * Math.pow(weights.perRival, rivalsOn) * (canSecureLater(player) ? 1 : weights.noSecure);
+}
+
+function getInfluenceBlockValue(player, entry) {
+    // Evening the count against a Rival who could secure the card now (#286): only when one agent does
+    // it, by what the card is worth to them over a plain card (captures, what they're chasing, what it
+    // does), more against the leader. Nothing for a card that gives them nothing much
+    const mine = getMarketAgents(entry, player);
+    return Math.max(0, ...players.filter(rival => rival !== player && canSecureEntry(entry, rival) && getMarketAgents(entry, rival) - mine == 1)
+        .map(rival => influenceWeights.block * Math.max(getMarketCardValue(rival, entry) - marketValues.base, 0) * (1 + Math.min(getLeaderThreat(player, rival), 2) / 2)));
+}
+
+function getInfluenceScore(player, entry) {
+    // What one more agent here is worth (#286): the card's worth to it, times its chance of winning it,
+    // shared over the agents it takes; less the agent a Rival would capture if it loses; plus blocking
+    const chance = getInfluenceWinChance(player, entry);
+    const need = Math.max(getInfluenceNeed(player, entry), 1);
+    return getMarketCardValue(player, entry) * chance / need - (1 - chance) * influenceWeights.lossCost + getInfluenceBlockValue(player, entry);
+}
+
+function getCardsToInfluence(player) {
+    // The cards worth an agent, best first (#286, the user): one it can win and wants (its resources,
+    // what the card does, the agents it would capture), one where an agent evens the count against a
+    // Rival who'd secure it now, or else an empty card, to secure later. Not a crowded card it's unlikely
+    // to win: its agent would only be captured. None on its last card, as there's no later turn to
+    // secure one. It leaves alone a card it's already ahead on. None with no agents left (#123)
+    if (getUnplayedCards(player.cards).length == 0 || hasNoAgents(player)) { return []; }
+    const empty = entry => getRivalAgents(entry, player).every(agents => agents == 0) && getMarketAgents(entry, player) == 0;
+    const scores = new Map(courtMarket.map(entry => [entry, getInfluenceScore(player, entry)]));
+    return courtMarket.filter(entry => getInfluenceNeed(player, entry) > 0 && !isMarketCardClosed(entry)
+        && (scores.get(entry) > 0 || getInfluenceBlockValue(player, entry) > 0 || (empty(entry) && getInfluenceWinChance(player, entry) > 0)))
+        .sort((a, b) => scores.get(b) - scores.get(a));
 }
 
 function getInfluenceSequence(player, count) {

@@ -1380,7 +1380,9 @@ function fillIdleSteps(player, plan) {
             // A card worth an agent, or else the open card it has most agents on
             // Even a card it already has the most agents on, or one it's influencing already this turn:
             // an agent there helps it secure it, rather than missing the action (#247)
-            const open = courtMarket.filter(card => !isMarketCardClosed(card)).sort((a, b) => getMarketAgents(b, player) - getMarketAgents(a, player));
+            // An empty card first, to secure later, rather than one Rivals are fighting over (#286, the user)
+            const empty = card => courtMarket.includes(card) && players.every(other => getMarketAgents(card, other) == 0);
+            const open = courtMarket.filter(card => !isMarketCardClosed(card)).sort((a, b) => Number(empty(b)) - Number(empty(a)) || getMarketAgents(b, player) - getMarketAgents(a, player));
             const entry = !isMarketKnown() ? null : (getCardsToInfluence(player).find(card => !usedCards.includes(card.number))
                 || open.find(card => !usedCards.includes(card.number)) || open[0]);
             if (entry != null || !isMarketKnown()) {
