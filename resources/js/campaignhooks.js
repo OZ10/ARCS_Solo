@@ -34,8 +34,9 @@ let campaignMode = false;
 
 function isCampaignChosen() {
     // The New Game window's campaign switch, added by resources/js/campaign/campaign.js
+    // Off while its options are hidden (main, for now: the campaign is tested on the BlightedReach branch)
     const campaignSwitch = document.getElementById("campaignSwitch");
-    return campaignSwitch != null && campaignSwitch.checked;
+    return campaignSwitch != null && campaignSwitch.checked && campaignSwitch.closest(".d-none") == null;
 }
 
 function notifyCampaignModeChanged() {
