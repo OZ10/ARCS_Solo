@@ -534,18 +534,21 @@ registerCampaignHook("guildActionOffers", (player, wants, can) => getSpyOffers(p
     getFateActionOffers(player, wants, can)));
 
 function getSpyOffers(player, wants, can) {
-    // Spy (Informants): its highest card for a Rival's highest. Worth it when its own highest is low
+    // Spy (Informants) instead of an Influence: the bot decides it itself, rather than leave it to a
+    // human player who can't see its cards (#288, the user). Only from what a player could know: its own
+    // hand, never a Rival's (hands are private). When its own highest card is low, with the leader, or a
+    // Rival at random with no leader. Otherwise no Spy. On the easiest level every offer is your call
     if (!(player.guildCards || []).includes(203) || !can("influence")) { return []; }
-    const highest = hand => getHighestCard(getUnplayedCards(hand).filter(card => !isEventCard(card)));
-    const own = highest(player.cards);
-    const rivals = players.filter(other => other !== player && highest(other.cards) != null);
+    const own = getHighestCard(getUnplayedCards(player.cards).filter(card => !isEventCard(card)));
+    const rivals = players.filter(other => other !== player && getUnplayedCards(other.cards).length > 0);
     if (own == null || rivals.length == 0) { return []; }
-    const low = own.number <= 3;
-    if (!low && !wants(guildActionChance.trade)) { return []; }
-    const rival = rivals[Math.floor(Math.random() * rivals.length)];
+    const worth = own.number <= 3;
+    if (!worth && getDifficulty().decides) { return []; }
+    const leader = getLeader(player);
+    const rival = leader != null && rivals.includes(leader) ? leader : rivals[Math.floor(Math.random() * rivals.length)];
     // Without naming its cards: its hand is hidden (#236)
     return [{ label: "Spy instead of an Influence (Informants)", text: "give its highest card to Player " + rival.number + " and take their highest card. The app swaps them.",
-        spy: rival.number, decided: low, why: low ? "Its own highest card is low." : null }];
+        spy: rival.number, decided: worth, why: worth ? "Its own highest card is low" + (rival === leader ? ", and Player " + rival.number + " leads." : ".") : null }];
 }
 
 // Recover (Guild Investigators): the topmost Guild card of the Court discard pile, attached to a Court
@@ -577,23 +580,27 @@ function getRecoverTargets() {
 }
 
 function getRecoverOffers(player, wants, can) {
-    // Worth a Move to the Advocate while it has Guild Overseers
+    // Worth a Move to the Advocate while it has Guild Overseers. Otherwise the bot decides it too (#288):
+    // when its Move has no use on the board, the Guild card goes on a Court card it wants. Otherwise no
+    // Recover. On the easiest level every offer is your call, as before
     if (!(player.guildCards || []).includes(204) || !can("move")) { return []; }
     const overseers = (player.guildCards || []).includes(205);
-    if (!overseers && !wants(guildActionChance.trade)) { return []; }
     const targets = getRecoverTargets();
     // The market is known and has no card without agents: nothing to attach to
     if (isMarketKnown() && targets.length == 0) { return []; }
     const top = getRecoverTop();
     // The card it would most like to secure next: the Guild card goes with it
     const target = targets.slice().sort((a, b) => getMarketCardValue(player, b) - getMarketCardValue(player, a))[0];
-    const why = overseers ? "With Guild Overseers, each Recover advances its objective 2." : null;
+    const idleMove = !overseers && getNextBoardMove(player) == null;
+    const worth = overseers || idleMove;
+    if (!worth && getDifficulty().decides) { return []; }
+    const why = overseers ? "With Guild Overseers, each Recover advances its objective 2." : worth ? "Its Move has no use on the board this turn, and the Guild card goes with a Court card it can secure later." : null;
     if (top != null && target != null) {
         return [{ label: "Recover instead of a Move (Guild Investigators)", text: "attach " + top.name + " (the top Guild card of the Court discard pile) to " + getCourtCard(target.number).name + ". The app attaches it",
-            recover: true, recoverCard: top.number, recoverTo: target.number, decided: overseers, why: why }];
+            recover: true, recoverCard: top.number, recoverTo: target.number, decided: worth, why: why }];
     }
     return [{ label: "Recover instead of a Move (Guild Investigators)", text: "attach the top Guild card of the Court discard pile to a Court card with no agents. Add it to that card in the Court window",
-        recover: true, decided: overseers, why: why }];
+        recover: true, decided: worth, why: why }];
 }
 
 function applyRecover(cardNumber, toNumber) {
