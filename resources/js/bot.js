@@ -548,8 +548,9 @@ function findCardToPlay(cards, actionToPlay) {
             currentPlayer.playReason = { type: "lead", ambition: cardToPlay.ambition };
         } else if (cardsWithAmbition.length > 0) {
             cardToPlay = getHighestCard(cardsWithAmbition);
-            // A Faithful card declares the ambition it's leading for
-            currentPlayer.playReason = { type: "lead", ambition: isFaithfulCard(cardToPlay) ? ambitionSorted[0][0] : cardToPlay.ambition };
+            // A Faithful card declares the ambition it's leading for: in a campaign, the first the
+            // Doctrine allows it (campaign/doctrine.js)
+            currentPlayer.playReason = { type: "lead", ambition: isFaithfulCard(cardToPlay) ? getFirstDeclarable(currentPlayer, cardToPlay, ambitionSorted) : cardToPlay.ambition };
          }else{
             if (chaseAmbition(currentPlayer, getPossibleActions(cards), cards ) == false){
                 // The card it gets most use from, the highest of those (#240)
@@ -650,6 +651,7 @@ function isStrongAmbitionLead(player, card) {
     const ambition = card != null ? card.ambition : null;
     if (ambition == null || ambitionResources[ambition] == null || declaredAmbitions.includes(ambition) || declaredAmbitions.length >= 3) { return false; }
     if (typeof canDeclareAmbition == "function" && !canDeclareAmbition(player)) { return false; }
+    if (isDeclareBlocked(player, card, ambition)) { return false; }
     const outlook = getAmbitionOutlook(player, ambition);
     if (outlook == null || outlook.likely != 2) { return false; }
     const rivals = players.filter(other => other !== player).map(other => ambitionResources[ambition](other));
@@ -685,13 +687,26 @@ function findCardsWithAmbition(ambitionSorted, cards) {
         // Here the bot was still finding cards even when they
         // had no resources matching the ambition ( > 0 )
         if (am[1] > 0){
-            cardsWithAmbition = getCardsWithAmbition(cards, am[0]);
+            // In a campaign, not a card the Doctrine stops declaring it (campaign/doctrine.js)
+            const allowed = card => !isDeclareBlocked(currentPlayer, card, am[0]);
+            cardsWithAmbition = getCardsWithAmbition(cards, am[0]).filter(allowed);
             // Leading a Faithful card can declare any ambition (Pluralistic Faith, cards.js)
-            if (cardsWithAmbition.length == 0) { cardsWithAmbition = cards.filter(isFaithfulCard); }
+            if (cardsWithAmbition.length == 0) { cardsWithAmbition = cards.filter(isFaithfulCard).filter(allowed); }
             if (cardsWithAmbition.length > 0) { break; }
         }
     }
     return cardsWithAmbition;
+}
+
+function isDeclareBlocked(player, card, ambition) {
+    // In a campaign, the Doctrine can stop a card declaring an ambition (campaign/doctrine.js)
+    return runCampaignHook("declareBlocked", player, card, ambition) != null;
+}
+
+function getFirstDeclarable(player, card, ambitionSorted) {
+    // A card that can declare any ambition: the best placed one it's allowed to
+    const allowed = ambitionSorted.find(([ambition]) => !isDeclareBlocked(player, card, ambition));
+    return allowed != null ? allowed[0] : ambitionSorted[0][0];
 }
 
 function prioritiseAndSortAmbitions() {
@@ -763,8 +778,10 @@ function declareAmbition(player, playedCard) {
 
     if (ambition == "any") {
         const ambitionSorted = prioritiseAndSortAmbitions();
-        ambition = ambitionSorted[0][0];
+        ambition = getFirstDeclarable(player, playedCard, ambitionSorted);
     }
+    // In a campaign, the Doctrine can rule it out for this card (campaign/doctrine.js)
+    if (isDeclareBlocked(player, playedCard, ambition)) { return; }
 
     // In a campaign, its Fate may declare a new ambition instead ({ ambition, resources, wins }), or
     // place a Conspiracy (true, done) (campaignhooks.js)

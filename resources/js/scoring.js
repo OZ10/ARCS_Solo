@@ -92,6 +92,7 @@ function updateAmbitionsDisplay() {
 
         // Tapping it opens the Declare window for it, for any player (#174)
         const chip = createAmbitionChip(ambition.toUpperCase(), points, (group == null) ? "" : "ambitiondeclared", info, () => showAmbitionWindow(ambition));
+        chip.dataset.ambition = ambition;
         // Just declared: it flips over, like turning over the marker
         if (before != null && group != null && group.markers.length > (before[ambition] || 0)) { chip.classList.add("ambitionflip"); }
         track.appendChild(chip);
@@ -101,6 +102,8 @@ function updateAmbitionsDisplay() {
     const next = nextMarker != null ? nextMarker.join("/") : "none";
     track.appendChild(createAmbitionChip("NEXT", next, "ambitionnext", "The marker the next declared ambition will take"));
 
+    // In a campaign, the Doctrine and Ideal markers, and Monopolies (campaignhooks.js)
+    runCampaignHook("ambitionsShown");
     refreshTooltips();
 }
 

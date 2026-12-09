@@ -104,6 +104,8 @@ function refreshPanelSections(player) {
         document.getElementById("sectmini_" + key + "_" + player.number).innerHTML = getPanelSectionMini(player, key);
         slidePanelSection(document.getElementById("sectbody_" + key + "_" + player.number), open);
     });
+    // In a campaign, what a panel shows besides its counts, such as a Monopoly (campaignhooks.js)
+    runCampaignHook("panelRefreshed", player);
 }
 
 function slidePanelSection(body, open) {

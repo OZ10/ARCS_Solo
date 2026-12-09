@@ -484,9 +484,13 @@ function playCard(player, playedCard, actionToPlay, cardAction) {
             showMessageToast("Feastbringer, Generous", "You need a Guild card to give before you can declare, so this card leads without declaring.");
         } else if (player.isHuman && cardAction == "DECLARE") {
 
+            const blocked = playedCard.ambition != "any" ? runCampaignHook("declareBlocked", player, playedCard, playedCard.ambition) : undefined;
             if (playedCard.ambition == "any") {
                 // Show modal
                 showDeclareAmbitionModal(null, true, player, playedCard);
+            } else if (blocked != null) {
+                // In a campaign, the Doctrine rules it out (campaign/doctrine.js): the card leads
+                showMessageToast("Player " + player.number, "Can't declare " + capitalise(playedCard.ambition) + " (" + blocked + "), so this card leads without declaring.");
             } else {
                 showMessageToast("Player " + player.number, getAmbitionDeclaredMessage(playedCard.ambition));
                 playedCard.declared = placesZeroMarker(player, playedCard.ambition);

@@ -183,7 +183,8 @@ const resolutionDecks = {
     3: { 1: { completed: { add: [[23, 1], [24, 1], [12, 1]], keep: [2, 9], note: "The 5 Cartels wait behind the Act II Resolution." },
             failed: { add: cartelNumbers.map(number => [number, 1]), scrap: [[23, 1], [24, 1], [12, 1]] } },
         2: { completed: { keep: [2, 9], scrap: cartelNumbers.map(number => [number, 1]).concat([[334, 2]]) },
-            failed: { add: [[334, 2]], note: "Add the Cartels for the Monopolies no one holds in the Court window." } } },
+            // The Cartels matching the Monopolies no one holds; the rest scrapped (campaign/monopolies.js)
+            failed: () => { const cartels = getMonopolyCartels(); return { add: [[334, 2]].concat(cartels.add), scrap: cartels.scrap }; } } },
     4: { 1: { completed: { add: [[205, 1]].concat(Object.values(liaisonFor).map(number => [number, 1]), [[103, 1]]), scrap: [[30, 1]] },
             failed: player => {
                 // The Liaison of each Guild suit it has more of than each Rival

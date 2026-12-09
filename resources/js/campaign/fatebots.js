@@ -140,6 +140,9 @@ function applyFateSetups(act) {
         if (state.fate == 8) { state.faithfulTop = 9; state.wonThisChapter = 0; }
         showGuildCardsRow(player);
     });
+    // The Believer's Doctrine and the Magnate's Monopolies (campaign/doctrine.js, monopolies.js)
+    setupDoctrine(act);
+    setupMonopolies(act);
     // Cards a Fate's setup shuffles into the Court deck (campaign/courtdeck.js, #285)
     applySetupDeck(act);
 }
@@ -264,7 +267,9 @@ function afterGovern() {
 function nextFateEdict() {
     const number = roundEvent.fateEdicts.shift();
     if (number == null) { finishRoundEvent(); return; }
+    if (number == 20) { showGainMonopolies(); return; }
     if (number == 55) { showImperialFoundries(); return; }
+    if (number == 90) { showSetDoctrine(); return; }
     nextFateEdict();
 }
 
@@ -1644,6 +1649,9 @@ function applyResolutions() {
     players.forEach(player => {
         const state = getCampaignPlayer(player);
         const rules = getResolutionRules(state.fate, campaign.act);
+        // A failed Act II: Repressed Faith, and the Monopolies no one holds scrapped (doctrine.js, monopolies.js)
+        applyDoctrineResolution(player, state);
+        applyMonopolyResolution(player, state);
         if (rules == null) { return; }
         // Cards that go back into the Court deck either way (Guild Overseers), or on a fail (Dealmakers, Stone-Speakers)
         const lose = (rules.lose || []).concat(state.completed ? [] : rules.loseOnFail || []);

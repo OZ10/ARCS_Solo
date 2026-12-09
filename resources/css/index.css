@@ -555,6 +555,107 @@ header {
   margin: 2px 8px 4px;
   opacity: 0.85;
 }
+/* The Believer's Doctrine (campaign/doctrine.js, mock-ups D1-D4): the side it locks, the Doctrine
+   in the top bar, and an Ideal marker on an ambition */
+.faithside .btn.locked,
+.faithside .btn.locked:disabled {
+  opacity: 0.35;
+  filter: grayscale(0.6);
+  pointer-events: none;
+}
+.idealbadge {
+  display: inline-block;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 800;
+  line-height: 21px;
+  text-align: center;
+  border: 1.5px solid #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  vertical-align: middle;
+}
+.idealbadge.onchip {
+  position: absolute;
+  top: -7px;
+  right: -6px;
+  width: 18px;
+  height: 18px;
+  font-size: 0.62rem;
+  line-height: 15px;
+}
+.idealbadge.zeal, .doctrinepill.zeal { background: #c8283a; }
+.idealbadge.wisdom, .doctrinepill.wisdom { background: #3a3aa0; }
+.idealbadge.none {
+  background: #fff;
+  color: #9aa1ab;
+  border: 1.5px dashed #9aa1ab;
+  box-shadow: none;
+}
+#ambitionTrack .ambitionchip { position: relative; }
+.doctrinepill {
+  color: #fff;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+.doctrinechoice.wisdom { border-color: #3a3aa0; color: #3a3aa0; }
+.doctrinechoice.zeal { border-color: #c8283a; color: #c8283a; }
+/* The Declare window (panel.js showDeclareAmbitionModal, mock-up D3): a row for each ambition */
+.btn.ambpick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: start;
+  background: #fff;
+  border: 1px solid #d5d9de;
+  border-radius: 10px;
+  padding: 9px 12px;
+  margin-bottom: 7px;
+}
+.btn.ambpick:last-child { margin-bottom: 0; }
+.btn.ambpick > span > b { font-size: 1rem; }
+.btn.ambpick small {
+  display: block;
+  font-size: 0.75rem;
+  color: #5b6573;
+}
+.btn.ambpick.off,
+.btn.ambpick:disabled { opacity: 0.45; }
+.ambpickicon {
+  flex: none;
+  width: 24px;
+  text-align: center;
+  font-size: 1.2rem;
+}
+/* The Magnate's Monopolies (campaign/monopolies.js, mock-ups M1-M2) */
+.montable { width: 100%; font-size: 0.85rem; }
+.montable td { padding: 6px 4px; border-top: 1px solid #e2e4e8; vertical-align: middle; }
+.montable tr:first-child td { border-top: 0; }
+.montable .res { font-size: 1.2rem; width: 30px; text-align: center; }
+.resourcetile { position: relative; }
+.monbadge {
+  position: absolute;
+  top: -7px;
+  right: -5px;
+  z-index: 2;
+  background: #1f2329;
+  color: #ffd76a;
+  border-radius: 5px;
+  font-size: 0.55rem;
+  font-weight: 800;
+  padding: 1px 5px;
+  white-space: nowrap;
+}
 
 /* A card in hand (human.js): a square tile in its suit's colour, with a white edge so it stands out
    on every player's panel. The card tapped has a black ring */

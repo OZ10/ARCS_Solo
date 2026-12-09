@@ -145,11 +145,13 @@ registerCampaignHook("ambitionExtra", (player, ambition) => {
     // and on tiles such as the First Regent tile" (rulebook p.27). The Imperial Trust for the First
     // Regent, and the resources on Merchant League (negotiation.js)
     if (typeof campaign == "undefined" || campaign == null) { return 0; }
-    const types = { tycoon: ["fuel", "materials"], keeper: ["relics"], empath: ["psionics"] }[ambition] || [];
+    // War Profiteering (the Magnate, Acts II and III): Warlord counts Weapons too
+    const types = { tycoon: ["fuel", "materials"], keeper: ["relics"], empath: ["psionics"], warlord: campaign.warProfiteering ? ["weapons"] : [] }[ambition] || [];
     const state = campaign != null && campaign.players != null ? campaign.players[player.number] : null;
     const trust = isFirstRegent(player) && campaign.trust != null ? types.reduce((total, resource) => total + (campaign.trust[resource] || 0), 0) : 0;
     const league = state != null && state.league != null ? types.reduce((total, resource) => total + (state.league[resource] || 0), 0) : 0;
-    return trust + league;
+    // The supply on its Monopoly cards, and War Profiteering's Weapons (monopolies.js)
+    return trust + league + getMonopolyAmbitionExtra(player, ambition);
 });
 
 // A window for the campaign's steps

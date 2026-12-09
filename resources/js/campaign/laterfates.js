@@ -42,7 +42,8 @@ const laterFates = {
             grand: "Secure Freedom for All", conditions: ["The Commonwealth won its ambition, and 3 Free cities aren't controlled by the Empire or a non-Member.", "The Commonwealth won its ambition, and 7 such Free cities."] } },
     3: { act2: { start: startAll(12), setup: "Put the 5 Monopoly cards (13-17) in the supply, each holding its resource's supply. Add Gain Monopolies (18), Monopoly Consent (19) and War Profiteering (20). Put the War Profiteer marker on Warlord.",
             text: "<b>Corner the Market:</b> 1 each time you gain a Monopoly from the supply. <b>...And Hold It:</b> at the end of a chapter, 1 for each Monopoly you have.",
-            ask: [{ text: "How many Monopolies did it gain from the supply this chapter?", per: 1 }, { text: "How many Monopolies does it have?", per: 1 }] },
+            // The app tracks the Monopolies (campaign/monopolies.js): Corner the Market is counted in Gain Monopolies
+            auto: [{ reason: "Monopolies held (...And Hold It)", amount: player => getPlayerMonopolies(player).length }] },
         act3: { setup: "Tuck the Economy card (26) under the map: Closed if you're a Regent, Open if an Outlaw. Add Closed & Open Economy (27). Put the War Profiteer marker on Warlord.",
             grand: "Escape the Reach, Content with Your Riches", conditions: ["Have any Monopolies.", "Have at least 2 Monopolies. (After scoring, scrap 1 of your Monopolies and all resources of its type.)"] } },
     4: { act2: { start: startAll(12), setup: "Add Advocate's Demand (13) and Guild Negotiations (14).",
@@ -73,7 +74,8 @@ const laterFates = {
             count: player => boardGrandCounts.admiral(player) } },
     8: { act2: { start: startByCount(20, 18, 16), setup: "Take the 5 Ideal markers. Add Set Doctrine (21). Tuck the Doctrine card (22) by the card play area: Zeal up if you have the initiative, otherwise Wisdom. Scrap Pluralistic Faith. Add Doctrinal Faith (23).",
             text: "<b>Develop the Ideals of Your Faith:</b> for each ambition you win that has an Ideal marker, 1 for each Power gained (with city bonus).",
-            ask: [{ text: "How much Power did it gain this chapter from ambitions it won with an Ideal marker?", per: 1 }] },
+            // The app tracks the Ideals (campaign/doctrine.js), and adds up the Power at scoring
+            auto: [{ reason: "Power from ambitions won with an Ideal (Develop the Ideals of Your Faith)", amount: player => getCampaignPlayer(player).idealPower || 0 }] },
         act3: { setup: "Tuck Dominant Faith (30) in front of Doctrinal Faith. Add Breaking the Faith (31). Flip the Doctrine to the Ideal with more markers (a tie: Wisdom), and put the Ideal markers back as logged.",
             grand: "Guide the Flock", conditions: ["Two ambition markers on ambitions with Ideals.", "All three ambition markers on ambitions with Ideals."] } },
 
@@ -254,6 +256,6 @@ function applyGrandAmbitions(player, fulfilled) {
 }
 
 function resetChapterCounts() {
-    players.forEach(player => { const state = getCampaignPlayer(player); state.ambitionsWon = 0; state.keeperSubdued = false; });
+    players.forEach(player => { const state = getCampaignPlayer(player); state.ambitionsWon = 0; state.keeperSubdued = false; state.idealPower = 0; });
     campaign.tiesForFirst = 0;
 }

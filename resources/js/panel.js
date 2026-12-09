@@ -353,9 +353,16 @@ function declareAmbitionClick(ambition) {
 
     // The declaring player's number is in the modal's title
     const title = document.getElementById("declareAmbitionModalTitle");
-    const player = getPlayer(getPlayerNumberFromString(title.innerHTML));
+    const player = getPlayer(title.dataset.player);
     if (!canDeclareAmbition(player)) {
         showMessageToast("Feastbringer, Generous", "You need a Guild card to give before you can declare.");
+        return;
+    }
+    // In a campaign, the Doctrine can rule out an ambition for this card (campaign/doctrine.js)
+    const declaringCard = seven.innerHTML == "TRUE" ? getCardByNameAndNumber(player.cards, document.getElementById("playedCard").innerHTML, true) : null;
+    const blocked = runCampaignHook("declareBlocked", player, declaringCard, ambition);
+    if (blocked != null) {
+        showMessageToast("Player " + player.number, "Can't declare " + capitalise(ambition) + ": " + blocked + ".");
         return;
     }
 
@@ -387,8 +394,29 @@ function declareAmbitionClick(ambition) {
 function showDeclareAmbitionModal(ele, hasPlayedASeven, player, playedCard) {
     let modal = bootstrap.Modal.getOrCreateInstance(document.getElementById("declareAmbitionModal"));
     const playerNumber = ele != null ? getPlayerNumberFromElement(ele) : player.number;
+    const declaring = getPlayer(playerNumber);
+    // In the player's colour, as the other windows (the user's mock-up D3, 2026-12-09)
     const title = document.getElementById("declareAmbitionModalTitle");
-    title.innerHTML = "Player " + playerNumber;
+    title.innerHTML = "<i class=\"bi bi-flag-fill\"></i> Player " + playerNumber + " declares an ambition";
+    title.dataset.player = playerNumber;
+    const header = document.querySelector("#declareAmbitionModal .modal-header");
+    header.classList.remove("playerbanner1", "playerbanner2", "playerbanner3", "playerbanner4");
+    if (declaring != null) { header.classList.add("playerbanner" + getPlayerColour(declaring)); }
+
+    // Each ambition: how it's won, or in a campaign its Ideal marker and whether the card can
+    // declare it under the Doctrine (campaign/doctrine.js)
+    const choices = runCampaignHook("declareChoices", declaring, playedCard) || null;
+    document.getElementById("declareAmbitionList").innerHTML = ambitions.map(ambition => {
+        const row = choices != null ? choices.rows[ambition] : null;
+        const lead = row != null ? row.badge : "<span class=\"ambpickicon\">" + getGameIcon(ambition) + "</span>";
+        const note = row != null ? row.note : capitalise(ambitionConditions[ambition]);
+        const off = row != null && row.blocked;
+        return "<button type=\"button\" class=\"btn ambpick" + (off ? " off" : "") + "\" onclick=\"declareAmbitionClick('" + ambition + "')\" data-bs-dismiss=\"modal\"" + (off ? " disabled" : "") + ">"
+            + lead + "<span class=\"flex-fill\"><b>" + capitalise(ambition) + "</b><small>" + note + "</small></span><i class=\"bi " + (off ? "bi-lock-fill" : "bi-chevron-right") + "\"></i></button>";
+    }).join("");
+    const note = document.getElementById("declareAmbitionNote");
+    note.innerHTML = choices != null ? choices.footer : "";
+    note.classList.toggle("d-none", choices == null);
 
     // Always set the flag, so a 7 whose declare modal was closed without choosing
     // doesn't make a later declare (from the Declare icon) treat it as a 7

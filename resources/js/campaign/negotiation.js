@@ -164,7 +164,7 @@ function showDealBuilder() {
     };
     const humans = getHumanNegotiators();
     const who = humans.length > 1 ? "<div class=\"brseg mb-2\">" + humans.map(other => "<button type=\"button\" class=\"btn " + (other === human ? "btn-dark" : "btn-outline-secondary") + "\" onclick=\"setDealHuman(" + other.number + ")\">Player " + other.number + "<small>offering</small></button>").join("") + "</div>" : "";
-    setCampaignWindow("Deal with Player " + bot.number, who + getDealSummaryHtml(deal)
+    setCampaignWindow("Deal with Player " + bot.number, who + getDealSummaryHtml(deal) + getMonopolyConsentNote(deal)
         + "<div class=\"dealside\"><div class=\"turnlabel\">You give</div>" + side("give", human, bot) + "</div>"
         + "<div class=\"dealside\"><div class=\"turnlabel\">You want from Player " + bot.number + "</div>" + side("want", bot, human) + "</div>"
         + "<button type=\"button\" class=\"btn btn-primary w-100\" onclick=\"offerDeal()\">Offer to Player " + bot.number + "</button>"
