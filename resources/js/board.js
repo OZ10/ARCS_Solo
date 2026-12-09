@@ -54,12 +54,13 @@ const boardTokenKinds = {
     hammerFragment: { name: "Hammer Fragment" },
     brokenWorld: { name: "Broken World" },
     rumor: { name: "Rumor", sides: ["face down", "face up"] },
-    witness: { name: "Witness", sides: ["spyglass side", "Psionic side"] },
+    // Witnesses, Bunkers and Pilgrims are Loyal, so whose they are matters (hasLoyalPiece)
+    witness: { name: "Witness", sides: ["spyglass side", "Psionic side"], owned: true },
     seat: { name: "Seat", owned: true },
-    bunker: { name: "Bunker" },
+    bunker: { name: "Bunker", owned: true },
     clue: { name: "Clue", sides: ["Check", "X"] },
     portal: { name: "Portal" },
-    pilgrim: { name: "Pilgrim" },
+    pilgrim: { name: "Pilgrim", owned: true },
     passage: { name: "Passage" },
     twistedPassage: { name: "Twisted Passage" }
 };
@@ -439,9 +440,23 @@ function setBuildingDamaged(id, playerNumber, kind, damaged) {
     return true;
 }
 
-function hasLoyalPiece(id, playerNumber) {
+// Fate tokens whose cards call them Loyal: "treat them as being your player color" (campaign rulebook
+// p.27). Banners (Planting Banners), Bunkers (Building Bunkers), Witnesses and Pilgrims. No other token is
+const loyalTokenKinds = ["banner", "bunker", "witness", "pilgrim"];
+
+function getLoyalTokens(id, playerNumber) {
+    return (getTokens(id) || []).filter(token => token.owner == playerNumber && loyalTokenKinds.includes(token.kind));
+}
+
+function hasShipsOrBuildings(id, playerNumber) {
+    // Its pieces a battle can hit: tokens aren't harmed in the app's battles
     const ships = getShips(id, playerNumber);
     return ships.fresh + ships.damaged > 0 || getBuildings(id, playerNumber).length > 0;
+}
+
+function hasLoyalPiece(id, playerNumber) {
+    // Its ships, buildings or Loyal tokens: Loyal tokens let it build there and meet the Presence Law (p.27)
+    return hasShipsOrBuildings(id, playerNumber) || getLoyalTokens(id, playerNumber).length > 0;
 }
 
 // Control (rulebook p.7): more fresh ships than each Rival. On a tie, no one controls it

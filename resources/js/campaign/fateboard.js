@@ -106,7 +106,8 @@ function getFateMoveTarget(player) {
     const n = player.number;
     const has = (id, kind) => getTokens(id).some(token => token.kind == kind);
     const blight = id => getBlight(id).fresh + getBlight(id).damaged > 0;
-    const others = id => players.some(other => other !== player && hasLoyalPiece(id, other.number)) || getBuildings(id, freeOwner).length > 0 || getImperial(id).fresh + getImperial(id).damaged > 0 || blight(id);
+    // Rival ships or buildings, a Bunker included (it's a building), but not Witnesses or Pilgrims (Banners)
+    const others = id => players.some(other => other !== player && (hasShipsOrBuildings(id, other.number) || getTokens(id).some(token => token.kind == "bunker" && token.owner == other.number))) || getBuildings(id, freeOwner).length > 0 || getImperial(id).fresh + getImperial(id).damaged > 0 || blight(id);
     const notMine = id => getChapterController(id) != n;
     const targets = [
         [/no Clue/, true, id => isPlanet(id) && !has(id, "clue")],
@@ -168,7 +169,7 @@ function getFateBoardOffer(player, kind, can) {
     const n = player.number;
     const controls = id => getControllerFor(id, n) == n;
     const fresh = id => getShips(id, n).fresh;
-    const rivalPieces = id => players.some(other => other !== player && hasLoyalPiece(id, other.number)) || getBuildings(id, freeOwner).length > 0
+    const rivalPieces = id => players.some(other => other !== player && (hasShipsOrBuildings(id, other.number) || getTokens(id).some(token => token.kind == "bunker" && token.owner == other.number))) || getBuildings(id, freeOwner).length > 0
         || getImperial(id).fresh + getImperial(id).damaged > 0 || getBlight(id).fresh + getBlight(id).damaged > 0;
     const best = (ids, score) => ids.slice().sort((a, b) => score(b) - score(a))[0] || null;
 
