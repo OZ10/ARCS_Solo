@@ -301,6 +301,13 @@ function getOfferRows(offers, weaponStep = null) {
 const suitColours = { Administration: "#5f7a8a", Aggression: "#8a2323", Construction: "#c07a1e", Mobilisation: "#2f8fb0" };
 const playVerbs = { LEAD: "LED", DECLARE: "LED", SURPASS: "SURPASSED!", PIVOT: "PIVOTED", COPY: "COPIED" };
 
+function getPlayCardChip(card) {
+    // A card face up on its suit's colour, with its action pips. A Faithful card with its side (cards.js)
+    const stars = "&#9733;".repeat(Math.max(Number(card.pips) || 0, 0));
+    return "<span class=\"playcard" + (isFaithfulCard(card) ? " faithful" : "") + "\" style=\"background-color:" + (suitColours[card.name] || "#6c757d") + "\">" + String(card.name).toUpperCase()
+        + (isFaithfulCard(card) && card.side != null ? "<span class=\"faithbadge " + card.side + "\">" + card.side.toUpperCase() + "</span>" : "") + " " + card.number + (stars ? " <span class=\"playstars\">" + stars + "</span>" : "") + "</span>";
+}
+
 function getBotPlayCardHtml(player) {
     // The Card played section's content, or null when it has played nothing yet. A human player's too
     // (#278, the user), without the reveal: their own copied card shows, noted as face down
@@ -311,13 +318,10 @@ function getBotPlayCardHtml(player) {
     const seized = cards.some(card => card.cardAction == "CLAIM");
     const faceDown = main.cardAction == "COPY" && !human;
     const verb = (word, big) => "<span class=\"playverb" + (big ? " playbadge" : "") + "\">" + (big ? "<i class=\"bi bi-lightning-charge-fill\"></i> " : "") + word + "</span>";
-    const stars = "&#9733;".repeat(Math.max(Number(main.pips) || 0, 0));
     const downs = faceDown ? 1 + (seized ? 1 : 0) : (seized ? 1 : 0);
     const down = count => "<span class=\"playcard playcarddown\"><i class=\"bi bi-eye-slash-fill\"></i> FACE DOWN" + (count > 1 ? " &times;" + count : "") + "</span>";
     const card = faceDown ? down(downs)
-        // A Faithful card with its side (cards.js)
-        : "<span class=\"playcard" + (isFaithfulCard(main) ? " faithful" : "") + "\" style=\"background-color:" + (suitColours[main.name] || "#6c757d") + "\">" + String(main.name).toUpperCase()
-            + (isFaithfulCard(main) && main.side != null ? "<span class=\"faithbadge " + main.side + "\">" + main.side.toUpperCase() + "</span>" : "") + " " + main.number + (stars ? " <span class=\"playstars\">" + stars + "</span>" : "") + "</span>"
+        : getPlayCardChip(main)
             + (human && main.cardAction == "COPY" ? "<span class=\"small text-secondary ms-1\"><i class=\"bi bi-eye-slash\"></i> face down</span>" : "")
             + (seized ? down(1) : "");
     const words = [verb(playVerbs[main.cardAction] || String(main.cardAction || "played").toUpperCase(), main.cardAction == "SURPASS")].concat(seized ? [verb("SEIZED", true)] : []);

@@ -232,7 +232,7 @@ function humanSelectedAction(cardAction, player = players[0]) {
             hasInitiativeBeenClaimedThisTurn = true;
             changeInitiative(player);
 
-            showCardModal(player, getUnplayedCards(player.cards), "Claim Card List", "Please select a card second card to play", "CLAIM");
+            showCardModal(player, player.cards, "CLAIM");
 
         } else if (cardAction == "SURPASS" && isPlayedCardSameSuitAndHigher(playedCard, aiPlayedLeadCard)) {
             // Only a face up SURPASS can take the initiative. A higher card
@@ -247,48 +247,91 @@ function humanSelectedAction(cardAction, player = players[0]) {
     SaveAllSettings();
 }
 
-function showCardModal(player, cards, title, prompt, action) {
-    let modal = bootstrap.Modal.getOrCreateInstance(document.getElementById("cardsModal"));
+// The card window (#280): the card tapped, and whether it may close without one (a Claim)
+let cardPick = null;
 
-    const cardsModalPrompt = document.querySelector("#cardsModalPrompt");
-    cardsModalPrompt.innerHTML = tagPlayerNames(prompt);
+function showCardModal(player, cards, action, label = "", note = "") {
+    // The user's mock-up B (#280): the cards as the hand's tiles; tap one, then the button names it.
+    // A Claim shows the whole hand with the card already played greyed, and can't be closed without
+    // a second card: Undo takes back the card and the Claim. A Draw can be cancelled
+    const claim = action == "CLAIM";
+    const element = document.getElementById("cardsModal");
+    const modal = bootstrap.Modal.getOrCreateInstance(element);
+    if (element.dataset.pickReady == null) {
+        element.dataset.pickReady = "1";
+        element.addEventListener("hide.bs.modal", event => { if (cardPick != null && cardPick.locked && !cardPick.done) { event.preventDefault(); } });
+    }
+    cardPick = { card: null, locked: claim, done: false };
 
-    const cardsModalTitle = document.querySelector("#cardsModalTitle");
-    cardsModalTitle.innerHTML = title;
+    const header = element.querySelector(".modal-header");
+    header.classList.remove("playerbanner1", "playerbanner2", "playerbanner3", "playerbanner4");
+    header.classList.add("playerbanner" + getPlayerColour(player));
+    document.getElementById("cardsModalTitle").innerHTML = "<i class=\"bi " + (claim ? actionButtonIcons.CLAIM : "bi-plus-square") + "\"></i> Player " + player.number + (claim ? " claims the initiative" : " draws a card");
 
-    const cardsModalList = document.querySelector("#cardsModalList");
-    cardsModalList.replaceChildren();
-    //const cards = getUnplayedCards(cards);
-    cards.forEach(card => {
-        let btn = document.createElement("button");
-        btn.classList.add("btn", "btn-secondary", "mt-3");
-        btn.setAttribute("data-bs-dismiss", "modal");
-        btn.innerHTML = getCardFullName(card);
+    // A Claim: the card already played, as the turn window shows it
+    const played = document.getElementById("cardsModalPlayed");
+    const main = claim ? playedCardList.find(card => card.playedByPlayerNumber == player.number && card.cardAction != "CLAIM") : null;
+    played.classList.toggle("d-none", main == null);
+    played.innerHTML = main == null ? "" : "<div class=\"turnlabel\">Card played</div><div class=\"playrow\"><span class=\"playverb\">" + (playVerbs[main.cardAction] || String(main.cardAction).toUpperCase()) + "</span>" + getPlayCardChip(main) + "</div>";
 
-        switch (action) {
-            case "CLAIM":
-                btn.onclick = function () {
-                    addPlayedCardToList(getCardByNameAndNumber(player.cards, btn.innerHTML, false), "ANY", "CLAIM", false, player);
-                    createCardButtonsForHumanPlayer();
-                    // Update what Done shows the human played
-                    finishPlay(player);
-                };
-                break;
+    document.getElementById("cardsModalLabel").innerHTML = claim ? "Second card, face down" : label;
+    document.getElementById("cardsModalPrompt").innerHTML = claim ? "You take the initiative. This card gives <b>no actions</b>." : tagPlayerNames(note);
 
-            case "DRAW":
-                btn.onclick = function () {
-                    // The card shown, played or not: the bottom of the discard pile can be a
-                    // card nobody was dealt (#117)
-                    drawCardIntoHand(player, cards.find(card => getCardFullName(card) == btn.innerHTML));
-                };
-                break;
+    const confirm = document.getElementById("cardsModalConfirm");
+    const showConfirm = () => {
+        const card = cardPick.card;
+        confirm.disabled = card == null;
+        confirm.innerHTML = card == null ? "Pick a card" : "<i class=\"bi " + (claim ? actionButtonIcons.CLAIM : "bi-plus-square") + "\"></i> " + (claim ? "Claim with " : "Draw ") + card.name + " " + card.number;
+    };
 
-            default:
-                break;
-        }
-
-        cardsModalList.appendChild(btn);
+    // In order, as in the hand: by suit, then number
+    const unplayed = claim ? getUnplayedCards(player.cards) : cards;
+    const list = document.getElementById("cardsModalList");
+    list.replaceChildren();
+    [...cards].sort((a, b) => String(a.name).localeCompare(String(b.name)) || a.number - b.number).forEach((card, index) => {
+        const input = document.createElement("input");
+        input.type = "radio";
+        input.className = "btn-check";
+        input.name = "cardpick";
+        input.id = "cardpick" + index;
+        input.autocomplete = "off";
+        input.disabled = !unplayed.includes(card);
+        input.onchange = () => { cardPick.card = card; showConfirm(); };
+        const tile = document.createElement("label");
+        tile.className = "btn";
+        tile.htmlFor = input.id;
+        showHandCardTile(card, tile);
+        if (input.disabled) { tile.querySelector(".handamb").outerHTML = "<span class=\"handamb\">PLAYED</span>"; }
+        if (claim) { tile.insertAdjacentHTML("beforeend", "<i class=\"bi bi-eye-slash-fill cardpickdown\"></i>"); }
+        list.append(input, tile);
     });
+    // Only one to draw (the bottom of the discard pile): picked already
+    if (!claim && cards.length == 1) { list.querySelector("input").checked = true; cardPick.card = cards[0]; }
+    showConfirm();
+
+    confirm.onclick = () => {
+        const card = cardPick.card;
+        if (card == null) { return; }
+        cardPick.done = true;
+        modal.hide();
+        if (claim) {
+            addPlayedCardToList(card, "ANY", "CLAIM", false, player);
+            createCardButtonsForHumanPlayer();
+            // Update what Done shows the human played
+            finishPlay(player);
+        } else {
+            // The card shown, played or not: the bottom of the discard pile can be a card nobody
+            // was dealt (#117)
+            drawCardIntoHand(player, card);
+        }
+    };
+
+    // A Claim's Undo takes back the card played and the Claim (undo.js); a Draw just closes
+    const cancel = document.getElementById("cardsModalCancel");
+    cancel.classList.toggle("d-none", claim && getUndoPoint() == null);
+    cancel.innerHTML = claim ? "<i class=\"bi bi-arrow-counterclockwise\"></i> Undo" : "Cancel";
+    cancel.onclick = () => { if (claim) { undoLastCard(); } else { modal.hide(); } };
+
     modal.show();
 }
 
