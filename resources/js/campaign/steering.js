@@ -57,7 +57,7 @@ const fateSteers = {
             const most = getMostHeldResource(player);
             return most != null ? "Hoarding " + getGameIcon(most) + " " + preludeResourceNames[most] + "." : "";
         },
-        table: "<b>Gain Monopolies</b> (Edict 20): a player with more than half of a resource type in play takes its Monopoly card from the supply. <span class=\"text-secondary\">The app asks how many it gained and holds at the end of the chapter.</span>" } },
+        table: "<b>Gain Monopolies</b> (Edict 20): a player with more than half of a resource type in play takes its Monopoly card from the supply. <span class=\"text-secondary\">The app works this out from the panels, and counts the Monopolies for its objective.</span>" } },
     // The Advocate (Act II): Guild suits and more Guild cards than Rivals
     4: { 2: {
         name: "Advocate",
@@ -97,14 +97,14 @@ const fateSteers = {
     // The Believer (Act II): ambitions with Ideal markers
     8: { 2: {
         name: "Believer",
-        notes: ["<b>Asks which declared ambitions have an Ideal marker</b>, then leads with those ambitions and holds on to what they count (Develop the Ideals of Your Faith)."],
+        notes: ["<b>Leads with the declared ambitions that have an Ideal marker</b>, and holds on to what they count (Develop the Ideals of Your Faith)."],
         prefer: player => getIdealAmbitions(player),
         keep: player => Object.fromEntries(preludeResources.filter(resource => getIdealAmbitions(player).includes(preludeAmbitions[resource])).map(resource => [resource, 2])),
         extra: player => {
             const ideals = getIdealAmbitions(player);
             return ideals.length > 0 ? "Ideal markers on " + ideals.map(capitalise).join(" and ") + "." : "";
         },
-        table: "<b>Set Doctrine</b> and <b>Doctrinal Faith:</b> follow the cards on the table. <span class=\"text-secondary\">The app asks once a chapter whether each declared ambition has an Ideal marker.</span>" } },
+        table: "<b>Set Doctrine</b> and <b>Doctrinal Faith:</b> the app tracks the Doctrine and the Ideal markers, and every player's Faithful cards follow them." } },
     // The Pathfinder (Act II): Clues to the Portal
     9: { 2: {
         name: "Pathfinder",
@@ -220,7 +220,7 @@ const actThreeSteers = {
         target: (player, rival) => isRegent(rival) ? -0.5 : 0,
         table: "<b>Martial Law:</b> follow the card." },
     8: { ...fateSteers[8][2],
-        notes: ["<b>Asks which declared ambitions have an Ideal marker</b>, then leads with those ambitions, to put its markers on them (Guide the Flock)."],
+        notes: ["<b>Leads with the declared ambitions that have an Ideal marker</b>, to put its markers on them (Guide the Flock)."],
         table: "<b>Dominant Faith</b> and <b>Breaking the Faith:</b> follow the cards." },
     9: { name: "Pathfinder",
         notes: ["<b>Asks each turn whether it controls the Portal.</b> If not, it moves its Flagship there (See the Pilgrims Delivered, 1).",
@@ -425,13 +425,6 @@ function getMostHeldResource(player) {
     return held.length > 0 ? held[0] : null;
 }
 
-function getIdealAmbitions(player) {
-    // The Believer's: declared ambitions it was told have an Ideal marker this chapter
-    const ideals = getCampaignPlayer(player).ideals;
-    if (ideals == null || ideals.act != campaign.act || ideals.chapter != roundNumber) { return []; }
-    return Object.keys(ideals.marked).filter(ambition => ideals.marked[ambition] && declaredAmbitions.includes(ambition));
-}
-
 function isSpending(steer, resource) {
     // Spent in its prelude: always (no "while"), or once its ambition is declared
     const spend = (steer.spend || {})[resource];
@@ -527,8 +520,8 @@ function getSteerTargetBonus(player, rival) {
     return (steer == null || steer.target == null) ? 0 : steer.target(player, rival);
 }
 
-// The Believer asks once a chapter whether each declared ambition has an Ideal marker, on its
-// first turn after it's declared
+// The questions a bot asks before choosing its card (the Believer's Ideals are tracked by the app,
+// campaign/doctrine.js)
 registerCampaignHook("botQuestions", (player, carryOn) => {
     // The Caretaker (Act I) first: whether it controls a Golem, so it can Awaken them (fatebots.js)
     if (getSteer(player) != null && campaign.act == 1 && hasFate(player, 5)) {
@@ -547,19 +540,7 @@ registerCampaignHook("botQuestions", (player, carryOn) => {
         }
         return undefined;
     }
-    if (getSteer(player) == null || campaign.act < 2 || !hasFate(player, 8)) { return undefined; }
-    const state = getCampaignPlayer(player);
-    if (state.ideals == null || state.ideals.act != campaign.act || state.ideals.chapter != roundNumber) {
-        state.ideals = { act: campaign.act, chapter: roundNumber, marked: {} };
-    }
-    const ambition = declaredAmbitions.find(declared => state.ideals.marked[declared] === undefined);
-    if (ambition == null) { return undefined; }
-    askYesNo(ambition.toUpperCase(), "Is there an Ideal marker on " + capitalise(ambition) + "? (My Fate, the Believer, gains Power for winning ambitions with Ideals.)", marked => {
-        state.ideals.marked[ambition] = marked;
-        SaveAllSettings();
-        carryOn();
-    });
-    return true;
+    return undefined;
 });
 
 registerCampaignHook("spendWhy", (player, resource, lead) => {

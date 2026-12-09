@@ -102,7 +102,9 @@ function showHideActionButtons(isleading, card, player = players[0]) {
     if (isleading) {
         showHideElement(getActionButtonElements('LEAD', player), true);
         // Pluralistic Faith: leading a Faithful card may declare any ambition, even with a 1
-        showHideElement(getActionButtonElements('DECLARE', player), ((card.number != 1 || side != null) && declaredAmbitions.length < 3) ? true : false);
+        // In a campaign, the Doctrine can rule out the card's own ambition (campaign/doctrine.js)
+        const blocked = card.ambition != "any" && runCampaignHook("declareBlocked", player, card, card.ambition) != null;
+        showHideElement(getActionButtonElements('DECLARE', player), ((card.number != 1 || side != null) && declaredAmbitions.length < 3 && !blocked) ? true : false);
         showHideElement(getActionButtonElements('SURPASS', player), false);
         showHideElement(getActionButtonElements('COPY', player), false);
         showHideElement(getActionButtonElements('PIVOT', player), false);
@@ -169,18 +171,24 @@ function showFaithSide(player, card, isleading) {
     if (!isFaithfulCard(card)) { if (box != null) { box.remove(); } return null; }
     const lead = isleading ? null : playedCardList[0];
     const faithfulLead = isFaithfulCard(lead) && lead.side != null;
+    // In a campaign's Acts II and III, the Doctrine locks the side (campaign/doctrine.js, mock-up D2)
+    const doctrine = runCampaignHook("faithfulRules", player, card, isleading);
+    if (doctrine != null) { humanFaithSides[player.number] = doctrine.side; }
     if (humanFaithSides[player.number] == null) { humanFaithSides[player.number] = faithfulLead ? lead.side : "zeal"; }
     const side = humanFaithSides[player.number];
-    const sub = which => faithfulLead ? (which == lead.side ? "Surpass or Copy" : "Pivot or Copy") : faithfulSides[which].split(",").map(capitalise).join(" &middot; ");
-    const button = which => "<button type=\"button\" class=\"btn " + which + (side == which ? " on" : "") + "\" id=\"" + getActionId(player, "faith" + which) + "\" aria-pressed=\"" + (side == which) + "\" onclick=\"chooseHumanFaithSide(" + player.number + ", '" + which + "')\"><b>" + which.toUpperCase() + "</b><small>" + sub(which) + "</small></button>";
-    const note = isleading ? "Pluralistic Faith: leading a Faithful card, you may declare <b>any</b> ambition."
-        : faithfulLead ? "To Surpass a Faithful card, play yours on the <b>same side</b>. The other side is a Pivot (1 action)." + (card.number == 7 ? " Surpassing with a Faithful 7 doesn't seize the initiative." : "")
-        : "Either side is a Pivot here (1 action).";
+    const locked = which => doctrine != null && which != doctrine.side;
+    const sub = which => locked(which) ? "Locked by the Doctrine" : faithfulLead ? (which == lead.side ? "Surpass or Copy" : "Pivot or Copy") : faithfulSides[which].split(",").map(capitalise).join(" &middot; ");
+    const button = which => "<button type=\"button\" class=\"btn " + which + (side == which ? " on" : "") + (locked(which) ? " locked" : "") + "\" id=\"" + getActionId(player, "faith" + which) + "\" aria-pressed=\"" + (side == which) + "\""
+        + (locked(which) ? " disabled" : "") + " onclick=\"chooseHumanFaithSide(" + player.number + ", '" + which + "')\"><b>" + which.toUpperCase() + "</b><small>" + sub(which) + "</small></button>";
+    const followNote = faithfulLead ? "To Surpass a Faithful card, play yours on the <b>same side</b>." + (doctrine != null ? "" : " The other side is a Pivot (1 action).") + (card.number == 7 ? " Surpassing with a Faithful 7 doesn't seize the initiative." : "")
+        : (doctrine != null ? "It's a Pivot here (1 action)." : "Either side is a Pivot here (1 action).");
+    const note = doctrine != null ? doctrine.note + (isleading ? "" : " " + followNote)
+        : isleading ? "Pluralistic Faith: leading a Faithful card, you may declare <b>any</b> ambition." : followNote;
     if (box == null) { box = document.createElement("div"); box.className = "faithsidebox"; wrap.prepend(box); }
     box.innerHTML = "<div class=\"faithside\">" + button("zeal") + button("wisdom") + "</div><div class=\"faithnote\">" + note + "</div>";
     // What Declare and Surpass give with it
     const declare = document.querySelector("label[for=\"" + getActionId(player, "DECLARE") + "\"] small");
-    if (declare != null) { declare.textContent = "Lead + any ambition"; }
+    if (declare != null) { declare.textContent = doctrine != null && doctrine.declare != null ? doctrine.declare : "Lead + any ambition"; }
     const surpass = document.querySelector("label[for=\"" + getActionId(player, "SURPASS") + "\"] small");
     if (surpass != null && card.number == 7) { surpass.textContent = card.pips + " actions, no seize (a 7)"; }
     return side;
@@ -188,6 +196,9 @@ function showFaithSide(player, card, isleading) {
 
 function chooseHumanFaithSide(playerNumber, side) {
     const player = getPlayer(playerNumber);
+    // The Doctrine's side can't be changed (campaign/doctrine.js)
+    const doctrine = runCampaignHook("faithfulRules", player, null, false);
+    if (doctrine != null && side != doctrine.side) { return; }
     humanFaithSides[playerNumber] = side;
     const picked = document.querySelector("input.p" + playerNumber + ":checked");
     const card = picked != null ? getCardByNameAndNumber(player.cards, picked.id, false) : null;

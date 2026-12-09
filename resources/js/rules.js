@@ -26,7 +26,8 @@ const ambitionMarkerValues = {
 const ambitionResources = {
     tycoon: player => player.fuelValue + player.materialsValue + getGuildIconCount(player, "fuel") + getGuildIconCount(player, "materials") + getCartelSupply(player, "fuel") + getCartelSupply(player, "materials") + getAmbitionExtra(player, "tycoon"),
     tyrant: player => player.captivesValue,
-    warlord: player => player.trophiesValue,
+    // In a campaign, War Profiteering adds Weapons (ambitionExtra)
+    warlord: player => player.trophiesValue + getAmbitionExtra(player, "warlord"),
     keeper: player => player.relicsValue + getGuildIconCount(player, "relics") + getCartelSupply(player, "relics") + getAmbitionExtra(player, "keeper"),
     empath: player => player.psionicsValue + getGuildIconCount(player, "psionics") + getCartelSupply(player, "psionics") + getAmbitionExtra(player, "empath")
 };

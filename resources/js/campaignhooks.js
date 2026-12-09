@@ -20,7 +20,14 @@
 //                                 of the Act itself
 //   powerTarget()                 scoring.js: { target, text } in place of the Power that wins
 //   ambitionExtra(player, ambition) rules.js ambitionResources: more to count for an ambition (frozen
-//       resources: the Imperial Trust, Merchant League), for scoring and the bots' decisions
+//       resources: the Imperial Trust, Merchant League, Monopolies), for scoring and the bots' decisions
+//   faithfulRules(player, card, isleading) cards.js, human.js: { side, note, declare } when the
+//       Doctrine locks a Faithful card's side (campaign/doctrine.js)
+//   declareBlocked(player, card, ambition) bot.js, game.js, human.js, panel.js: why the card can't
+//       declare that ambition, or undefined
+//   declareChoices(player, card)  panel.js showDeclareAmbitionModal: { rows, footer } for its rows
+//   ambitionsShown()              scoring.js updateAmbitionsDisplay: add to the top bar
+//   panelRefreshed(player)        sections.js refreshPanelSections: add to a panel's tiles
 //
 // One runs in every game, so the campaign can tidy up after itself:
 //   modeChanged()                 game.js setupGame and on start: a game has started or loaded,

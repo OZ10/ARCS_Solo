@@ -117,6 +117,9 @@ function chooseFaithfulSide(card, actionToPlay, cardAction, player) {
     // lead, a Surpass or Copy is on the lead's side and a Pivot on the other. Otherwise the side with
     // the action it played the card for, or a bot's most useful side
     if (!isFaithfulCard(card) || card.side != null) { return; }
+    // In a campaign's Acts II and III, always on the Doctrine's side (campaign/doctrine.js)
+    const doctrine = runCampaignHook("faithfulRules", player, card, false);
+    if (doctrine != null) { setFaithfulSide(card, doctrine.side); return; }
     const lead = playedCardList[0];
     const action = String(actionToPlay || "").toLowerCase();
     if (isFaithfulCard(lead) && lead !== card && lead.side != null) {

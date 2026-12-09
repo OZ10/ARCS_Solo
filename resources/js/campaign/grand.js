@@ -61,8 +61,8 @@ registerCampaignHook("declareButtons", () => {
     Object.entries(newAmbitions).filter(([ambition]) => isNewAmbitionInPlay(ambition)).forEach(([ambition, data]) => {
         const after = document.querySelector("#declareAmbitionModal button[onclick=\"declareAmbitionClick('" + data.replaces + "')\"]");
         if (after == null) { return; }
-        after.insertAdjacentHTML("afterend", "<button type=\"button\" class=\"btn btn-outline-primary mb-3 campaignambition\" onclick=\"declareAmbitionClick('" + ambition + "')\" data-bs-dismiss=\"modal\">"
-            + capitalise(ambition) + " <small class=\"d-block\">instead of " + capitalise(data.replaces) + ": " + data.short + "</small></button>");
+        after.insertAdjacentHTML("afterend", "<button type=\"button\" class=\"btn ambpick campaignambition\" onclick=\"declareAmbitionClick('" + ambition + "')\" data-bs-dismiss=\"modal\">"
+            + "<span class=\"ambpickicon\">" + getGameIcon(ambition) + "</span><span class=\"flex-fill\"><b>" + capitalise(ambition) + "</b><small>instead of " + capitalise(data.replaces) + ": " + data.short + "</small></span><i class=\"bi bi-chevron-right\"></i></button>");
     });
     return undefined;
 });
