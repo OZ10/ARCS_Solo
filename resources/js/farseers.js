@@ -206,16 +206,29 @@ function getCardWorth(player, card) {
     return { score: score, reason: reason };
 }
 
+function getFarseersRival(player) {
+    // "Look at a Rival's hand": one, chosen before looking, from what it can see, as hands are private
+    // (the user, #288): the leader, else the Rival with most cards in hand, at random on a tie
+    const rivals = players.filter(other => other !== player && getUnplayedCards(other.cards).length > 0);
+    if (rivals.length == 0) { return null; }
+    const leader = getLeader(player);
+    if (leader != null && rivals.includes(leader)) { return leader; }
+    const most = Math.max(...rivals.map(rival => getUnplayedCards(rival.cards).length));
+    const options = rivals.filter(rival => getUnplayedCards(rival.cards).length == most);
+    return options[Math.floor(Math.random() * options.length)];
+}
+
 function botFarseersSwap(player) {
-    // It looks at the hand with the card it most wants, and swaps its least useful card for it if
-    // that's clearly better. The turn window says what it did
+    // It looks at one Rival's hand, chosen first, and swaps its least useful card for the one there it
+    // most wants if that's clearly better. The turn window says what it did
+    const rival = getFarseersRival(player);
+    if (rival == null) { return; }
     const own = getUnplayedCards(player.cards).map(card => ({ card: card, ...getCardWorth(player, card) })).sort((a, b) => a.score - b.score);
-    const offers = players.filter(other => other !== player).flatMap(rival =>
-        getUnplayedCards(rival.cards).map(card => ({ rival: rival, card: card, ...getCardWorth(player, card) }))).sort((a, b) => b.score - a.score);
+    const offers = getUnplayedCards(rival.cards).map(card => ({ rival: rival, card: card, ...getCardWorth(player, card) })).sort((a, b) => b.score - a.score);
     const best = offers[0], worst = own[0];
 
     if (best == null || worst == null || best.score - worst.score < farseersWeights.gain) {
-        player.farseersSwap = { title: "Looked at a Rival's hand, but didn't swap", note: "Nothing there was better for it than what it has." };
+        player.farseersSwap = { title: "Looked at Player " + rival.number + "'s hand, but didn't swap", note: "Nothing there was better for it than what it has." };
         return;
     }
     swapCards(player, best.rival, worst.card, best.card);
