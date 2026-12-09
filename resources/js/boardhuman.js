@@ -291,7 +291,7 @@ function undoBoardAction(index) {
 
 function getHumanBattlePlaces(player) {
     // Systems with its ships and a Rival's pieces: [{ system, rivals }]
-    return getSystemsWithShips(player.number).map(id => ({ system: id, rivals: players.filter(other => other.number != player.number && hasLoyalPiece(id, other.number) && canHarmIn(id, player.number, other.number)).map(other => other.number) }))
+    return getSystemsWithShips(player.number).map(id => ({ system: id, rivals: players.filter(other => other.number != player.number && hasShipsOrBuildings(id, other.number) && canHarmIn(id, player.number, other.number)).map(other => other.number) }))
         .filter(place => place.rivals.length > 0);
 }
 
@@ -1029,7 +1029,7 @@ function getBattlePlacesFor(attacker, defender) {
     // Imperial Officers: where Imperial ships are, even with none of its own ships (#238)
     const imperialOnly = typeof attacker.number == "number" && hasImperialOfficers(attacker.number) ? getSystemIds().filter(id => getSystem(id).imperial != null && hasImperialShips(id)) : [];
     // Not where the Truce Law shields a Rival Regent
-    return [...new Set(getSystemsWithShips(attacker.number).concat(imperialOnly))].filter(id => hasLoyalPiece(id, defender.number) && canHarmIn(id, attacker.number, defender.number));
+    return [...new Set(getSystemsWithShips(attacker.number).concat(imperialOnly))].filter(id => hasShipsOrBuildings(id, defender.number) && canHarmIn(id, attacker.number, defender.number));
 }
 
 function showBattleSystems() {

@@ -311,7 +311,7 @@ function getMassUprisingClusters(player) {
     return [...new Set(getSystemIds().map(getCluster))].map(cluster => {
         const systems = getSystemIds().filter(id => getCluster(id) == cluster);
         const own = systems.filter(id => getBuildings(id, player.number).length > 0).length;
-        const rivals = systems.filter(id => players.some(other => other !== player && hasLoyalPiece(id, other.number))).length;
+        const rivals = systems.filter(id => players.some(other => other !== player && hasShipsOrBuildings(id, other.number))).length;
         const guards = threatened != null && getCluster(threatened.id) == cluster;
         const why = guards ? "It guards its threatened city at " + getSystemName(threatened.id) + "." : own > 0 ? "Near its buildings there." : rivals > 0 ? "Rival pieces there to battle." : "Somewhere to spread out.";
         return { cluster: cluster, ships: Math.min(systems.length, supply), score: (guards ? 6 : 0) + own * 2 + rivals + systems.length / 10, why: why };

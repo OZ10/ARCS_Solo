@@ -683,7 +683,7 @@ function addDamagedShips(player, where) {
 function isGoingToHarmRegent(player, where, to) {
     // A Move to battle or tax a Rival Regent there: only possible while no Imperial ships are there
     const toHarm = /battle|Rival's city|tax|raid|control|unguarded/i.test(where.why || "");
-    return toHarm && !hasImperialShips(to) && players.some(other => other !== player && isRegentNumber(other.number) && hasLoyalPiece(to, other.number));
+    return toHarm && !hasImperialShips(to) && players.some(other => other !== player && isRegentNumber(other.number) && hasShipsOrBuildings(to, other.number));
 }
 
 function getImperialEscort(player, where, to = where.to) {
@@ -1255,7 +1255,7 @@ function getFallbackMove(player, used = []) {
     // Its biggest group of fresh ships, one step nearer the closest Rival pieces (or its own
     // starport); null with nowhere to go
     const n = player.number;
-    const rivalPieces = getSystemIds().filter(id => players.some(other => other !== player && hasLoyalPiece(id, other.number)));
+    const rivalPieces = getSystemIds().filter(id => players.some(other => other !== player && hasShipsOrBuildings(id, other.number)));
     const ownPorts = getBoardBuildings(n, "starport").map(port => port.system);
     const distance = (from, targets) => {
         if (targets.includes(from)) { return 0; }
