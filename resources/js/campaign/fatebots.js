@@ -195,13 +195,20 @@ registerCampaignHook("afterScoring", carryOn => {
     applyActOneAutoObjectives();
     // Then The Dead Live's ships come back on the Twisted Passage (campaign/gatewraith.js)
     if (typeof applyDeadLive == "function") { applyDeadLive(); }
+    // Escape the Reach: once its grand ambitions are counted, the Magnate scraps a Monopoly (monopolies.js)
+    if (showMonopolyScrap(() => { if (showChapterObjectivesIfAny(carryOn) !== true) { carryOn(); } })) { return true; }
+    return showChapterObjectivesIfAny(carryOn);
+});
+
+function showChapterObjectivesIfAny(carryOn) {
+    // What moved this chapter and what the app needs to be told; true if the window is shown
     const moved = players.filter(player => (getCampaignPlayer(player).objectiveLog || []).length > 0);
     chapterQuestions = getChapterQuestions().concat(getLaterChapterQuestions()).map(question => ({ ...question, answer: 0 }));
     if (moved.length == 0 && chapterQuestions.length == 0) { resetChapterCounts(); return undefined; }
     chapterCarryOn = carryOn;
     showChapterObjectives();
     return true;
-});
+}
 
 let chapterQuestions = [], chapterCarryOn = null;
 

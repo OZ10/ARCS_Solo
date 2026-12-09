@@ -206,6 +206,8 @@ function showAmbitionWindow(ambition, confirming = null) {
                 + getPlayerTag(player) + " declares " + name + "</button>").join("") + "</div>";
     }
     html += getReturnMarkerHtml(ambition, confirming);
+    // In a campaign, its Ideal marker (campaignhooks.js)
+    html += runCampaignHook("ambitionWindowExtra", ambition) || "";
     document.getElementById("ambitionWindowTitle").innerHTML = (getGameIcon(ambition) != "" ? getGameIcon(ambition) + " " : "") + name;
     document.getElementById("ambitionWindowBody").innerHTML = html;
     bootstrap.Modal.getOrCreateInstance(document.getElementById("ambitionWindow")).show();
