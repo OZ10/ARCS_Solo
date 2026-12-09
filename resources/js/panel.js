@@ -435,6 +435,13 @@ function setDrawingPlayer(ele) {
     // Remember whose panel the Draw icon was clicked on, as
     // it isn't necessarily the current player who is drawing
     drawingPlayer = getPlayer(getPlayerNumberFromElement(ele));
+    // The pile window in their colour, as the card window after it (#280)
+    const header = document.querySelector("#drawCardModal .modal-header");
+    header.classList.remove("playerbanner1", "playerbanner2", "playerbanner3", "playerbanner4");
+    if (drawingPlayer != null) {
+        header.classList.add("playerbanner" + getPlayerColour(drawingPlayer));
+        document.getElementById("drawCardTitle").innerHTML = "<i class=\"bi bi-plus-square\"></i> Player " + drawingPlayer.number + " draws a card";
+    }
 }
 
 function getDiscardedCards() {
@@ -454,7 +461,7 @@ function drawACard(pileName) {
             // Not the cards played face down to copy or seize
             cards = playedCardList.filter(card => card.cardAction != "COPY" && card.cardAction != "CLAIM");
             if (cards.length > 0) {
-                showCardModal(player, cards, "Cards Played This Turn", "Select a card to add to Player " + player.number + "'s hand", "DRAW");
+                showCardModal(player, cards, "DRAW", "Cards played this turn", (cards.length == 1 ? "It goes into" : "Pick one to add to") + " Player " + player.number + "'s hand.");
             }
             break;
 
@@ -463,7 +470,7 @@ function drawACard(pileName) {
             // still in play, so they aren't in the discard pile yet
             cards = getDiscardedCards().slice(0, 1);
             if (cards.length > 0) {
-                showCardModal(player, cards, "Bottom Of The Discard Pile", "Add it to Player " + player.number + "'s hand", "DRAW");
+                showCardModal(player, cards, "DRAW", "Bottom of the discard pile", "It goes into Player " + player.number + "'s hand.");
             }
             break;
 

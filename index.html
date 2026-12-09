@@ -555,7 +555,7 @@
               <!-- Version is DDMMYY.NN, matching the commit message. Add .01 for each
                    group of changes made on the same day, start at .01 on a new day -->
               <span class="d-flex align-items-center gap-2 me-auto">
-                <small class="text-muted" id="appVersion">v091226.02</small>
+                <small class="text-muted" id="appVersion">v091226.03</small>
               </span>
               <button type="button" class="btn btn-primary"
                 data-bs-dismiss="modal">Close</button>
@@ -684,58 +684,58 @@
     </div>
 
 
-    <div class="modal fade" id="drawCardModal" tabindex="-1"
-      aria-labelledby="Cards"
+    <!-- Which pile to draw from, in the player's colour (panel.js setDrawingPlayer), then the card
+         window (#280) -->
+    <div class="modal fade" id="drawCardModal" tabindex="-1" aria-labelledby="drawCardTitle"
       aria-hidden="true">
-      <div class="modal-dialog modal-sm">
+      <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
-          <div class="modal-header">
-            <h5 class="modal-title" id>
-              Draw a card
-            </h5>
+          <div class="modal-header py-2">
+            <h5 class="modal-title" id="drawCardTitle"><i class="bi bi-plus-square"></i> Draw a card</h5>
           </div>
-          <div class="modal-body d-flex">
-            <div class="container-fluid">
-              <div class="row">
-                <p id>Which pile do you need to draw a card from?</p>
-              </div>
+          <div class="modal-body py-2 px-2">
+            <div class="turnsection">
+              <div class="turnlabel">Which pile?</div>
               <!-- The base game's ways to draw (see drawACard in panel.js) -->
-              <div class="text-center row gap-2" id>
-                <button type="button" class="btn btn-primary"
+              <div class="d-flex flex-column gap-2">
+                <button type="button" class="btn btn-light drawpile"
                   onclick="drawACard('playedthisturn')"
-                  data-bs-dismiss="modal">
-                  A card played this turn
-                  <span class="d-block small fw-light">Admin, Construction, Spacing or Arms Union</span></button>
-                <button type="button" class="btn btn-primary"
+                  data-bs-dismiss="modal"><i class="bi bi-files"></i><span><b>A card played this turn</b>
+                  <small>Admin, Construction, Spacing or Arms Union</small></span></button>
+                <button type="button" class="btn btn-light drawpile"
                   onclick="drawACard('discardpile')"
-                  data-bs-dismiss="modal">
-                  Bottom of the discard pile
-                  <span class="d-block small fw-light">Farseers, Call to Action</span></button>
+                  data-bs-dismiss="modal"><i class="bi bi-stack"></i><span><b>Bottom of the discard pile</b>
+                  <small>Farseers, Call to Action</small></span></button>
               </div>
             </div>
+          </div>
+          <div class="modal-footer d-flex flex-nowrap gap-2 py-2 px-2">
+            <button type="button" class="btn btn-secondary flex-fill m-0" data-bs-dismiss="modal">Cancel</button>
           </div>
         </div>
       </div>
     </div>
 
-    <div class="modal fade" id="cardsModal" tabindex="-1"
-      aria-labelledby="Cards"
+    <!-- Picking a card (human.js showCardModal, #280): the 2nd card of a Claim, or a card to draw.
+         Tap a tile, then the button names the card -->
+    <div class="modal fade" id="cardsModal" tabindex="-1" aria-labelledby="cardsModalTitle"
       aria-hidden="true">
-      <div class="modal-dialog modal-sm">
+      <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
-          <div class="modal-header">
-            <h5 class="modal-title" id="cardsModalTitle">
-              Card List
-            </h5>
+          <div class="modal-header py-2">
+            <h5 class="modal-title" id="cardsModalTitle">Pick a card</h5>
           </div>
-          <div class="modal-body d-flex">
-            <div class="container-fluid">
-              <div class="row">
-                <p id="cardsModalPrompt">Please select a card</p>
-              </div>
-              <div class="text-center row" id="cardsModalList">
-              </div>
+          <div class="modal-body py-2 px-2">
+            <div class="turnsection" id="cardsModalPlayed"></div>
+            <div class="turnsection">
+              <div class="turnlabel" id="cardsModalLabel"></div>
+              <div class="cardpicklist" id="cardsModalList"></div>
+              <div class="cardpicknote" id="cardsModalPrompt"></div>
             </div>
+          </div>
+          <div class="modal-footer d-flex flex-nowrap gap-2 py-2 px-2">
+            <button type="button" class="btn btn-secondary flex-fill m-0" id="cardsModalCancel"></button>
+            <button type="button" class="btn btn-dark flex-fill m-0" id="cardsModalConfirm" disabled></button>
           </div>
         </div>
       </div>
