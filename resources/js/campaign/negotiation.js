@@ -289,7 +289,7 @@ function findCounterOffer(deal, gap) {
     // The least it would ask on top: what you have left, cheapest for you first, until the gap is closed
     const { bot, human } = deal;
     // Not anything it's giving you in this deal (#177)
-    const options = dealCounters.concat(["promise", "ship"]).filter(key => !((deal.want[key] || 0) > 0) && !((deal.want["league:" + key] || 0) > 0))
+    const options = dealCounters.concat(["promise", "ship"]).filter(key => !((deal.want[key] || 0) > 0) && !((deal.want["league:" + key] || 0) > 0) && !needsMonopolyConsent(key, human, bot))
         .map(key => ({ key: key, left: getDealMost(human, key) - (deal.give[key] || 0), value: getDealPartValue(bot, key, 1, true, human) }))
         .filter(option => option.left > 0 && option.value > 0);
     // One item that covers it, the smallest
@@ -457,11 +457,12 @@ function getBotOffer(bot) {
         // or one of their Favors, when it could later force them with it
         const favorAsk = getDealMost(rival, "promise") > 0 && getFavorWorth(bot, rival) > dealValues.promise.get ? ["promise"] : [];
         const least = isPowerLeader(rival) ? 2 : 1;
-        preludeResources.filter(resource => (getResourceNeed(bot, resource) >= least || magnate) && rival[resource + "Value"] > 0 && getResourceNeed(rival, resource) < 2).concat(favorAsk).forEach(ask => {
+        // Not a resource whose Monopoly a third player holds (Monopoly Consent, monopolies.js)
+        preludeResources.filter(resource => (getResourceNeed(bot, resource) >= least || magnate) && rival[resource + "Value"] > 0 && getResourceNeed(rival, resource) < 2 && !needsMonopolyConsent(resource, rival, bot)).concat(favorAsk).forEach(ask => {
             // Merchant League's frozen resources first: they're only good for trading
             const byNeed = (a, b) => getResourceNeed(rival, b.replace("league:", "")) - getResourceNeed(rival, a.replace("league:", ""));
-            const league = preludeResources.filter(resource => resource != ask && (getLeague(bot)[resource] || 0) > 0).map(resource => "league:" + resource).sort(byNeed);
-            const spareOwn = preludeResources.filter(resource => resource != ask && bot[resource + "Value"] > 0 && getResourceNeed(bot, resource) == 0).sort(byNeed);
+            const league = preludeResources.filter(resource => resource != ask && (getLeague(bot)[resource] || 0) > 0 && !needsMonopolyConsent(resource, bot, rival)).map(resource => "league:" + resource).sort(byNeed);
+            const spareOwn = preludeResources.filter(resource => resource != ask && bot[resource + "Value"] > 0 && getResourceNeed(bot, resource) == 0 && !needsMonopolyConsent(resource, bot, rival)).sort(byNeed);
             // A Favor of theirs it holds: their agent back is worth more to them than it costs the bot (the user, 2026-11-27)
             const favorsHeld = ((getCampaignPlayer(bot).favors || {})[rival.number]) || 0;
             // A Favor for a Favor is no deal: for one of theirs, it gives a resource it can spare
@@ -649,7 +650,7 @@ const favorValues = { invite: 3, cityChased: 1, delegateWin: 1 };
 
 function getFavorOptions(bot, rival) {
     // Everything its Favors of this Rival's could force, as [{ kind, resource?, system?, card?, value, why }]
-    const options = preludeResources.filter(resource => getResourceNeed(bot, resource) == 2 && rival[resource + "Value"] > 0)
+    const options = preludeResources.filter(resource => getResourceNeed(bot, resource) == 2 && rival[resource + "Value"] > 0 && !needsMonopolyConsent(resource, rival, bot))
         .map(resource => ({ kind: "resource", resource: resource, value: dealValues.resource.get[2], why: "it's chasing " + capitalise(preludeAmbitions[resource] || "warlord") }));
     [["captives", "tyrant"], ["trophies", "warlord"]].forEach(([counter, ambition]) => {
         if (rival[counter + "Value"] > 0 && declaredAmbitions.includes(ambition) && isChasingAmbition(bot, ambition)) { options.push({ kind: counter, resource: counter, value: dealValues.chased.get, why: "it's chasing " + capitalise(ambition) }); }

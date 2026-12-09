@@ -158,6 +158,9 @@ function applyDoctrineResolution(player, state) {
 
 registerCampaignHook("ambitionsScored", results => {
     if (getDoctrineLaw() == null) { return undefined; }
+    // Act III, Guide the Flock: how many ambition markers are on ambitions with Ideals (not how many
+    // ambitions), kept for the end of the chapter as the markers are cleared at scoring
+    campaign.flockMarkers = getDeclaredAmbitionMarkers().filter(group => getIdeal(group.ambition) != null).reduce((total, group) => total + group.markers.length, 0);
     results.filter(result => result.place == 1 && hasFate(result.player, 8) && getIdeal(result.ambition) != null).forEach(result => {
         const state = getCampaignPlayer(result.player);
         state.idealPower = (state.idealPower || 0) + result.points;
@@ -168,6 +171,85 @@ registerCampaignHook("ambitionsScored", results => {
 function getIdealAmbitions(player) {
     // Declared ambitions with an Ideal marker: the Believer leads with those (steering.js)
     return [...new Set(declaredAmbitions.filter(ambition => getIdeal(ambition) != null))];
+}
+
+// Breaking the Faith (F8 31, Act III): a Rival who destroys a Loyal city of the Believer may remove
+// 1 Ideal from an undeclared ambition (mock-ups E1 and E1b, 2026-12-09)
+
+function getBreakableIdeals() {
+    return ambitions.filter(ambition => getIdeal(ambition) != null && !declaredAmbitions.includes(ambition));
+}
+
+registerCampaignHook("afterBattle", losses => {
+    const law = getDoctrineLaw();
+    const attacker = battle.attacker, defender = battle.defender;
+    if (law == null || !law.dominant || !(losses.citiesDestroyed > 0) || defender == null || !hasFate(defender, 8) || attacker === defender || attacker.isNeutral) { return undefined; }
+    if (getBreakableIdeals().length > 0) { showBreakingTheFaith(attacker, defender); }
+    return undefined;
+});
+
+function getBotBreakingChoice(believer) {
+    // The Ideal on the undeclared ambition the Believer is closest to winning, from public counts
+    const score = ambition => { const outlook = getAmbitionOutlook(believer, ambition); return outlook.likely * 100 + outlook.own; };
+    return getBreakableIdeals().sort((a, b) => score(b) - score(a))[0];
+}
+
+function showBreakingTheFaith(attacker, believer) {
+    const ideals = getBreakableIdeals();
+    const kept = ambitions.filter(ambition => getIdeal(ambition) != null && declaredAmbitions.includes(ambition));
+    const keptNote = kept.length == 0 ? "" : "<div class=\"cardpicknote\">" + kept.map(ambition => capitalise(ambition) + "'s " + capitalise(getIdeal(ambition)) + " Ideal").join(" and ")
+        + (kept.length == 1 ? " stays: " + capitalise(kept[0]) + " is declared." : " stay: they're declared.") + "</div>";
+    let html;
+    if (attacker.isHuman) {
+        html = "<div class=\"turnsection\"><div class=\"turnlabel\">Breaking the Faith (31)</div>"
+            + "<p class=\"small mb-2\">Player " + attacker.number + " destroyed a Loyal city of Player " + believer.number + ", the Believer. You may remove 1 Ideal marker from an ambition that isn't declared.</p>"
+            + ideals.map(ambition => "<button type=\"button\" class=\"btn ambpick\" onclick=\"applyBreakingTheFaith('" + ambition + "')\">" + getIdealBadge(getIdeal(ambition)) + "<span class=\"flex-fill\"><b>" + capitalise(ambition) + "</b><small>"
+                + capitalise(getIdeal(ambition)) + " Ideal, not declared: remove it</small></span><i class=\"bi bi-x-lg\"></i></button>").join("")
+            + keptNote + "</div><button type=\"button\" class=\"btn btn-outline-secondary w-100 mt-1\" onclick=\"applyBreakingTheFaith(null)\">Leave the Ideals</button>";
+    } else {
+        // A bot always removes one (bots always act): straight away, then says which
+        const ambition = getBotBreakingChoice(believer);
+        const side = getIdeal(ambition);
+        removeIdeal(ambition);
+        html = "<div class=\"turnsection\"><div class=\"turnlabel\">Breaking the Faith (31)</div>"
+            + "<p class=\"small mb-2\">Player " + attacker.number + " destroyed a Loyal city of Player " + believer.number + ", the Believer, so it may remove 1 Ideal marker from an ambition that isn't declared.</p>"
+            + "<p class=\"mb-2\">Player " + attacker.number + " (bot) removes the " + getIdealBadge(side) + " <b>" + capitalise(side) + " Ideal from " + capitalise(ambition) + "</b>: the ambition the Believer is closest to winning.</p>" + keptNote + "</div>"
+            + "<button type=\"button\" class=\"btn btn-primary w-100 mt-1\" onclick=\"closeCampaignWindow()\">OK</button>";
+    }
+    showCampaignWindow("Breaking the Faith", html, attacker, true);
+}
+
+function removeIdeal(ambition) {
+    if (campaign.ideals == null || ambition == null) { return; }
+    delete campaign.ideals[ambition];
+    updateAmbitionsDisplay();
+    SaveAllSettings();
+}
+
+function applyBreakingTheFaith(ambition) {
+    if (ambition != null) { showMessageToast("Breaking the Faith", "The " + capitalise(getIdeal(ambition)) + " Ideal comes off " + capitalise(ambition) + "."); }
+    removeIdeal(ambition);
+    closeCampaignWindow();
+}
+
+// An Ideal set by hand, in the ambition's window from the top bar (mock-up E2)
+
+registerCampaignHook("ambitionWindowExtra", ambition => {
+    if (getDoctrineLaw() == null || !ambitions.includes(ambition)) { return undefined; }
+    const ideal = getIdeal(ambition);
+    const full = ideal == null && getIdealCount() >= idealMarkers;
+    const button = (side, label) => "<button type=\"button\" class=\"btn " + (ideal == side ? "btn-dark" : "btn-outline-secondary") + "\"" + (full && side != null ? " disabled" : "")
+        + " onclick=\"setIdealByHand('" + ambition + "', " + (side == null ? "null" : "'" + side + "'") + ")\">" + (side != null ? getIdealBadge(side) + " " : "") + label + "</button>";
+    return "<div class=\"turnsection mt-2\"><div class=\"turnlabel\">Ideal marker</div><div class=\"brseg brseg3\">" + button(null, "None") + button("zeal", "Zeal") + button("wisdom", "Wisdom") + "</div>"
+        + "<div class=\"cardpicknote\">Set by the app when a Faithful card declares. Change it here to match the table." + (full ? " All " + idealMarkers + " Ideal markers are on ambitions." : "") + "</div></div>";
+});
+
+function setIdealByHand(ambition, side) {
+    campaign.ideals = campaign.ideals || {};
+    if (side == null) { delete campaign.ideals[ambition]; } else { campaign.ideals[ambition] = side; }
+    updateAmbitionsDisplay();
+    SaveAllSettings();
+    showAmbitionWindow(ambition);
 }
 
 // Set Doctrine (Edict 90): the holder of The Young Light or The Prophet may flip it. Set Lay

@@ -1417,7 +1417,8 @@ function applyBattleResults() {
     // A human player's Battle counts as one of their actions (boardhuman.js)
     recordHumanBattle(attacker, defender, battle.boardSystem);
 
-    // A campaign's objectives can advance for Trophies taken (campaignhooks.js)
+    // A campaign's objectives can advance for Trophies taken, and cities destroyed (campaignhooks.js)
+    losses.citiesDestroyed = cities.length;
     runCampaignHook("afterBattle", losses);
     SaveAllSettings();
     refreshTurnSummary();

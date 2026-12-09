@@ -40,10 +40,12 @@ function getMonopolyAmbitionExtra(player, ambition) {
 function getOutOfPlay(resource) {
     // 2 players: the resources on the ambition boxes are out of play (rulebook p.4). Tycoon's are
     // Fuel and Material together, so those two come from the out-of-play planets on the board
-    if (players.length != 2) { return 0; }
+    // Resources scrapped with a Monopoly (Escape the Reach) have left the game
+    const scrapped = (campaign.scrappedResources || {})[resource] || 0;
+    if (players.length != 2) { return scrapped; }
     const box = { weapons: "warlord", relics: "keeper", psionics: "empath" }[resource];
-    if (box != null) { return neutralCounts[box] || 0; }
-    return getAllSystemIds().filter(id => isPlanet(id) && !isSystemInPlay(id) && getPlanetResource(id) == resource).length;
+    if (box != null) { return scrapped + (neutralCounts[box] || 0); }
+    return scrapped + getAllSystemIds().filter(id => isPlanet(id) && !isSystemInPlay(id) && getPlanetResource(id) == resource).length;
 }
 
 function getMonopolyResults() {
@@ -136,7 +138,88 @@ function getMonopolyCartels() {
     return { add: unheld.map(resource => [cartelFor[resource], 1]), scrap: preludeResources.filter(resource => !unheld.includes(resource)).map(resource => [cartelFor[resource], 1]) };
 }
 
+// Escape the Reach (F3 25, Act III): after scoring, the Magnate must scrap 1 of its Monopolies and
+// all of its resources of that type: on its board, on the Monopoly, in the Imperial Trust and on
+// Merchant League. They leave the game (mock-up E3, 2026-12-09)
+
+let monopolyScrap = null;
+
+function getScrapMagnate() {
+    if (!isMonopolyInPlay() || campaign.act != 3) { return null; }
+    return players.find(player => hasFate(player, 3) && getPlayerMonopolies(player).length > 0) || null;
+}
+
+function getScrapAmounts(player, resource) {
+    // { own, trust, league, card }: what scrapping this Monopoly takes out of the game
+    const state = getCampaignPlayer(player);
+    return { own: player[resource + "Value"], trust: isFirstRegent(player) && campaign.trust != null ? campaign.trust[resource] || 0 : 0,
+        league: state.league != null ? state.league[resource] || 0 : 0, card: getResourceSupply(resource) };
+}
+
+function getBotScrapChoice(player) {
+    // The Monopoly it needs least, then the one that costs it fewest resources
+    const cost = resource => { const amounts = getScrapAmounts(player, resource); return amounts.own + amounts.trust + amounts.league; };
+    return getPlayerMonopolies(player).sort((a, b) => getResourceNeed(player, a) - getResourceNeed(player, b) || cost(a) - cost(b))[0];
+}
+
+function showMonopolyScrap(then) {
+    // True if the window is shown; then runs once it's done
+    const player = getScrapMagnate();
+    if (player == null) { return false; }
+    monopolyScrap = { player: player, then: then };
+    const held = getPlayerMonopolies(player);
+    const power = grandAmbitionPower[roundNumber] || grandAmbitionPower[4];
+    const fulfilled = Math.min(held.length, 2);
+    const grand = "<div class=\"cardpicknote\">Grand ambitions this chapter: " + (fulfilled == 2 ? "both fulfilled (" + held.length + " Monopolies), +" + power[1] : "one fulfilled (1 Monopoly), +" + power[0]) + " Power.</div>";
+    const what = resource => {
+        const amounts = getScrapAmounts(player, resource);
+        const name = count => count + " " + preludeResourceNames[resource] + (count == 1 ? "" : "s");
+        const parts = [(player.isHuman ? "your " : "its ") + name(amounts.own)].concat(amounts.trust > 0 ? [amounts.trust + " in the Imperial Trust"] : [], amounts.league > 0 ? [amounts.league + " on Merchant League"] : []);
+        return parts.join(", ") + " and the " + amounts.card + " on the card";
+    };
+    let html = "<div class=\"turnsection\"><div class=\"turnlabel\">Escape the Reach, Content with Your Riches</div>";
+    if (player.isHuman) {
+        html += "<p class=\"small mb-2\">After scoring you must scrap 1 of your Monopolies, and all your resources of its type: on your board, on the Monopoly, in the Imperial Trust and on Merchant League.</p>"
+            + held.map(resource => "<button type=\"button\" class=\"btn ambpick\" onclick=\"applyMonopolyScrap('" + resource + "')\"><span class=\"ambpickicon\">" + getGameIcon(resource) + "</span><span class=\"flex-fill\"><b>"
+                + preludeResourceNames[resource] + " Monopoly</b><small>Scraps it, " + what(resource) + "</small></span><i class=\"bi bi-trash3\"></i></button>").join("") + grand + "</div>";
+    } else {
+        const resource = getBotScrapChoice(player);
+        html += "<p class=\"small mb-2\">After scoring, Player " + player.number + " must scrap 1 of its Monopolies, and all its resources of that type.</p>"
+            + "<p class=\"mb-2\">Player " + player.number + " (bot) scraps the <b>" + preludeResourceNames[resource] + " Monopoly</b>: " + what(resource) + ". It's the one it needs least.</p>" + grand + "</div>"
+            + "<button type=\"button\" class=\"btn btn-primary w-100 mt-1\" onclick=\"applyMonopolyScrap('" + resource + "')\">OK</button>";
+    }
+    showCampaignWindow("Player " + player.number + " scraps a Monopoly", html, player, true);
+    return true;
+}
+
+function applyMonopolyScrap(resource) {
+    const { player, then } = monopolyScrap;
+    monopolyScrap = null;
+    const amounts = getScrapAmounts(player, resource);
+    campaign.scrappedResources = campaign.scrappedResources || {};
+    campaign.scrappedResources[resource] = (campaign.scrappedResources[resource] || 0) + amounts.own + amounts.trust + amounts.league + amounts.card;
+    if (amounts.own > 0) { adjustCounter(player, resource, -amounts.own); }
+    if (amounts.trust > 0) { campaign.trust[resource] = 0; }
+    if (amounts.league > 0) { getCampaignPlayer(player).league[resource] = 0; }
+    delete campaign.monopolies[resource];
+    campaign.monopolyScrapped = (campaign.monopolyScrapped || []).concat(resource);
+    showCampaignPanel(player);
+    refreshMonopolyBadges();
+    updateAmbitionsDisplay();
+    SaveAllSettings();
+    showMessageToast("Player " + player.number + " scraps a Monopoly", "The " + preludeResourceNames[resource] + " Monopoly and " + (amounts.own + amounts.trust + amounts.league + amounts.card) + " " + preludeResourceNames[resource] + (amounts.own + amounts.trust + amounts.league + amounts.card == 1 ? "" : "s") + " leave the game.");
+    closeCampaignWindow();
+    whenWindowsClosed(() => setTimeout(then, 0));
+}
+
 // Monopoly Consent (F3 19): in a Summit, giving a resource needs its Monopoly holder's consent
+
+function needsMonopolyConsent(resource, giver, receiver) {
+    // A third player holds its Monopoly. Bots leave such resources out of their deals and Favor
+    // call-ins (negotiation.js), rather than asking the holder
+    const holder = preludeResources.includes(resource) ? getMonopolyHolder(resource) : null;
+    return holder != null && holder !== giver && holder !== receiver;
+}
 
 function getMonopolyConsentNote(deal) {
     if (!isMonopolyInPlay()) { return ""; }

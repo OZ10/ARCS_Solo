@@ -26,7 +26,9 @@ function getResourceSupply(resource) {
     const trust = inCampaign && campaign.trust != null ? (campaign.trust[resource] || 0) : 0;
     // Merchant League's frozen resources are out of the supply too
     const league = inCampaign && campaign.players != null ? Object.values(campaign.players).reduce((total, state) => total + (state != null && state.league != null ? (state.league[resource] || 0) : 0), 0) : 0;
-    return Math.max(resourceTokens - trust - league - players.reduce((total, player) => total + player[resource + "Value"], 0), 0);
+    // Scrapped with a Monopoly (the Magnate's Escape the Reach): out of the game
+    const scrapped = inCampaign && campaign.scrappedResources != null ? (campaign.scrappedResources[resource] || 0) : 0;
+    return Math.max(resourceTokens - trust - league - scrapped - players.reduce((total, player) => total + player[resource + "Value"], 0), 0);
 }
 
 function getCaptureTaxCities(player) {

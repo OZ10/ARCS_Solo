@@ -45,7 +45,9 @@ const laterFates = {
             // The app tracks the Monopolies (campaign/monopolies.js): Corner the Market is counted in Gain Monopolies
             auto: [{ reason: "Monopolies held (...And Hold It)", amount: player => getPlayerMonopolies(player).length }] },
         act3: { setup: "Tuck the Economy card (26) under the map: Closed if you're a Regent, Open if an Outlaw. Add Closed & Open Economy (27). Put the War Profiteer marker on Warlord.",
-            grand: "Escape the Reach, Content with Your Riches", conditions: ["Have any Monopolies.", "Have at least 2 Monopolies. (After scoring, scrap 1 of your Monopolies and all resources of its type.)"] } },
+            grand: "Escape the Reach, Content with Your Riches", conditions: ["Have any Monopolies.", "Have at least 2 Monopolies. (After scoring, scrap 1 of your Monopolies and all resources of its type.)"],
+            // Counted from the tracked Monopolies; the scrap follows (campaign/monopolies.js)
+            count: player => Math.min(getPlayerMonopolies(player).length, 2) } },
     4: { act2: { start: startAll(12), setup: "Add Advocate's Demand (13) and Guild Negotiations (14).",
             text: "<b>Connect with the Guilds:</b> at the end of a chapter, 1 for each different Guild suit you have. <b>Improve Your Standing:</b> at the end of a chapter, 1 for each Rival you have more Guild cards than.",
             auto: [{ reason: "different Guild suits (Connect with the Guilds)", amount: player => countGuildSuits(player) },
@@ -77,7 +79,9 @@ const laterFates = {
             // The app tracks the Ideals (campaign/doctrine.js), and adds up the Power at scoring
             auto: [{ reason: "Power from ambitions won with an Ideal (Develop the Ideals of Your Faith)", amount: player => getCampaignPlayer(player).idealPower || 0 }] },
         act3: { setup: "Tuck Dominant Faith (30) in front of Doctrinal Faith. Add Breaking the Faith (31). Flip the Doctrine to the Ideal with more markers (a tie: Wisdom), and put the Ideal markers back as logged.",
-            grand: "Guide the Flock", conditions: ["Two ambition markers on ambitions with Ideals.", "All three ambition markers on ambitions with Ideals."] } },
+            grand: "Guide the Flock", conditions: ["Two ambition markers on ambitions with Ideals.", "All three ambition markers on ambitions with Ideals."],
+            // Counted at scoring from the tracked Ideals (campaign/doctrine.js)
+            count: () => (campaign.flockMarkers || 0) >= 3 ? 2 : (campaign.flockMarkers || 0) >= 2 ? 1 : 0 } },
 
     9: { act2: { start: startAll(8), setup: "Gain a Flagship (a starport on Slipstream Drive and a city on Hull). Gain Uncovering Clues (02). The player to your right secretly writes down a planet (cluster and symbol); give them Clues to the Portal (03), the 6 Clue tokens and the Portal token.",
             text: "<b>Find the Portal:</b> 1 for each Check Clue placed (this can't complete it), and 8 when the Portal token is placed.",
@@ -258,4 +262,5 @@ function applyGrandAmbitions(player, fulfilled) {
 function resetChapterCounts() {
     players.forEach(player => { const state = getCampaignPlayer(player); state.ambitionsWon = 0; state.keeperSubdued = false; state.idealPower = 0; });
     campaign.tiesForFirst = 0;
+    campaign.flockMarkers = 0;
 }
