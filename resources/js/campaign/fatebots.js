@@ -58,15 +58,36 @@ const fateGuildCards = [
         "When you take a Weapon, you may place it here (even one for the Imperial Trust). They're frozen; raid cost 2 keys each.",
         { protected: true, code: "F15 03" }),
     new CourtCard(217, "Sycophants", "guild", "weapons", 0,
-        "When you Provoke Outrage, keep this card, and once per turn you may place 2 fresh ships at a planet of that Outrage's type. Prelude: You may discard this to place 3 ships.",
-        { protected: true, code: "F11 02" }),
+        "When you Provoke Outrage, keep this card, and you may place 2 fresh ships at a planet of the Outrage type once per turn. Prelude: You may discard this to place 3 ships in a system you control.",
+        // Kept on Outrage, and its Prelude like Skirmishers' (#292)
+        { protected: true, code: "F11 02", keepOnOutrage: true, prelude: true, placesShips: true }),
     new CourtCard(218, "Mind Managers", "guild", "psionics", 0,
         "Manipulate (Influence): Choose a Rival you have a Captive of. Look at their hand, take 1 card, and give them any card.",
-        { protected: true, code: "F10 06" })
+        { protected: true, code: "F10 06" }),
+    // Gained at an Act III setup (#291)
+    new CourtCard(219, "Happy Hosts", "guild", "weapons", 0,
+        "Pacify (Secure): Capture all damaged ships you control except Loyal ones. When Captives are returned in scoring, you may keep 1 Captive per Banner that you control or is uncontrolled.",
+        { protected: true, code: "F10 12", replacesActions: [{ name: "Pacify", replaces: "secure" }] }),
+    new CourtCard(220, "Freedom Fighters", "guild", "weapons", 0,
+        "Incite Revolt (Battle): In a system with a fresh Free city, destroy all damaged Rival and Imperial ships, ignoring the Imperial Truce Law. Don't take Trophies.",
+        { protected: true, code: "F2 27", replacesActions: [{ name: "Incite Revolt", replaces: "battle" }] }),
+    new CourtCard(221, "Spore Guides", "guild", "psionics", 0,
+        "Seed (Build): Roll the number die. For each Loyal agent you choose to return from the Court, change the roll by 1 (\"6\" wraps to \"1\" and vice versa). In the rolled cluster, place 1 damaged Blight in a system with no Blight.",
+        { protected: true, code: "F21 03", replacesActions: [{ name: "Seed", replaces: "build" }] }),
+    new CourtCard(222, "The Arbiter", "guild", "relics", 0,
+        "At the start of scoring, you may give any number of your Trophies, Captives, and resources to Rivals, up to their number of empty resource slots. Pieces Loyal to that Rival return to their supply.",
+        { protected: true, code: "F24 03" })
 ];
 
 // Fate Guild cards gained at the Act II setup (#284)
 const actTwoSetupCards = { 5: [214], 11: [217], 12: [215], 13: [212], 15: [216] };
+// And at the Act III setup (#291): Founder, Hegemon, Overlord, Naturalist, Conspirator (its own copy of
+// the base Farseers, counted in the Court deck by courtdeck.js), Judge
+const actThreeSetupCards = { 2: [220], 10: [219], 17: [217], 21: [221], 23: [17], 24: [222] };
+const setupCardsByAct = { 2: actTwoSetupCards, 3: actThreeSetupCards };
+// The Act III setups' Outrage, and the Edicts they add to the rules booklet (#292)
+const fateSetupOutrage = { 19: ["relics"], 20: ["fuel", "materials"] };
+const laterFateEdicts = { 3: { 17: [65], 19: [70] } };
 
 // Fates the bots aren't dealt yet. None since bots negotiate in Summits (the Magnate, negotiation.js)
 const botsNotDealt = [];
@@ -126,12 +147,20 @@ function applyFateSetups(act) {
         if (act == 2 && state.fate == 5) { campaign.extraEvent = true; }
         // The Partisan adds Partisan Seizing for everyone (#284); it stays in the rules booklet
         if (act == 2 && state.fate == 6) { campaign.partisanLaw = true; }
-        // Act II setups' Fate Guild cards (#284)
-        if (act == 2) {
-            (actTwoSetupCards[state.fate] || []).forEach(number => { if (!player.guildCards.includes(number)) { player.guildCards.push(number); } });
+        // Act II and III setups' Fate Guild cards (#284, #291)
+        if (act >= 2) {
+            (setupCardsByAct[act][state.fate] || []).forEach(number => { if (!player.guildCards.includes(number)) { player.guildCards.push(number); } });
             showGuildCardsRow(player);
-            campaign.setupCardsGiven = 2;
+            campaign.setupCardsGiven = act;
         }
+        // Act III setups' Outrage (#292): the Redeemer's Relics, the Guardian's Fuel and Material,
+        // discarding those resources and Guild cards. Once
+        if (act == 3 && state.setupOutrage !== act) {
+            (fateSetupOutrage[state.fate] || []).forEach(resource => provokeOutrage(player, resource));
+            state.setupOutrage = act;
+        }
+        // Their Edicts: Reach Rejects Overlord (65), Rebuke of the Keepers (70)
+        if (act >= 2) { ((laterFateEdicts[act] || {})[state.fate] || []).forEach(number => { if (!campaign.edicts.includes(number)) { campaign.edicts.push(number); } }); campaign.fateEdictsGiven = act; }
         const rules = fateRules[state.fate];
         if (act != 1 || rules == null) { return; }
         (rules.cards || []).forEach(number => { if (!player.guildCards.includes(number)) { player.guildCards.push(number); } });
@@ -252,6 +281,8 @@ function finishChapterObjectives() {
     chapterQuestions.forEach(question => {
         if (question.grand) { applyGrandAmbitions(question.player, question.answer); return; }
         advanceObjective(question.player, question.answer * (question.multiplier || 1), question.answer + " " + question.reason);
+        // What the answer changes on the panel, such as the Relics a human Redeemer scraps (laterfates.js)
+        if (question.apply != null && question.answer > 0) { question.apply(question.player, question.answer); showCampaignPanel(question.player); }
     });
     chapterQuestions = [];
     resetChapterCounts();
@@ -274,9 +305,113 @@ function afterGovern() {
 function nextFateEdict() {
     const number = roundEvent.fateEdicts.shift();
     if (number == null) { finishRoundEvent(); return; }
+    // Saved, so a reload comes back to this Edict (endofround.js)
+    roundEvent.fateEdict = number;
+    setRoundEventStep("fateEdict");
     if (number == 20) { showGainMonopolies(); return; }
     if (number == 55) { showImperialFoundries(); return; }
+    if (number == 65) { showReachRejectsOverlord(); return; }
+    if (number == 70) { showRebukeOfTheKeepers(); return; }
     if (number == 90) { showSetDoctrine(); return; }
+    nextFateEdict();
+}
+
+// The Act III Fates' Edicts (#292, mock-ups M1 and M2). Each is applied once, its result saved with
+// the end of the round, so a reload shows it again without applying it twice
+
+function getEdictResult(number, apply) {
+    roundEvent.edictResults = roundEvent.edictResults || {};
+    if (roundEvent.edictResults[number] == null) { roundEvent.edictResults[number] = apply(); SaveAllSettings(); }
+    return roundEvent.edictResults[number];
+}
+
+function showEdictSteps(number, name, intro, lines, player = null) {
+    showCampaignWindow("Edicts", "<div class=\"turnsection\"><div class=\"turnlabel\">" + number + " &middot; " + name + "</div>" + intro
+        + (lines.length > 0 ? "<p class=\"mt-2 mb-1\">The app has changed the panel. On the table:</p>" + lines.map(line => getTickStep(line)).join("") : "") + "</div>"
+        + "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" onclick=\"nextFateEdict()\">Next</button>", player, true);
+}
+
+const overlordOutrageLoss = { 1: 1, 2: 3, 3: 6, 4: 8, 5: 10 };
+
+function showReachRejectsOverlord() {
+    // Edict 65: the Overlord loses Power by its number of Outrage
+    const overlord = players.find(player => hasFate(player, 17));
+    if (overlord == null) { nextFateEdict(); return; }
+    const result = getEdictResult(65, () => {
+        const outrage = (overlord.outraged || []).length;
+        const loss = overlordOutrageLoss[Math.min(outrage, 5)] || 0;
+        const before = overlord.powerValue;
+        if (loss > 0) { setPlayerPower(overlord, before - loss); }
+        return { outrage: outrage, types: (overlord.outraged || []).map(resource => preludeResourceNames[resource]), loss: loss, before: before };
+    });
+    const intro = "<div class=\"policy\"><b class=\"t\">The Overlord loses Power for its Outrage</b><br>1 Outrage: 1 &middot; 2: 3 &middot; 3: 6 &middot; 4: 8 &middot; 5: 10</div>"
+        + "<p class=\"mt-2 mb-0\">" + getPlayerTag(overlord) + " has <b>" + result.outrage + " Outrage</b>" + (result.outrage > 0 ? " (" + result.types.join(", ") + ")." : ": it loses nothing.") + "</p>";
+    showEdictSteps(65, "Reach Rejects Overlord", intro, result.loss > 0 ? [getStepLine(getGameIcon("power"), getPlayerTag(overlord) + " <b>loses " + result.loss + " Power</b> (" + result.before + " &rarr; " + (result.before - result.loss) + ")")] : []);
+}
+
+function getKeeperFirstPlace() {
+    // Keeper's first-place Power, from its markers
+    const group = getDeclaredAmbitionMarkers().find(item => item.ambition == "keeper");
+    return group == null ? 0 : group.markers.reduce((sum, marker) => sum + marker[0], 0);
+}
+
+function getMostRelics(redeemer) {
+    // The player with the most Relics, or null on a tie or with none. The Redeemer can't declare Keeper
+    const most = Math.max(...players.map(player => player.relicsValue || 0));
+    const top = players.filter(player => (player.relicsValue || 0) == most);
+    return most > 0 && top.length == 1 && top[0] !== redeemer ? top[0] : null;
+}
+
+function showRebukeOfTheKeepers() {
+    // Edict 70: Keeper declared and the Redeemer not winning it: it loses Keeper's first place. Not
+    // declared: the player with the most Relics may declare it (a tie: skip)
+    const redeemer = players.find(player => hasFate(player, 19));
+    if (redeemer == null) { nextFateEdict(); return; }
+    const name = "Rebuke of the Keepers";
+    if (declaredAmbitions.includes("keeper") || (roundEvent.edictResults || {})[70] != null) {
+        const result = getEdictResult(70, () => {
+            const winning = wouldWinAmbition(redeemer, "keeper");
+            const loss = winning ? 0 : getKeeperFirstPlace();
+            const before = redeemer.powerValue;
+            if (loss > 0) { setPlayerPower(redeemer, before - loss); }
+            const leader = players.find(player => player !== redeemer && wouldWinAmbition(player, "keeper"));
+            return { winning: winning, loss: loss, before: before, leader: leader != null ? leader.number : null };
+        });
+        if (result.declared != null) { showEdictSteps(70, name, "<p class=\"mb-0\">" + result.declared + "</p>", []); return; }
+        const intro = "<p class=\"mb-0\">Keeper is declared and " + getPlayerTag(redeemer) + " (Redeemer) " + (result.winning ? "<b>is winning it</b>: nothing happens." : "isn't winning it"
+            + (result.leader != null ? ": " + getPlayerTag(getPlayer(result.leader)) + " has the most Relics." : ".")) + "</p>";
+        showEdictSteps(70, name, intro, result.loss > 0 ? [getStepLine(getGameIcon("power"), getPlayerTag(redeemer) + " <b>loses " + result.loss + " Power</b>, Keeper's first place (" + result.before + " &rarr; " + (result.before - result.loss) + ")")] : []);
+        return;
+    }
+    const most = getMostRelics(redeemer);
+    const next = getNextAmbitionMarker();
+    if (most == null || next == null) {
+        const why = next == null ? "all the ambition markers are placed" : "no one other than the Redeemer has the most Relics on their own";
+        showEdictSteps(70, name, "<p class=\"mb-0\">Keeper isn't declared, and " + why + ": nothing happens.</p>", []);
+        return;
+    }
+    if (!most.isHuman) {
+        // A bot with the most Relics declares it: it would win it
+        declareKeeperForRebuke(most.number, true);
+        return;
+    }
+    showCampaignWindow("Edicts", "<div class=\"turnsection\"><div class=\"turnlabel\">70 &middot; " + name + "</div>"
+        + "<p class=\"mb-2\">Keeper isn't declared. " + getPlayerTag(most) + " has the most Relics (" + most.relicsValue + "), so may declare it now, with the next marker (<b>" + next[0] + "</b> for 1st, <b>" + next[1] + "</b> for 2nd). "
+        + getPlayerTag(redeemer) + ", the Redeemer, can't.</p>"
+        + "<div class=\"brseg\"><button type=\"button\" class=\"btn btn-outline-secondary\" onclick=\"declareKeeperForRebuke(" + most.number + ", true)\">Declare Keeper<small>Place the next marker</small></button>"
+        + "<button type=\"button\" class=\"btn btn-outline-secondary\" onclick=\"declareKeeperForRebuke(" + most.number + ", false)\">Don't<small>Carry on</small></button></div></div>", most, true);
+}
+
+function declareKeeperForRebuke(playerNumber, declare) {
+    const player = getPlayer(playerNumber);
+    getEdictResult(70, () => {
+        if (!declare) { return { declared: "Player " + playerNumber + " didn't declare Keeper." }; }
+        declaredAmbitions.push("keeper");
+        updateAmbitionsDisplay();
+        onAmbitionDeclared(player);
+        return { declared: "Player " + playerNumber + (player.isHuman ? "" : " (bot)") + " has the most Relics and <b>declares Keeper</b>. Place the next ambition marker on it." };
+    });
+    if (!player.isHuman && declare) { showEdictSteps(70, "Rebuke of the Keepers", "<p class=\"mb-0\">" + roundEvent.edictResults[70].declared + "</p>", []); return; }
     nextFateEdict();
 }
 
@@ -429,6 +564,66 @@ function addImperialAuthorityCities(playerNumber, cities) {
     const more = getSystemIds().filter(isEmpireControlled).flatMap(id => getBuildings(id, null, "city").filter(city => !listed.has(id + ":" + city.owner))
         .flatMap(city => getCityTypes(id).map(resource => ({ system: id, owner: city.owner, resource: resource, gate: isGate(id), noCapture: true, imperialAuthority: true }))));
     return cities.concat(more);
+}
+
+// Ire of the Keepers (the Redeemer) and Ire of the Tycoons (the Guardian), Act III: "You cannot tax
+// Loyal cities on Relic (Material and Fuel) planets that you do not control" (#292)
+const ireTaxPlanets = { 19: ["relics"], 20: ["materials", "fuel"] };
+
+// Sycophants (the Overlord, Act III; the Breaker, Act II): when its holder Provokes Outrage, it may
+// place 2 fresh ships at a planet of that type, once per turn (#292). A bot places them where they
+// give it control, or add to its pieces; a setup's Outrage doesn't count (noSycophants)
+let noSycophants = false;
+
+function afterOutrageProvoked(player, resource) {
+    if (noSycophants || typeof campaign == "undefined" || campaign == null || !(player.guildCards || []).includes(217)) { return; }
+    const turn = campaign.act + ":" + roundNumber + ":" + turnNumber;
+    if (player.sycophantsTurn == turn) { return; }
+    const count = Math.min(2, getShipSupply(player));
+    const planets = getSystemIds().filter(id => isPlanet(id) && getPlanetResource(id) == resource);
+    if (count == 0 || planets.length == 0) { return; }
+    // A human player chooses where, once the windows open now have closed (mock-up M4)
+    if (player.isHuman) { player.sycophantsTurn = turn; whenWindowsClosed(() => showSycophantsWindow(player.number, resource)); return; }
+    const n = player.number;
+    const rivals = id => players.filter(other => other !== player).reduce((total, other) => total + getShips(id, other.number).fresh, 0) + getImperial(id).fresh;
+    const score = id => (getShips(id, n).fresh + count > rivals(id) ? 3 : 0) + (getBuildings(id, n).length > 0 ? 2 : 0) + (getChapterController(id) == n ? -1 : 0) - rivals(id) * 0.5;
+    const where = planets.sort((a, b) => score(b) - score(a))[0];
+    addShips(where, n, count);
+    player.sycophantsTurn = turn;
+    syncPanelFromBoard(player);
+    showMessageToast("Player " + n + " (bot) · Sycophants", "It Provoked " + preludeResourceNames[resource] + " Outrage, so places " + count + " fresh ship" + (count == 1 ? "" : "s") + " at " + getSystemName(where) + ". Do the same on the table.");
+}
+
+function showSycophantsWindow(number, resource) {
+    const player = getPlayer(number);
+    showCampaignWindow("Sycophants", "<p class=\"mb-2\">You Provoked <b>" + preludeResourceNames[resource] + "</b> Outrage. You keep Sycophants, and may place <b>2 fresh ships</b> at a "
+        + preludeResourceNames[resource] + " planet (once a turn). Where?</p>"
+        + getPlanetChoicesHtml(getPlanetsOfType(resource), id => "placeSycophantShips(" + number + ", '" + id + "')")
+        + "<button type=\"button\" class=\"btn btn-outline-secondary w-100 mt-2\" id=\"sycophantsSkip\" onclick=\"closeCampaignWindow()\">Not now</button>", player, true);
+}
+
+function placeSycophantShips(number, id) {
+    const player = getPlayer(number);
+    addShips(id, number, Math.min(2, getShipSupply(player)));
+    syncPanelFromBoard(player);
+    SaveAllSettings();
+    showMessageToast("Sycophants", "Player " + number + " places 2 fresh ships at " + getSystemName(id) + ".");
+    closeCampaignWindow();
+}
+
+function getFateNoPowerNote(player, ambition) {
+    // Ire of the Tycoons: the Guardian can't gain Power from scoring Tycoon (it still places)
+    if (campaign == null || campaign.act != 3 || campaign.players[player.number] == null) { return null; }
+    return ambition == "tycoon" && hasFate(player, 20) ? "Ire of the Tycoons: no Power" : null;
+}
+
+function removeIreTaxCities(playerNumber, cities) {
+    const player = typeof playerNumber == "number" ? getPlayer(playerNumber) : null;
+    if (player == null || campaign == null || campaign.act != 3 || campaign.players[playerNumber] == null) { return cities; }
+    const planets = ireTaxPlanets[getFateNumber(player)];
+    if (planets == null) { return cities; }
+    return cities.filter(city => !(city.owner == playerNumber && isPlanet(city.system) && planets.includes(getPlanetResource(city.system))
+        && getControllerFor(city.system, playerNumber) != playerNumber));
 }
 
 function settleSowDivision() {

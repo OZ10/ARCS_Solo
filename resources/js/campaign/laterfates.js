@@ -142,13 +142,21 @@ const laterFates = {
             text: "<b>Keep the People Safe:</b> for each ambition you win, 1 for each Captive or each Bunker, whichever is lower. <b>Protect Against the Blight:</b> 1 each time a Blight Crisis happens at a planet with a Bunker.",
             auto: [{ reason: "for the lower of its Captives and Bunkers (Keep the People Safe)", amount: player => boardObjectiveCounts.bunkersOrCaptives(player) * getAmbitionsWonThisChapter(player) }],
             ask: [{ text: "How many Blight Crises happened at planets with a Bunker this chapter?", per: 1 }] } },
-    19: { act3: { start: startByCount(16, 14, 12), setup: "You may Resettle. Provoke Relic Outrage. Gain Ire of the Keepers (02). Add Rebuke of the Keepers (03). Put Relic Fence (04) on top of the Court deck. With 2 players, return the Relics on Keeper.",
+    19: { act3: { start: startByCount(16, 14, 12), setup: "You may Resettle. Provoke Relic Outrage (the app has done it on the panel). Gain Ire of the Keepers (02). Add Rebuke of the Keepers (03). Put Relic Fence (04) on top of the Court deck. With 2 players, return the Relics on Keeper.",
             text: "<b>Subdue the Keepers:</b> after scoring, if you won Keeper or it wasn't declared, 3. <b>Shatter the Relics:</b> after scoring, if you won any ambitions, scrap any Relics you have, 2 for each.",
-            auto: [{ reason: "won Keeper, or it wasn't declared (Subdue the Keepers)", amount: player => getCampaignPlayer(player).keeperSubdued ? 3 : 0 }],
-            ask: [{ text: "It won an ambition: how many Relics did it scrap?", per: 2, when: player => getAmbitionsWonThisChapter(player) > 0 }] } },
-    20: { act3: { start: startByCount(20, 18, 16), setup: "You may Resettle. Provoke Outrage of Fuel and Material. With 2 players, return the Material and Fuel on the ambition boxes. Put the Edenguard ambition tile by Tycoon. Gain Green Vault (02) and Ire of the Tycoons (03). Add Edenguard Ambition (04).",
+            auto: [{ reason: "won Keeper, or it wasn't declared (Subdue the Keepers)", amount: player => wonOrNotDeclared(player, "keeper") ? 3 : 0 },
+                // A bot scraps all its Relics (#292): the app takes them off its panel
+                { reason: "for the Relics it scrapped after winning an ambition (Shatter the Relics)", amount: player => scrapRedeemerRelics(player) * 2 }],
+            // A human player says how many: the app takes them off the panel
+            ask: [{ text: "You won an ambition: how many Relics do you scrap?", per: 2, when: player => player.isHuman && getAmbitionsWonThisChapter(player) > 0 && player.relicsValue > 0,
+                reason: "Relics scrapped (Shatter the Relics)", max: player => player.relicsValue, apply: (player, answer) => setPlayerResource(player, "relics", Math.max(player.relicsValue - answer, 0)) }] } },
+    20: { act3: { start: startByCount(20, 18, 16), setup: "You may Resettle. Provoke Outrage of Fuel and Material (the app has done it on the panel). With 2 players, return the Material and Fuel on the ambition boxes. Put the Edenguard ambition tile by Tycoon. Gain Green Vault (02) and Ire of the Tycoons (03). Add Edenguard Ambition (04).",
             text: "<b>Give Back to the Land:</b> at the end of a chapter, if you win Tyrant or it's not declared, 1 for each Material or Fuel in your Captives. <b>Guard the Reach's Splendor:</b> at the end of a chapter, if you win Edenguard or it's not declared, 1 for each Material and Fuel planet you control.",
-            ask: [{ text: "If it won Tyrant or Tyrant wasn't declared: how many Material and Fuel are in its Captives?", per: 1 }, { text: "If it won Edenguard or Edenguard wasn't declared: how many Material and Fuel planets does it control?", per: 1 }] } },
+            // Its planets from the board (#292). Green Vault's Captives only a human player uses, and says
+            auto: [{ reason: "Material and Fuel planets it controls, having won Edenguard or with it not declared (Guard the Reach's Splendor)",
+                amount: player => wonOrNotDeclared(player, "edenguard") ? getSystemsControlledBy(player.number).filter(id => isPlanet(id) && ["fuel", "materials"].includes(getPlanetResource(id))).length : 0 }],
+            ask: [{ text: "You won Tyrant or it wasn't declared: how many Material and Fuel are in your Captives (Green Vault)?", per: 1, reason: "Material and Fuel in its Captives (Give Back to the Land)",
+                when: player => player.isHuman && wonOrNotDeclared(player, "tyrant") }] } },
     21: { act3: { start: startByCount(18, 16, 14), setup: "You may Resettle. Gain Blight Society (02) and Spore Guides (03). Put the Blightkin ambition tile by Empath. Add Blightkin Ambition (04).",
             text: "<b>Live in the Garden:</b> at the end of a chapter, if you win Blightkin or it's not declared, 1 for each system you control with fresh Blight.",
             ask: [{ text: "If it won Blightkin or Blightkin wasn't declared: how many systems does it control with fresh Blight?", per: 1 }] } },
@@ -165,6 +173,19 @@ const laterFates = {
             text: "<b>Balance the Reach:</b> at the end of a chapter, 1 for each ambition where players are tied for first.",
             auto: [{ reason: "ambitions tied for first (Balance the Reach)", amount: () => campaign.tiesForFirst || 0 }] } }
 };
+
+function wonOrNotDeclared(player, ambition) {
+    // This chapter: it won the ambition, or no one declared it (with no scoring, nothing was declared)
+    return !(campaign.scoredAmbitions || []).includes(ambition) || (getCampaignPlayer(player).ambitionWins || []).includes(ambition);
+}
+
+function scrapRedeemerRelics(player) {
+    // Shatter the Relics, for a bot that won an ambition: it scraps every Relic it has. How many
+    if (player.isHuman || getAmbitionsWonThisChapter(player) == 0 || !(player.relicsValue > 0)) { return 0; }
+    const count = player.relicsValue;
+    setPlayerResource(player, "relics", 0);
+    return count;
+}
 
 function getLaterFate(number, act) {
     const entry = laterFates[number];
@@ -195,12 +216,13 @@ function getFateObjectiveText(fate, act) {
 
 registerCampaignHook("ambitionsScored", results => {
     if (campaign.act == 1) { return undefined; }
+    // What was declared and who won what, for "if you won X or it wasn't declared" (the Redeemer's
+    // Keeper, the Guardian's Tyrant and Edenguard, #292)
+    campaign.scoredAmbitions = [...new Set(declaredAmbitions.concat(results.map(result => result.ambition)))];
     players.forEach(player => {
         const state = getCampaignPlayer(player);
         state.ambitionsWon = (state.ambitionsWon || 0) + results.filter(result => result.player === player && result.place == 1).length;
-        // The Redeemer: it won Keeper, or Keeper wasn't declared
-        const keeper = results.filter(result => result.ambition == "keeper");
-        state.keeperSubdued = keeper.length == 0 || keeper.some(result => result.player === player && result.place == 1);
+        state.ambitionWins = results.filter(result => result.player === player && result.place == 1).map(result => result.ambition);
     });
     // The Judge: ambitions with a tie for first (no one placed first, and two or more placed second)
     const scored = [...new Set(results.map(result => result.ambition))];
@@ -246,7 +268,8 @@ function getLaterChapterQuestions() {
         if (state.objective == null || state.objective == 0) { return; }
         (data.ask || []).filter(ask => ask.when == null || ask.when(player)).forEach(ask => {
             const per = typeof ask.per == "function" ? ask.per(player) : ask.per;
-            questions.push({ player: player, text: ask.text + (per != 1 ? " (" + per + " each)" : ""), reason: ask.text.replace(/\?.*$/, "").replace(/^.*: /, "").toLowerCase(), multiplier: per });
+            questions.push({ player: player, text: ask.text + (per != 1 ? " (" + per + " each)" : ""), reason: ask.reason || ask.text.replace(/\?.*$/, "").replace(/^.*: /, "").toLowerCase(), multiplier: per,
+                max: ask.max != null ? ask.max(player) : undefined, apply: ask.apply });
         });
     });
     return questions;
@@ -260,7 +283,8 @@ function applyGrandAmbitions(player, fulfilled) {
 }
 
 function resetChapterCounts() {
-    players.forEach(player => { const state = getCampaignPlayer(player); state.ambitionsWon = 0; state.keeperSubdued = false; state.idealPower = 0; });
+    players.forEach(player => { const state = getCampaignPlayer(player); state.ambitionsWon = 0; state.ambitionWins = []; state.idealPower = 0; });
+    campaign.scoredAmbitions = [];
     campaign.tiesForFirst = 0;
     campaign.flockMarkers = 0;
 }

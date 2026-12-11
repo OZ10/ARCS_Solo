@@ -485,9 +485,13 @@ function playCard(player, playedCard, actionToPlay, cardAction) {
         } else if (player.isHuman && cardAction == "DECLARE") {
 
             const blocked = playedCard.ambition != "any" ? runCampaignHook("declareBlocked", player, playedCard, playedCard.ambition) : undefined;
+            // In a campaign, a new ambition it may declare instead, such as Edenguard for Tycoon (campaign/grand.js)
+            const choices = playedCard.ambition != "any" ? runCampaignHook("declareInsteadChoices", player, playedCard) : undefined;
             if (playedCard.ambition == "any") {
                 // Show modal
                 showDeclareAmbitionModal(null, true, player, playedCard);
+            } else if (choices != null) {
+                showDeclareAmbitionModal(null, true, player, playedCard, choices);
             } else if (blocked != null) {
                 // In a campaign, the Doctrine rules it out (campaign/doctrine.js): the card leads
                 showMessageToast("Player " + player.number, "Can't declare " + capitalise(playedCard.ambition) + " (" + blocked + "), so this card leads without declaring.");

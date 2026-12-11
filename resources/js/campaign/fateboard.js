@@ -335,6 +335,8 @@ function applyFateBoardStep(player, where) {
             getSystem(system).tokens = tokens.filter(token => !(token.kind == "pilgrim" && token.owner == n));
             const state = getCampaignPlayer(player);
             state.pilgrimsDelivered = (state.pilgrimsDelivered || 0) + delivered;
+            // In the app's Court deck too, so it can be added to the Court (#291)
+            addSeekThePortal();
             showMessageToast("Player " + n, delivered + " Pilgrim" + (delivered == 1 ? "" : "s") + " delivered through the Portal: " + state.pilgrimsDelivered + " on its card. Put a Seek the Portal on top of the Court deck.");
             break;
         }

@@ -216,7 +216,7 @@ function showBreakingTheFaith(attacker, believer) {
             + "<p class=\"mb-2\">Player " + attacker.number + " (bot) removes the " + getIdealBadge(side) + " <b>" + capitalise(side) + " Ideal from " + capitalise(ambition) + "</b>: the ambition the Believer is closest to winning.</p>" + keptNote + "</div>"
             + "<button type=\"button\" class=\"btn btn-primary w-100 mt-1\" onclick=\"closeCampaignWindow()\">OK</button>";
     }
-    showCampaignWindow("Breaking the Faith", html, attacker, true);
+    showCampaignWindow("Law: Breaking the Faith", html, attacker, true);
 }
 
 function removeIdeal(ambition) {
@@ -303,7 +303,7 @@ function showSetDoctrine() {
     const idealsHtml = "<div class=\"turnsection\"><div class=\"turnlabel\">Ideals on the ambitions</div><p class=\"small mb-0\">"
         + ["zeal", "wisdom"].filter(side => ideals(side).length > 0).map(side => getIdealBadge(side) + " " + ideals(side).join(", ")).join(" &nbsp; ")
         + (none.length > 0 ? (none.length < ambitions.length ? " &nbsp; " : "") + "none: " + none.join(", ") : "") + "</p></div>";
-    showCampaignWindow("Edicts: " + name, "<div class=\"turnsection\"><div class=\"turnlabel\">" + name + " (90)</div>" + body + "</div>" + idealsHtml, player, true);
+    showCampaignWindow("Edict: " + name, "<div class=\"turnsection\"><div class=\"turnlabel\">" + name + " (90)</div>" + body + "</div>" + idealsHtml, player, true);
 }
 
 function applySetDoctrine(side) {

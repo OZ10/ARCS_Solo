@@ -53,10 +53,13 @@ function showIntermission() {
     const step = (text, note) => "<label class=\"setstep\"><input class=\"form-check-input\" type=\"checkbox\"><span>" + text + (note ? "<small>" + note + "</small>" : "") + "</span></label>";
     const fateRows = players.map(player => {
         const state = getCampaignPlayer(player);
-        // Its Resolution card, for a completed or failed objective (fatebots.js)
-        return "<label class=\"setstep\"><input class=\"form-check-input\" type=\"checkbox\"" + (state.completed ? " checked" : "") + " onchange=\"setObjectiveCompleted(" + player.number + ", this.checked)\">"
-            + "<span>Player " + player.number + " &middot; " + getFate(state.fate).name + ": <b>" + (state.completed ? "completed" : "failed") + "</b> (marker at " + (state.objective ?? "&ndash;") + ")"
-            + "<small>" + getResolutionHtml(player) + "</small></span></label>";
+        // Completed or Failed, set from the marker: buttons, not a tick box that looks like a step done
+        // (#290, mock-up F2). Then its Resolution card (fatebots.js)
+        const choice = (completed, label) => "<button type=\"button\" class=\"btn btn-outline-secondary btn-sm" + (state.completed === completed ? " active" : "") + "\" id=\"objective" + (completed ? "Completed" : "Failed") + player.number + "\""
+            + " aria-pressed=\"" + (state.completed === completed) + "\" onclick=\"setObjectiveCompleted(" + player.number + ", " + completed + ")\">" + label + "</button>";
+        return "<div class=\"mb-2\"><div class=\"d-flex align-items-center gap-2\"><span class=\"flex-fill\">" + getPlayerTag(player) + "<small class=\"d-block\">" + getFate(state.fate).name + " &middot; marker at " + (state.objective ?? "&ndash;") + "</small></span>"
+            + "<div class=\"brseg\" style=\"flex:0 0 11rem\">" + choice(true, "Completed") + choice(false, "Failed") + "</div></div>"
+            + "<small class=\"d-block text-secondary\">" + getResolutionHtml(player) + "</small></div>";
     }).join("");
     const highest = players.slice().sort((a, b) => getIntermissionPower(b) - getIntermissionPower(a) || getTurnOrderPosition(a) - getTurnOrderPosition(b))[0];
     const powerRows = players.map(player => {
@@ -66,8 +69,8 @@ function showIntermission() {
     }).join("");
     const next = { 1: "B", 2: "C" }[act];
     showCampaignWindow(actNames[act] + " is over: Intermission",
-        "<div class=\"turnsection\"><div class=\"turnlabel\">A &middot; Resolve Fate</div><div class=\"mb-1\">Who completed their objective (marker at 0)?</div>" + fateRows
-        + "<small class=\"text-secondary\">Tick each completed objective; each player follows their Resolution card. The app adds any cards gained to the panels.</small></div>"
+        "<div class=\"turnsection\"><div class=\"turnlabel\">A &middot; Resolve Fate</div><div class=\"mb-2\">Set by the app from each objective marker (completed at 0). Change one only if the table differs.</div>" + fateRows
+        + "<small class=\"text-secondary\">Each player follows their Resolution card. The app adds any cards gained to the panels.</small></div>"
         + "<div class=\"turnsection\"><div class=\"turnlabel\">Power, worked out by the app</div><table class=\"ptable\"><tr><th>Player</th><th>Power</th><th>Objective</th><th>" + actNames[act + 1] + "</th></tr>" + powerRows + "</table>"
         + "<small class=\"text-secondary d-block mt-1\">A failed objective loses its marker's space, then anyone above 1 Power loses half (rounding to lose less). Player " + highest.number + " takes the initiative.</small></div>"
         // B. What the Resolutions do to the Court deck, and the discard pile to scrap (campaign/courtdeck.js, #285)
