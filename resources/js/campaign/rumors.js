@@ -151,6 +151,42 @@ function toggleRumorAgent(index, playerNumber) {
     renderRumorsWindow();
 }
 
+// Rumors Spread (Vox, F12 09): "When Secured: You may place an agent on a Rumor token in a system
+// with Loyal pieces." A face-down Rumor without its agent yet. A bot picks one it hasn't learned
+const rumorsSpreadNumber = 363;
+
+function getRumorsSpreadChoices(player) {
+    const state = typeof campaign != "undefined" && campaign != null ? campaign.rumors : null;
+    if (state == null || state.pirate == player.number) { return []; }
+    return state.tokens.map((token, index) => ({ token: token, index: index }))
+        .filter(item => !item.token.up && !item.token.agents.includes(player.number) && hasLoyalPiece(item.token.system, player.number));
+}
+
+function placeRumorsSpreadAgent(player, index) {
+    const state = campaign.rumors;
+    const token = state.tokens[index];
+    token.agents = token.agents.concat(player.number);
+    // As toggleRumorAgent: a bot peeks at once when the app keeps the secret
+    if (!player.isHuman && state.mode == "app") { learnRumor(player.number, index, token.truth); }
+    return "Agent on the Rumor at " + getSystemName(token.system) + (player.isHuman && state.mode == "app" ? ". Peek at it from the Pirate's Rumors of the Haven" : "");
+}
+
+registerCampaignHook("voxCard", (player, card, choose, close) => {
+    if (card.number != rumorsSpreadNumber) { return undefined; }
+    const choices = getRumorsSpreadChoices(player);
+    if (choices.length == 0) { choose(player.isHuman ? "No Rumor you can place an agent on" : "No Rumor it can place an agent on", "None face down in a system with " + (player.isHuman ? "your" : "its") + " Loyal pieces. Discard this card.", []); return true; }
+    if (player.isHuman) {
+        choose("Place an agent on a Rumor?", "In a system with your Loyal pieces. Discard this card.", choices.map(item => ({ label: getSystemShortName(item.token.system), run: () => finishVox(player, placeRumorsSpreadAgent(player, item.index)) })));
+        return true;
+    }
+    const known = (campaign.rumors.known[player.number] || []).map(item => item.index);
+    const pick = choices.find(item => !known.includes(item.index)) || choices[0];
+    choose("Place an agent on the Rumor at " + getSystemShortName(pick.token.system), "It learns what the Rumor says. Discard this card.", [{ label: "OK", run: () => finishVox(player, placeRumorsSpreadAgent(player, pick.index)) }]);
+    return true;
+});
+
+registerCampaignHook("voxUsable", (player, card) => card.number == rumorsSpreadNumber ? getRumorsSpreadChoices(player).length > 0 : undefined);
+
 function peekRumor(index, playerNumber) {
     rumorPeek = { index: index, player: playerNumber };
     renderRumorsWindow();

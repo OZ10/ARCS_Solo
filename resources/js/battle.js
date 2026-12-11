@@ -31,8 +31,9 @@ function getImperialSides() {
     if (system == null || battle.attacker == null || battle.defender == null) { return none; }
     if (getSystem(system).imperial == null || !hasImperialShips(system)) { return none; }
     const kind = battle.defender.campaignDefender;
-    if (typeof battle.defender.number != "number") { return { attack: (kind == "blight" || kind == "free") && isRegentNumber(battle.attacker.number), defend: false }; }
-    return { attack: isRegentNumber(battle.attacker.number), defend: isRegentNumber(battle.defender.number) };
+    // Martial Law (the Admiral, Act III): a Regent it binds can't attack with them (canCommandEmpire)
+    if (typeof battle.defender.number != "number") { return { attack: (kind == "blight" || kind == "free") && canCommandEmpire(battle.attacker.number), defend: false }; }
+    return { attack: canCommandEmpire(battle.attacker.number), defend: isRegentNumber(battle.defender.number) };
 }
 
 function getImperialAttacking() { return (battle.impAttFresh || 0) + (battle.impAttDamaged || 0); }
@@ -1405,8 +1406,10 @@ function applyBattleResults() {
         ransacked = ransackMarketCard(attacker, parseInt(ransackList.value));
     }
 
-    // Feudal Law in a campaign Fief (campaign/fiefs.js), with the Leaders' lines
-    const leaderLines = applyLeaderBattleResults(losses).concat(typeof applyFeudalLaw == "function" ? applyFeudalLaw() : []);
+    // Feudal Law in a campaign Fief (campaign/fiefs.js), with the Leaders' lines. Empathy for All (the
+    // Pacifist, Act III) after the hits and before the raid (campaign/acttwo.js)
+    const leaderLines = applyLeaderBattleResults(losses).concat(typeof applyFeudalLaw == "function" ? applyFeudalLaw() : [])
+        .concat(typeof applyEmpathyForAll == "function" ? applyEmpathyForAll() : []);
 
     // What it stole moves across. Sworn Guardians is buried instead, so it leaves the game
     const stolenList = document.getElementById("battleStolenItems");

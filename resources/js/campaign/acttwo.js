@@ -4,6 +4,8 @@
 // counted from battles and captures, and Command Chaos (its Court card) secured and in a Crisis.
 // Partisan Seizing for everyone is in fatebots.js (followsPartisanSeizing).
 // Loaded before courtdeck.js, so Command Chaos is done here rather than left to the table.
+// The end of the file: the "A" and "B" Fates' Act III Laws and Lore the app carries out (Guild
+// Loyalty, Guild Supremacy, Martial Law, Blight Hunger, Empathy for All, Rebuke of the Empaths).
 // Part of the ARCS bot. Every file in resources/js shares the same global names, so
 // they are loaded as plain scripts, in order, by index.html
 
@@ -178,4 +180,94 @@ function applyCommandChaosCrisis() {
     lines.push("Shuffle " + (rogue > 0 ? "the Rogue Admirals (" + rogue + ")" : "any Rogue Admirals") + " from the Court discard pile into the Court deck.");
     SaveAllSettings();
     return lines.join(" ");
+}
+
+// Act III: the "A" and "B" Fates' Laws and Lore. Each is in play while its Fate is
+
+function isActThreeFateInPlay(fate) {
+    return typeof campaign != "undefined" && campaign != null && campaign.act == 3 && players.some(player => !player.isNeutral && hasFate(player, fate));
+}
+
+// Guild Loyalty (the Advocate's Lore): when it Provokes Outrage, it doesn't discard Guild cards (slots.js)
+function keepsGuildCardsOnOutrage(player) {
+    return typeof campaign != "undefined" && campaign != null && campaign.act == 3 && hasFate(player, 4);
+}
+
+// Guild Supremacy (the Advocate's Law): when scoring, Guild cards count twice, for everyone
+// (campaign.js's ambitionExtra adds them once more)
+function isGuildSupremacy() {
+    return isActThreeFateInPlay(4);
+}
+
+// Martial Law (the Admiral's Law): Regents other than the Admiral, without Imperial Officers or Rogue
+// Admirals, can't command the Imperial Fleet, the First Regent among them doesn't control the
+// Empire's systems for ambitions, objectives and events, and the Empire's gates end their Catapult
+// moves (board.js canCommandEmpire, isCatapultStop; fateboard.js getChapterController)
+const rogueAdmiralsNumber = 318;
+
+function isUnderMartialLaw(playerNumber) {
+    if (!isActThreeFateInPlay(7)) { return false; }
+    const player = getPlayer(playerNumber);
+    if (player == null || player.isNeutral || campaign.players[player.number] == null || !isRegent(player) || hasFate(player, 7)) { return false; }
+    return !(player.guildCards || []).some(number => number == 201 || number == rogueAdmiralsNumber);
+}
+
+// Blight Hunger (the Blight Speaker's Lore): pieces a Blight Crisis destroys, even its own, go on it.
+// Its grand ambition counts them (fateboard.js boardGrandCounts); after scoring they return
+// (laterfates.js resetChapterCounts). Returns the line for the Crises window, or null
+function feedBlightHunger(systems) {
+    if (!isActThreeFateInPlay(13)) { return null; }
+    const destroyed = systems.reduce((total, item) => total + (item.changes || []).reduce((sum, change) => sum + (change.destroyDamaged || 0) + (change.destroyFresh || 0), 0), 0);
+    campaign.blightHunger = (campaign.blightHunger || 0) + destroyed;
+    const speaker = players.find(player => hasFate(player, 13));
+    return (destroyed > 0 ? "The app put the " + destroyed + " piece" + (destroyed == 1 ? "" : "s") + " the Blight destroyed on " : "The Blight destroyed nothing to put on ")
+        + "Player " + speaker.number + "'s Blight Hunger: " + campaign.blightHunger + " this chapter. Do the same on the table.";
+}
+
+// Empathy for All (the Pacifist's Law): a player who harms anything at a planet matching a resource
+// they have Provokes Outrage of that type. In battle, after the hits and before the raid (battle.js).
+// Whoever harmed the other side, as with Feudal Law (fiefs.js). Returns the lines for the results
+function applyEmpathyForAll() {
+    if (!isActThreeFateInPlay(14)) { return []; }
+    const id = battle.boardSystem, start = battle.start;
+    if (id == null || start == null || !isPlanet(id)) { return []; }
+    const resource = getPlanetResource(id);
+    if (resource == null) { return []; }
+    const changed = field => (battle[field] || 0) != (start[field] || 0);
+    const defenderHarmed = ["fresh", "damaged", "freshBuildings", "damagedBuildings", "impDefFresh", "impDefDamaged"].some(changed);
+    const attackerHarmed = ["ships", "attackerDamaged", "impAttFresh", "impAttDamaged"].some(changed);
+    const lines = [];
+    [[battle.attacker, defenderHarmed], [battle.defender, attackerHarmed]].forEach(([player, harmed]) => {
+        if (!harmed || player == null || typeof player.number != "number" || player.isNeutral || !(player[resource + "Value"] > 0)) { return; }
+        provokeOutrage(player, resource);
+        lines.push("Empathy for All: Player " + player.number + " harmed pieces at a " + preludeResourceNames[resource] + " planet while holding " + preludeResourceNames[resource] + ", and Provokes " + preludeResourceNames[resource] + " Outrage.");
+    });
+    return lines;
+}
+
+// Rebuke of the Empaths (Edict 60, the Pacifist): with Empath declared, each player discards the
+// resources matching their Outrage, and each player with no Psionic Outrage gains 1 Psionic. Not
+// Guild cards, or resources frozen on cards (Captives, Merchant League): only the panel's resources
+function showRebukeOfTheEmpaths() {
+    const name = "Rebuke of the Empaths";
+    if (!declaredAmbitions.includes("empath") && (roundEvent.edictResults || {})[60] == null) {
+        showEdictSteps(60, name, "<p class=\"mb-0\">Empath isn't declared: nothing happens.</p>", []);
+        return;
+    }
+    const result = getEdictResult(60, () => players.filter(player => !player.isNeutral).map(player => {
+        const discarded = (player.outraged || []).filter(resource => player[resource + "Value"] > 0).map(resource => {
+            const count = player[resource + "Value"];
+            setPlayerResource(player, resource, 0);
+            return { resource: resource, count: count };
+        });
+        const gains = !(player.outraged || []).includes("psionics");
+        if (gains) { setPlayerResource(player, "psionics", (player.psionicsValue || 0) + 1); }
+        return { number: player.number, discarded: discarded, gains: gains, returned: gains ? returnOverCapacity(player) : null };
+    }));
+    const lines = result.flatMap(item => {
+        const tag = getPlayerTag(getPlayer(item.number));
+        return item.discarded.map(lost => getStepLine(getGameIcon(lost.resource), tag + " <b>discards " + lost.count + " " + preludeResourceNames[lost.resource] + "</b> (their Outrage)"))
+            .concat(item.gains ? [getStepLine(getGameIcon("psionics"), tag + " <b>gains 1 Psionic</b> (no Psionic Outrage)" + (item.returned != null ? ". " + item.returned : ""))] : []);
+    });
+    showEdictSteps(60, name, "<p class=\"mb-0\">Empath is declared: each player discards the resources matching their Outrage, and each player with no Psionic Outrage gains 1 Psionic.</p>", lines);
 }

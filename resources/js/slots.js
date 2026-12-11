@@ -48,7 +48,9 @@ function getResourceToLose(player) {
 function provokeOutrage(player, resource) {
     // Rulebook p.16: discard all resources and Guild cards of that type, except a card that says
     // to keep it, and that resource can no longer be spent for its Prelude action
-    const lost = getPlayerGuildCards(player).filter(card => card.resource == resource && !card.keepOnOutrage).map(card => card.number);
+    // A campaign's Guild Loyalty (the Advocate, Act III) keeps them all (campaign/acttwo.js)
+    const keepAll = typeof keepsGuildCardsOnOutrage == "function" && keepsGuildCardsOnOutrage(player);
+    const lost = keepAll ? [] : getPlayerGuildCards(player).filter(card => card.resource == resource && !card.keepOnOutrage).map(card => card.number);
     setPlayerResource(player, resource, 0);
     player.guildCards = player.guildCards.filter(number => !lost.includes(number));
     showGuildCardsRow(player);

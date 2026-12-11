@@ -87,7 +87,10 @@ const actThreeSetupCards = { 2: [220], 10: [219], 17: [217], 21: [221], 23: [17]
 const setupCardsByAct = { 2: actTwoSetupCards, 3: actThreeSetupCards };
 // The Act III setups' Outrage, and the Edicts they add to the rules booklet (#292)
 const fateSetupOutrage = { 19: ["relics"], 20: ["fuel", "materials"] };
-const laterFateEdicts = { 3: { 17: [65], 18: [85], 19: [70], 24: [15] } };
+// Rebuke of the Empaths (60, the Pacifist): campaign/acttwo.js. laterFateEdictsVersion goes up when
+// more are added, so games set up before get them (courtdeck.js giveMissedSetupCards)
+const laterFateEdicts = { 3: { 14: [60], 17: [65], 18: [85], 19: [70], 24: [15] } };
+const laterFateEdictsVersion = 1;
 
 // Fates the bots aren't dealt yet. None since bots negotiate in Summits (the Magnate, negotiation.js)
 const botsNotDealt = [];
@@ -323,6 +326,7 @@ function nextFateEdict() {
     if (number == 20) { showGainMonopolies(); return; }
     if (number == 85) { showCaptiveRelease(); return; }
     if (number == 55) { showImperialFoundries(); return; }
+    if (number == 60) { showRebukeOfTheEmpaths(); return; }
     if (number == 65) { showReachRejectsOverlord(); return; }
     if (number == 70) { showRebukeOfTheKeepers(); return; }
     if (number == 90) { showSetDoctrine(); return; }

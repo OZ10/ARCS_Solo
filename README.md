@@ -58,7 +58,7 @@ Then Round 1 begins.
 
 <img src="docs/screenshots/court-setup.png" width="300" align="right" alt="Entering the Court">
 
-6. **The Court:** add the cards dealt to the Court market (4, or 3 with 2 players), or tap **Deal for me** and take the same cards from your Court deck. Bots use this to choose what to secure and influence. You can skip it, but their advice will be more general.
+6. **The Court:** add the cards dealt to the Court market (4, or 3 with 2 players), or tap **Deal for me** and take the same cards from your Court deck. Bots use this to choose what to secure and influence, and the app's card windows use it too, so the game can't start until the Court is full.
 
 <br clear="right">
 
@@ -240,7 +240,7 @@ For your own battles, the window doesn't choose dice. It keeps count while you r
 
 <img src="docs/screenshots/build.png" width="300" align="right" alt="The Build window">
 
-Tap **Build** in a bot's turn window. The app has already chosen from its board what to build and where, and says why: a city, a starport or a ship. Bots like 2 starports, and 3 from round 3, so they can build more ships each turn. Tap **Built it** to put it on the board and update its panel, or **Something else** if it can't be built on the table.
+Tap **Build** in a bot's turn window. The app has already chosen from its board what to build and where, and says why: a city, a starport or a ship. Bots like 2 starports, and 3 from round 3, so they can build more ships each turn. Tap **Built it** to put it on the board and update its panel, or **Something else** if it can't be built on the table: the window then lists everything it can build now, and the app adds the one you choose.
 
 <br clear="right">
 
@@ -447,7 +447,7 @@ Early in each Act (chapters 1 and 2, as each Act adds new Blight) bots spread ou
 
 <details><summary><b>Objectives and between Acts</b></summary>
 
-**Objectives:** at the end of each chapter, a window lists the objective markers that moved and why, and asks you anything the app can't see, such as how many systems a bot controls. Move the markers on the table to match. In Act III, "A" and "B" Fates are asked which grand ambitions they fulfilled and gain the Power for them, and a "C" Fate that completes its final objective with Power wins the campaign.
+**Objectives:** at the end of each chapter, a window lists the objective markers that moved and why, and asks you anything the app can't see, such as how many systems a bot controls. Move the markers on the table to match. In Act III, "A" and "B" Fates gain Power for the grand ambitions they fulfilled: the app checks some from its board, such as the Admiral's planets, the Advocate's Guild cards or the Blight Speaker's Blight Hunger, and asks about the rest. The Fates' Laws, such as Martial Law, Guild Supremacy and Empathy for All, are applied by the app. A "C" Fate that completes its final objective with Power wins the campaign.
 
 **Between Acts:** the Intermission works out everyone's Power for the next Act. Each step between Acts is saved as it's reached: the Intermission, choosing Fates (with the same Fates dealt), the Fates revealed, and the next Act's setup. If the app is reloaded partway through, it carries on from that step, and nothing is done twice. After Act III, the player with the most Power wins, unless someone completed their final objective.
 

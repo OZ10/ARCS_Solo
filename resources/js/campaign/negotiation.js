@@ -382,7 +382,7 @@ function applyDeal(deal) {
             for (let i = 0; i < count; i++) { const at = cedeOnBoard(from, to, key); if (at != null) { places.push(at); } }
             table.push("Cede Control: replace " + count + " of Player " + from.number + "'s " + name + (places.length > 0 ? " (at " + places.map(getSystemShortName).join(", ") + ")" : "")
                 + " with Player " + to.number + "'s. Not a building with Player " + from.number + "'s own ships in its system."
-                + (places.length < count ? " The app's board had nowhere for " + (count - places.length) + " of them: fix it with Check the board." : ""));
+                + (places.length < count ? " There was nowhere to cede the other " + (count - places.length) + ", so they stay." : ""));
         }
     });
     move(human, bot, deal.give);

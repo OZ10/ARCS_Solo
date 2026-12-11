@@ -77,21 +77,35 @@ function getGuildActionOffers(player) {
         }
     }
 
-    // Manufacture and Synthesize: a resource instead of a Build, more likely when chasing Tycoon
-    [["Manufacture", "materials"], ["Synthesize", "fuel"]].forEach(([name, resource]) => {
+    // Manufacture and Synthesize: a resource instead of a Build, more likely when chasing Tycoon.
+    // A campaign's Arms Interest Assembles a Weapon, more likely when chasing Warlord
+    [["Manufacture", "materials", "tycoon"], ["Synthesize", "fuel", "tycoon"], ["Assemble", "weapons", "warlord"]].forEach(([name, resource, ambition]) => {
         if (holds(name) && can("build") && getEmptySlots(player) > 0) {
-            const chasingTycoon = isAmbitionInPlay("tycoon") && isChasingAmbition(player, "tycoon");
-            if (chasingTycoon || wants(guildActionChance.gainResource)) {
+            const chasing = isAmbitionInPlay(ambition) && isChasingAmbition(player, ambition);
+            if (chasing || wants(guildActionChance.gainResource)) {
                 offers.push({ label: labelFor(name, "build"), text: "gain 1 " + preludeResourceNames[resource], gains: { [resource]: 1 },
-                    decided: chasingTycoon, why: chasingTycoon ? "It's chasing Tycoon." : null });
+                    decided: chasing, why: chasing ? "It's chasing " + ambition.charAt(0).toUpperCase() + ambition.slice(1) + "." : null });
             }
         }
     });
 
     // Trade: it needs a resource to give. Who it trades with depends on the board
+    // From the board (#160), as a human player's Trade window (guildhuman.js): the city whose resource
+    // it needs most, giving the one it needs least that the Rival doesn't have. The app swaps them
     if (holds("Trade") && can("tax") && preludeResources.some(resource => player[resource + "Value"] > 0) && wants(guildActionChance.trade)) {
-        offers.push({ label: labelFor("Trade", "tax"),
-            text: "if it controls a Rival city, take a resource of that city's type from them and give them one they don't have (adjust the resources yourself)" });
+        const trades = getTradeCities(player).map(city => {
+            const rival = getPlayer(city.owner);
+            const give = preludeResources.filter(resource => player[resource + "Value"] > 0 && rival[resource + "Value"] == 0 && resource != city.resource)
+                .sort((a, b) => getResourceNeed(player, a) - getResourceNeed(player, b))[0];
+            return give == null ? null : { city: city, rival: rival, give: give };
+        }).filter(trade => trade != null).sort((a, b) => getResourceNeed(player, b.city.resource) - getResourceNeed(player, a.city.resource));
+        const trade = trades[0];
+        if (trade != null) {
+            offers.push({ label: labelFor("Trade", "tax"),
+                text: "take 1 " + preludeResourceNames[trade.city.resource] + " from Player " + trade.rival.number + " (its city at " + getSystemName(trade.city.system) + ") and give them 1 " + preludeResourceNames[trade.give],
+                gains: { [trade.city.resource]: 1 }, costs: { [trade.give]: 1 },
+                stealFrom: { player: trade.rival.number, resource: trade.city.resource, count: 1 }, giveTo: { player: trade.rival.number, resource: trade.give, count: 1 } });
+        }
     }
 
     // Lore actions (leaderrules.js)

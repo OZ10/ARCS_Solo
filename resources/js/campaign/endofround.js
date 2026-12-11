@@ -693,6 +693,8 @@ function startCrises() {
         campaign.blightCrisis = { key: key, systems: applyBlightCrises(society.systems), society: society };
         // The Survivalist's Protect Against the Blight: each Blight Crisis at a planet with a Bunker (#292)
         countBunkerCrises(campaign.blightCrisis.systems.map(item => item.id));
+        // Blight Hunger (the Blight Speaker, Act III): the pieces the Blight destroyed go on it (acttwo.js)
+        if (typeof feedBlightHunger == "function") { campaign.blightCrisis.hunger = feedBlightHunger(campaign.blightCrisis.systems); }
         // Players' Golems flip Awake (the Golems card, Golem Hearth's Crisis)
         if (typeof flipGolemsAwake == "function") { flipGolemsAwake(); }
         // Populist Demands in the Court: the declared ambition marker of highest Power goes back to
@@ -734,7 +736,8 @@ function startCrises() {
         + "<div class=\"turnsection\"><div class=\"turnlabel\">1 &middot; Blight Crises</div>"
         + getBlightSocietyStepHtml(doneStep)
         + "<div class=\"small text-secondary mb-2\">The app has dealt the hits on its board (each fresh Blight 3, each damaged 1; Imperial ships first, then every player's ships there, fresh before damaged). Change the table to match:</div>"
-        + blightHtml + "</div>"
+        + blightHtml
+        + (campaign.blightCrisis.hunger != null ? doneStep("Blight Hunger", campaign.blightCrisis.hunger) : "") + "</div>"
         // The Fate cards players hold with a Crisis, by name (#269). Merchant League's the app does
         + "<div class=\"turnsection\"><div class=\"turnlabel\">2 &middot; Fate Crises, in turn order</div>"
         + (fateCards.length > 0 ? fateCards.map(item => item.card.number == 203 ? doneStep(item.card.name + " (Player " + item.player.number + ")", "The app discards all resources on it when you press Done.")

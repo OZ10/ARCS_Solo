@@ -53,7 +53,9 @@ const laterFates = {
             auto: [{ reason: "different Guild suits (Connect with the Guilds)", amount: player => countGuildSuits(player) },
                 { reason: "Rivals with fewer Guild cards (Improve Your Standing)", amount: player => players.filter(other => other !== player && (other.guildCards || []).length < (player.guildCards || []).length).length }] },
         act3: { setup: "Gain Guild Loyalty (24). Add Guild Supremacy (25), with its reminder (26) by the ambition boxes.",
-            grand: "Consolidate Guild Supremacy", conditions: ["More different Guild suits than the current chapter.", "Guild cards (with any attached) are more than half the Court."] } },
+            grand: "Consolidate Guild Supremacy", conditions: ["More different Guild suits than the current chapter.", "Guild cards (with any attached) are more than half the Court."],
+            // Both checked by the app (fateboard.js); Guild Loyalty and Guild Supremacy too (acttwo.js)
+            count: player => boardGrandCounts.advocate(player) } },
     5: { act2: { start: startByCount(7, 8, 9), setup: "Gain Librarians (13). Add Knowledge Set Free (14). Shuffle the extra Event card (15) into the action deck (the app adds it). Flip Sleeping Golems Awake.",
             text: "<b>Collect the Galaxy's Knowledge:</b> 2 for each lore card you secure, and 1 each time a Rival gives you a lore card in Negotiations. <b>Build the Largest Collection:</b> at the end of a chapter, 1 for each Rival you have more lore than.",
             ask: [{ text: "How many lore cards did it secure this chapter?", per: 2 }, { text: "How many Rivals does it have more lore than?", per: 1 }] },
@@ -112,7 +114,9 @@ const laterFates = {
             // Spawns are counted as they're placed, by a bot or in a human player's Fate window (campaign/fateboard.js, fatehuman.js)
         },
         act3: { setup: "Gain Blight Hunger (13).",
-            grand: "Gorge the Blight with Bodies", conditions: ["No Rival wins Warlord.", "Blight Hunger has more pieces than the current chapter."] } },
+            grand: "Gorge the Blight with Bodies", conditions: ["No Rival wins Warlord.", "Blight Hunger has more pieces than the current chapter."],
+            // Blight Hunger is filled by the app's Blight Crises (acttwo.js)
+            count: player => boardGrandCounts.blightSpeaker(player) } },
     14: { act2: { start: startByCount(16, 14, 12), setup: "Clear all your Outrage. Gain Witnesses (02) and Well of Empathy (03). Put a Witness token on each Weapon planet (spyglass side up). Make up 8 Loyal ships.",
             text: "<b>Commit to Pacifism:</b> at the end of a chapter, 2 if you have no Trophies, and 1 if you have no Captives. <b>Spread Empathy:</b> 1 for each Psionic spent in your Prelude while Empath is declared.",
             auto: [{ reason: "no Trophies (Commit to Pacifism)", amount: player => player.trophiesValue == 0 ? 2 : 0 }, { reason: "no Captives (Commit to Pacifism)", amount: player => player.captivesValue == 0 ? 1 : 0 }],
@@ -295,4 +299,6 @@ function resetChapterCounts() {
     campaign.scoredAmbitions = [];
     campaign.tiesForFirst = 0;
     campaign.flockMarkers = 0;
+    // Blight Hunger: after scoring, its pieces return
+    campaign.blightHunger = 0;
 }

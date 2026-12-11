@@ -152,8 +152,10 @@ registerCampaignHook("ambitionExtra", (player, ambition) => {
     const state = campaign != null && campaign.players != null ? campaign.players[player.number] : null;
     const trust = isFirstRegent(player) && campaign.trust != null ? types.reduce((total, resource) => total + (campaign.trust[resource] || 0), 0) : 0;
     const league = state != null && state.league != null ? types.reduce((total, resource) => total + (state.league[resource] || 0), 0) : 0;
+    // Guild Supremacy (the Advocate, Act III): Guild cards count twice, so once more here
+    const supremacy = typeof isGuildSupremacy == "function" && isGuildSupremacy() && ambition != "warlord" ? types.reduce((total, resource) => total + getGuildIconCount(player, resource), 0) : 0;
     // The supply on its Monopoly cards, and War Profiteering's Weapons (monopolies.js)
-    return trust + league + getMonopolyAmbitionExtra(player, ambition);
+    return trust + league + supremacy + getMonopolyAmbitionExtra(player, ambition);
 });
 
 // A window for the campaign's steps

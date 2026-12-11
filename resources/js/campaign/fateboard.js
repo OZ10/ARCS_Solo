@@ -9,7 +9,8 @@
 // fresh Imperial ship), the First Regent, or "empire" with none (campaign rulebook p.10); otherwise
 // the player with the most fresh ships (and Flagships)
 function getChapterController(id) {
-    if (isEmpireControlled(id)) { return campaign != null && campaign.firstRegent != null ? Number(campaign.firstRegent) : "empire"; }
+    // Martial Law (the Admiral, Act III): a First Regent it binds doesn't control them (acttwo.js)
+    if (isEmpireControlled(id)) { return campaign != null && campaign.firstRegent != null && !isUnderMartialLawNumber(Number(campaign.firstRegent)) ? Number(campaign.firstRegent) : "empire"; }
     return getController(id);
 }
 
@@ -85,6 +86,18 @@ const boardGrandCounts = {
     peacekeeper: () => {
         const peace = getClustersInPlay().filter(isPeaceCluster).length;
         return (peace >= 2 ? 1 : 0) + (peace >= 5 ? 1 : 0);
+    },
+    // The Advocate: more Guild suits than the current chapter; Guild cards (attached ones too) more
+    // than half the Court (the Imperial Council and attached cards count as Court cards)
+    advocate: player => {
+        const court = courtMarket.flatMap(entry => [entry.number].concat(entry.attached || []));
+        const guild = court.filter(number => { const card = getCourtCard(number); return card != null && card.type == "guild"; }).length;
+        return (countGuildSuits(player) > roundNumber ? 1 : 0) + (guild * 2 > court.length ? 1 : 0);
+    },
+    // The Blight Speaker: no Rival won Warlord; Blight Hunger holds more pieces than the current chapter
+    blightSpeaker: player => {
+        const rivalWon = players.some(other => other !== player && (getCampaignPlayer(other).ambitionWins || []).includes("warlord"));
+        return (rivalWon ? 0 : 1) + ((campaign.blightHunger || 0) > roundNumber ? 1 : 0);
     }
 };
 

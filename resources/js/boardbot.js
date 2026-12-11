@@ -239,7 +239,7 @@ function getBattleOdds(player, rival, id, extra = 0) {
     if (campaignMode && typeof rival.number == "number" && getSystem(id).imperial != null) {
         const imperial = getImperial(id);
         if (isOutlawNumber(player.number) && isRegentNumber(rival.number)) { odds.theirs += imperial.fresh + imperial.damaged; odds.theirFresh += imperial.fresh; }
-        else if (isRegentNumber(player.number) && isOutlawNumber(rival.number)) { odds.mine += hasImperialOfficers(player.number) ? getOfficersImperial(player, id) : Math.min(imperial.fresh, odds.mine); }
+        else if (canCommandEmpire(player.number) && isOutlawNumber(rival.number)) { odds.mine += hasImperialOfficers(player.number) ? getOfficersImperial(player, id) : Math.min(imperial.fresh, odds.mine); }
     }
     return odds;
 }
@@ -481,7 +481,7 @@ function getBoardFleet(player, canMoveFirst) {
     const joins = id => hasBlight(id) || getBuildings(id, freeOwner).length > 0
         || getRivalNumbers(player).some(rival => isOutlawNumber(rival) && (getShips(id, rival).fresh + getShips(id, rival).damaged > 0 || getBuildings(id, rival).length > 0));
     const imperial = (from, to, fresh) => {
-        if (!campaignMode || !isRegentNumber(n) || !joins(to)) { return 0; }
+        if (!campaignMode || !canCommandEmpire(n) || !joins(to)) { return 0; }
         const there = hasImperialShips(to) ? getImperial(to).fresh : 0;
         const moving = from != to && canTakeImperial(from, n) ? Math.min(getImperial(from).fresh, fresh) : 0;
         return there + moving;

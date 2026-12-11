@@ -82,7 +82,7 @@ const fateDeckCards = [
         "Harvest (Tax): Destroy 1 damaged Blight in a system you control (no Trophy), and gain 1 resource of that planet (any resource at a gate).", { code: "F13 06" }),
     new CourtCard(325, "Arms Interest", "guild", "weapons", 2,
         "Assemble (Build): Gain 1 Weapon. Prelude: You may discard this to gain Weapons up to your number of empty resource slots.",
-        { code: "F15 05", prelude: true }),
+        { code: "F15 05", prelude: true, replacesActions: [{ name: "Assemble", replaces: "build" }] }),
 
     new CourtCard(330, "Empire Falls", "vox", null, 0,
         "When Secured: You may move any of your Loyal agents from this card to other Court cards. Bury this card.",
@@ -391,8 +391,10 @@ function giveMissedSetupCards() {
     const act = campaign.act;
     // The Act III Fates' Edicts (#292), for games set up before: once. Not their setup Outrage, which
     // would discard what's been gained since
-    if (act >= 2 && campaign.fatesApplied === act && campaign.fateEdictsGiven !== act) {
+    // Checked once more when the app carries out more of them (Rebuke of the Empaths, 2026-12-11)
+    if (act >= 2 && campaign.fatesApplied === act && (campaign.fateEdictsGiven !== act || campaign.fateEdictsRechecked !== laterFateEdictsVersion)) {
         campaign.fateEdictsGiven = act;
+        campaign.fateEdictsRechecked = laterFateEdictsVersion;
         campaign.edicts = campaign.edicts || [];
         players.forEach(player => ((laterFateEdicts[act] || {})[getFateNumber(player)] || []).forEach(number => { if (!campaign.edicts.includes(number)) { campaign.edicts.push(number); } }));
     }
@@ -648,6 +650,119 @@ function applyDeckSetup() {
     SaveAllSettings();
     showCourtWindow();
 }
+
+// Seek the Portal (F9 09, mock-up H4): "When Secured: If you control the Portal token, scrap any
+// number of any ships in its system. Gain 2 Power per ship scrapped. Shuffle this card into the Court
+// deck." Each player's ships and the Imperial ships there (damaged first); not Flagships
+let seekPortal = null;
+
+function getPortalSystem() {
+    return getSystemIds().find(id => getTokens(id).some(token => token.kind == "portal")) || null;
+}
+
+function getPortalShipGroups(id) {
+    // [{ key, label, have }]: each player's ships, then the Imperial ships
+    const groups = Object.keys(getSystem(id).ships).map(Number).filter(number => getPlayer(number) != null)
+        .map(number => { const ships = getShips(id, number); return { key: String(number), owner: number, have: ships.fresh + ships.damaged }; });
+    const imperial = getImperial(id);
+    if (imperial != null && imperial.fresh + imperial.damaged > 0) { groups.push({ key: "imperial", owner: null, have: imperial.fresh + imperial.damaged }); }
+    return groups.filter(group => group.have > 0);
+}
+
+function getBotPortalScrap(player, id) {
+    // Every Rival and Imperial ship, and its own beyond 1 fresh one to keep control (the mock-up)
+    const scrap = {};
+    getPortalShipGroups(id).forEach(group => {
+        if (group.owner == player.number) { const own = getShips(id, player.number); scrap[group.key] = own.damaged + Math.max(own.fresh - 1, 0); }
+        else { scrap[group.key] = group.have; }
+    });
+    return scrap;
+}
+
+function applySeekPortal(player, id, scrap) {
+    // Damaged ships first. Players' scrapped ships leave their supply for good
+    let total = 0;
+    const lines = [];
+    Object.entries(scrap).forEach(([key, count]) => {
+        if (!(count > 0)) { return; }
+        const pieces = key == "imperial" ? getImperial(id) : getShips(id, Number(key));
+        const damaged = Math.min(count, pieces.damaged), fresh = Math.min(count - damaged, pieces.fresh);
+        if (key == "imperial") { setImperial(id, pieces.fresh - fresh, pieces.damaged - damaged); }
+        else {
+            const owner = getPlayer(Number(key));
+            setShips(id, owner.number, pieces.fresh - fresh, pieces.damaged - damaged);
+            owner.scrappedShips = (owner.scrappedShips || 0) + fresh + damaged;
+            syncPanelFromBoard(owner);
+        }
+        total += fresh + damaged;
+        lines.push((fresh + damaged) + " " + (key == "imperial" ? "Imperial" : (Number(key) == player.number ? (player.isHuman ? "of yours" : "of its own") : "of Player " + key + "'s")));
+    });
+    if (total > 0) { setPlayerPower(player, player.powerValue + 2 * total); }
+    seekPortal = null;
+    finishVox(player, total == 0 ? "Scrapped no ships. Seek the Portal is shuffled into the Court deck."
+        : "Scrapped " + total + " ship" + (total == 1 ? "" : "s") + " at " + getSystemName(id) + " (" + lines.join(", ") + "): +" + 2 * total + " Power. Seek the Portal is shuffled into the Court deck.");
+}
+
+function renderSeekPortal() {
+    const state = seekPortal;
+    const player = getPlayer(state.player);
+    const groups = getPortalShipGroups(state.system);
+    const total = Object.values(state.scrap).reduce((sum, count) => sum + count, 0);
+    const row = group => "<div class=\"d-flex align-items-center justify-content-between py-1 border-bottom\"><span>" + (group.key == "imperial" ? "Imperial" : group.owner == player.number ? "Yours" : getPlayerTag(getPlayer(group.owner)) + "'s")
+        + " <small class=\"text-secondary\">" + group.have + " there</small></span>" + getMoveStepper(state.scrap[group.key] || 0, "stepSeekPortal('" + group.key + "', -1)", "stepSeekPortal('" + group.key + "', 1)") + "</div>";
+    document.getElementById("guildBody").innerHTML = tagPlayerNames("<div class=\"small text-muted mb-2\">" + getCourtCard(seekThePortal).text + "</div>"
+        + "<p class=\"mb-2\">You control the Portal at <b>" + getSystemName(state.system) + "</b>. Scrap any of the ships there (damaged first): <b>2 Power</b> each.</p>"
+        + groups.map(row).join("")
+        + "<div class=\"small mt-2 mb-2\">" + (total > 0 ? "Scrap " + total + " ship" + (total == 1 ? "" : "s") + ": <b>+" + 2 * total + " Power</b>." : "No ships chosen.") + " The card is shuffled into the Court deck.</div>"
+        + "<div class=\"d-flex flex-wrap gap-2\"><button type=\"button\" class=\"btn btn-outline-secondary flex-fill\" onclick=\"applySeekPortal(getPlayer(" + player.number + "), '" + state.system + "', {})\">Don't</button>"
+        + "<button type=\"button\" class=\"btn btn-primary flex-fill\" id=\"seekPortalDone\"" + (total > 0 ? "" : " disabled") + " onclick=\"applySeekPortal(getPlayer(" + player.number + "), '" + state.system + "', seekPortal.scrap)\">Scrap " + total + ", gain " + 2 * total + " Power</button></div>");
+}
+
+function stepSeekPortal(key, change) {
+    const group = getPortalShipGroups(seekPortal.system).find(item => item.key == key);
+    if (group == null) { return; }
+    seekPortal.scrap[key] = Math.min(Math.max((seekPortal.scrap[key] || 0) + change, 0), group.have);
+    renderSeekPortal();
+}
+
+registerCampaignHook("voxCard", (player, card, choose, close) => {
+    if (card.number != seekThePortal) { return undefined; }
+    const id = getPortalSystem();
+    if (id == null || getControllerFor(id, player.number) != player.number || getPortalShipGroups(id).length == 0) {
+        choose(player.isHuman ? "You can't scrap any ships" : "It can't scrap any ships", id == null ? "The Portal token isn't on the map." : getControllerFor(id, player.number) != player.number ? (player.isHuman ? "You don't" : "It doesn't") + " control the Portal at " + getSystemName(id) + "." : "No ships at the Portal. Shuffle this card into the Court deck.", []);
+        return true;
+    }
+    if (player.isHuman) {
+        seekPortal = { player: player.number, system: id, scrap: {} };
+        choose("", "", []);
+        renderSeekPortal();
+        return true;
+    }
+    const scrap = getBotPortalScrap(player, id);
+    const total = Object.values(scrap).reduce((sum, count) => sum + count, 0);
+    if (total == 0) { choose("It scraps no ships", "Only its own fresh ship to keep control of the Portal. Shuffle this card into the Court deck.", []); return true; }
+    mustChoose(choose, "Scrap " + total + " ship" + (total == 1 ? "" : "s") + " at " + getSystemName(id) + ", +" + 2 * total + " Power", "Every Rival and Imperial ship there, and its own beyond 1 fresh one to keep control. The app removes them.", [{ label: "Done", run: () => applySeekPortal(player, id, scrap) }]);
+    return true;
+});
+
+registerCampaignHook("voxUsable", (player, card) => {
+    if (card.number != seekThePortal) { return undefined; }
+    const id = getPortalSystem();
+    return id != null && getControllerFor(id, player.number) == player.number && Object.values(getBotPortalScrap(player, id)).some(count => count > 0);
+});
+
+// A Faithful card in the Court (the Believer's left in its stack, F8 03-11): When Secured, draw it
+// into your hand. It stays in the action deck from now on, as one taken with Teach (market.js)
+registerCampaignHook("voxCard", (player, card, choose, close) => {
+    const faithful = (fateDeckCards.find(item => item.number == card.number) || {}).faithful;
+    if (faithful == null) { return undefined; }
+    mustChoose(choose, "Draw Faithful card " + faithful + " into " + (player.isHuman ? "your" : "its") + " hand", "", [{ label: "Done", run: () => {
+        drawCardIntoHand(player, makeFaithfulCard(faithful));
+        addFaithfulToDeck(faithful);
+        finishVox(player, "Faithful card " + faithful + " into " + (player.isHuman ? "your" : "its") + " hand");
+    } }]);
+    return true;
+});
 
 // A new Vox card's When Secured: done on the table, for bots too (campvox.js has the ones the app does)
 registerCampaignHook("voxCard", (player, card, choose, close) => {
