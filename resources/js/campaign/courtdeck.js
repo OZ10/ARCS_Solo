@@ -62,7 +62,8 @@ const fateDeckCards = [
         "When you declare Empath, you may steal a Psionic Guild card.", { code: "F4 21" }),
     new CourtCard(318, "Rogue Admirals", "guild", "weapons", 2,
         "Bury this if you're an Outlaw. You ignore the Presence, Movement and Truce Laws. Prelude: You may discard this to place 3 Imperial ships in a system you control.",
-        { code: "F7 06", prelude: true, buryIfOutlaw: true }),
+        // Its prelude places Imperial ships, chosen like Skirmishers' own ships (prelude.js, #297)
+        { code: "F7 06", prelude: true, buryIfOutlaw: true, placesImperial: true }),
     new CourtCard(319, "The Prodigal One", "guild", "psionics", 1,
         "Prelude: You may discard 1 non-Event action card to place this next to a played Faithful card (even face down). When the round ends, draw that card into your hand and take this back.",
         { code: "F8 18", prelude: true }),
