@@ -1053,11 +1053,15 @@ function confirmHumanMove() {
 
 function getBattlePlacesFor(attacker, defender) {
     if (attacker == null || defender == null) { return []; }
-    // The Free States, the Blight or the Empire in a campaign (#85 stage 7b)
-    if (defender.campaignDefender != null) { return getSystemsWithShips(attacker.number).filter(id => isSpecialTargetIn(id, { kind: defender.campaignDefender })); }
-    if (typeof defender.number != "number") { return []; }
     // Imperial Officers: where Imperial ships are, even with none of its own ships (#238)
     const imperialOnly = typeof attacker.number == "number" && hasImperialOfficers(attacker.number) ? getSystemIds().filter(id => getSystem(id).imperial != null && hasImperialShips(id)) : [];
+    // The Free States, the Blight or the Empire in a campaign (#85 stage 7b). Imperial ships attack
+    // the Blight and the Free States too, never the Empire (#296)
+    if (defender.campaignDefender != null) {
+        const imperial = defender.campaignDefender == "empire" ? [] : imperialOnly;
+        return [...new Set(getSystemsWithShips(attacker.number).concat(imperial))].filter(id => isSpecialTargetIn(id, { kind: defender.campaignDefender }));
+    }
+    if (typeof defender.number != "number") { return []; }
     // Not where the Truce Law shields a Rival Regent
     return [...new Set(getSystemsWithShips(attacker.number).concat(imperialOnly))].filter(id => hasShipsOrBuildings(id, defender.number) && canHarmIn(id, attacker.number, defender.number));
 }
