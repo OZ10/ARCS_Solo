@@ -723,7 +723,8 @@ function getImperialShelterMove(player, ok) {
 
 function getBotMoveText(player, where, to = where.to) {
     // e.g. "Move its Flagship and 2 fresh ships 1 ☾ Fuel → 1 ▲ Weapon": fresh and damaged said apart (#214)
-    const flagship = player.flagship != null && hasFlagshipAt(where.from, player.number);
+    // Not a Slipstream Drive move: the Flagship stays (campaign/flagships.js), as the board step does
+    const flagship = player.flagship != null && hasFlagshipAt(where.from, player.number) && !where.noFlagship;
     const damaged = where.damaged || 0;
     const ships = where.count == 0 && damaged == 0 ? "" : (where.count > 0 ? where.count + " fresh" : "") + (where.count > 0 && damaged > 0 ? " and " : "") + (damaged > 0 ? damaged + " damaged" : "")
         + " ship" + (where.count + damaged == 1 ? "" : "s");
@@ -830,8 +831,24 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
     const fateMove = typeof getFateMoveTarget == "function" ? getFateMoveTarget(player) : null;
     if (fateMove != null && fateMove.flagship) {
         const from = typeof getFlagshipSystem == "function" ? getFlagshipSystem(player) : null;
-        const to = from == null ? null : getMoveDestinationsWithImperial(from, player.number).find(id => ok(id) && fateMove.test(id) && !isFleetReturn(player, from, id));
-        if (to != null) { return { from: from, to: to, count: Math.min(getShips(from, player.number).fresh, 1), why: fateMove.why }; }
+        // Already where its Fate wants it: the Flagship stays, for its prelude next turn (a Clue, a
+        // Banner), rather than going back and forth between two such planets (the Fate review, 2026-12-11)
+        // Done here once its prelude has spent a Fate step at this planet this turn (a Banner planted, a
+        // Clue uncovered), though the step is only on the board once Completed: then it moves on
+        const doneHere = from != null && getBotPreludeSpent(player).some(offer => offer.where != null && offer.where.system == from && typeof isFateBoardStep == "function" && isFateBoardStep(offer.where));
+        if (from != null && (doneHere || !fateMove.test(from))) {
+            const options = getMoveDestinationsWithImperial(from, player.number).filter(id => ok(id) && !isFleetReturn(player, from, id));
+            let to = options.find(id => fateMove.test(id)), why = fateMove.why;
+            if (to == null && typeof getSystemDistance == "function") {
+                // None in reach: a step towards the nearest, so it isn't stuck where it is
+                const goals = getSystemIds().filter(id => id != from && fateMove.test(id));
+                const distance = id => Math.min(...goals.map(goal => getSystemDistance(id, goal)));
+                const now = goals.length == 0 ? 0 : distance(from);
+                to = options.filter(id => distance(id) < now).sort((a, b) => distance(a) - distance(b))[0] || null;
+                why = fateMove.why + " (on its way there)";
+            }
+            if (to != null) { return { from: from, to: to, count: Math.min(getShips(from, player.number).fresh, 1), why: why }; }
+        }
     } else if (fateMove != null && fateMove.from != null) {
         // From where its Fate's token is, such as a Witness
         const to = getMoveDestinationsWithImperial(fateMove.from, player.number).find(id => ok(id) && fateMove.test(id) && !isFleetReturn(player, fateMove.from, id));
