@@ -495,7 +495,7 @@ function renderHumanOptions(type) {
     if (type == "build") {
         // Its own layout: the Flagship board and Free starports in sections (campaign)
         const html = getHumanBuildHtml(player);
-        body.innerHTML = tagPlayerNames(html != "" ? html : "<p class=\"text-muted mb-0\">Nothing on the app's board. If the table is different, fix it with Check the board in Options.</p>");
+        body.innerHTML = tagPlayerNames(html != "" ? html : "<p class=\"text-muted mb-0\">Nothing you can build now: no empty slot where you have a piece, and no starport with ships left to build.</p>");
         return;
     } else if (type == "repair") {
         options = getHumanRepairOptions(player).map((option, index) => getOptionButton(
@@ -525,7 +525,7 @@ function renderHumanOptions(type) {
         });
     }
     body.innerHTML = options.length > 0 ? "<div class=\"d-grid gap-2\">" + options.join("") + "</div>"
-        : "<p class=\"text-muted mb-0\">Nothing on the app's board. If the table is different, fix it with Check the board in Options.</p>";
+        : "<p class=\"text-muted mb-0\">Nothing you can " + (type == "repair" ? "repair" : "tax") + " now.</p>";
     // A campaign: Rival Regents' cities in systems you control, which the Truce Law protects (#266)
     if (type == "tax" && campaignMode) {
         const truce = getSystemIds().filter(id => getControllerFor(id, player.number) == player.number).flatMap(id => getBuildings(id, null, "city")
@@ -895,7 +895,7 @@ function renderHumanMove() {
     // The Judge's ships, with the Judge's Chosen (campaign/cfates.js)
     const chosen = !humanMove.slipstream && !humanMove.seeker && typeof getChosenMoveSources == "function" ? getChosenMoveSources(player) : null;
     if (sources.length == 0 && (chosen == null || chosen.ids.length == 0)) {
-        body.innerHTML = "<p class=\"text-muted mb-0\">You have no ships on the app's board. If the table is different, fix it with Check the board in Options.</p>";
+        body.innerHTML = "<p class=\"text-muted mb-0\">You have no ships on the map to move.</p>";
         return;
     }
     // From: its systems in map order, in a plain row (the user, 2026-11-27)

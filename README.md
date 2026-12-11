@@ -57,7 +57,7 @@ Then Round 1 begins.
 
 <img src="docs/screenshots/court-setup.png" width="300" align="right" alt="Entering the Court">
 
-6. **The Court:** add the cards dealt to the Court market (4, or 3 with 2 players), or tap **Deal for me** and take the same cards from your Court deck. Bots use this to choose what to secure and influence. You can skip it, but their advice will be more general.
+6. **The Court:** add the cards dealt to the Court market (4, or 3 with 2 players), or tap **Deal for me** and take the same cards from your Court deck. Bots use this to choose what to secure and influence, and the app's card windows use it too, so the game can't start until the Court is full.
 
 <br clear="right">
 
@@ -239,7 +239,7 @@ For your own battles, the window doesn't choose dice. It keeps count while you r
 
 <img src="docs/screenshots/build.png" width="300" align="right" alt="The Build window">
 
-Tap **Build** in a bot's turn window. The app has already chosen from its board what to build and where, and says why: a city, a starport or a ship. Bots like 2 starports, and 3 from round 3, so they can build more ships each turn. Tap **Built it** to put it on the board and update its panel, or **Something else** if it can't be built on the table.
+Tap **Build** in a bot's turn window. The app has already chosen from its board what to build and where, and says why: a city, a starport or a ship. Bots like 2 starports, and 3 from round 3, so they can build more ships each turn. Tap **Built it** to put it on the board and update its panel, or **Something else** if it can't be built on the table: the window then lists everything it can build now, and the app adds the one you choose.
 
 <br clear="right">
 

@@ -269,21 +269,32 @@ function showCourtModal(button) {
 }
 
 function askOpeningCourt() {
-    // A new game: the cards dealt to the Court. Skipping it just means the bots' advice is more general
+    // A new game (or a campaign Act): the cards dealt to the Court. It can't be skipped (the user,
+    // 2026-12-11): the bots and the app's card windows need it, so the window only closes once it's
+    // full, entered by hand or dealt by the app
     courtPlayer = players[0];
     courtSetup = true;
 
     const modal = document.getElementById("courtModal");
     modal.querySelector(".modal-header").classList.remove("playerbanner1", "playerbanner2", "playerbanner3", "playerbanner4");
     document.getElementById("courtTitle").innerHTML = "The Court";
+    // No ✕, Esc or tap outside while it's set up
+    const close = modal.querySelector(".modal-header .btn-close");
+    if (close != null) { close.classList.add("d-none"); }
+    const existing = bootstrap.Modal.getInstance(modal);
+    if (existing != null) { existing.dispose(); }
+    const setupModal = new bootstrap.Modal(modal, { backdrop: "static", keyboard: false });
     // Then the Leader draft, or setting up the players. A campaign has its own setup (campaignhooks.js)
     modal.addEventListener('hidden.bs.modal', () => {
         courtSetup = false;
+        // The Court window closes normally again
+        if (close != null) { close.classList.remove("d-none"); }
+        setupModal.dispose();
         if (leadersAndLore) { startLeaderDraft(); } else if (runCampaignHook("setUpPlayers") !== true) { showSetUpPlayers(); }
     }, { once: true });
 
     showCourtWindow();
-    bootstrap.Modal.getOrCreateInstance(modal).show();
+    setupModal.show();
 }
 
 function showSetUpPlayers() {
@@ -584,9 +595,12 @@ function showCourtWindow() {
         const done = document.createElement("button");
         done.type = "button";
         done.id = "courtSetupDone";
-        done.classList.add("btn", isFull ? "btn-primary" : "btn-outline-secondary", "w-100", "mt-3");
-        done.innerHTML = isFull ? "Done" : "Skip for now";
-        done.onclick = () => bootstrap.Modal.getOrCreateInstance(document.getElementById("courtModal")).hide();
+        // Only once the Court is full: no skipping it (the user, 2026-12-11)
+        done.classList.add("btn", "btn-primary", "w-100", "mt-3");
+        done.disabled = !isFull;
+        const missing = getCourtSize() - courtMarket.length;
+        done.innerHTML = isFull ? "Done" : "Add " + missing + " more card" + (missing == 1 ? "" : "s") + " first";
+        done.onclick = () => { if (courtMarket.length >= getCourtSize()) { bootstrap.Modal.getOrCreateInstance(document.getElementById("courtModal")).hide(); } };
         body.appendChild(done);
     }
 }

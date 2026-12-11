@@ -150,8 +150,7 @@ function showBuildModal(button) {
     if (getPlannedBuild(build.player) == null) {
         const where = chooseBoardBuild(build.player);
         if (where == null) {
-            document.getElementById("buildBody").innerHTML = "<p>There's nothing it can build on the app's board: no empty slot where it has a piece, and no starport with ships left to build.</p>"
-                + "<p class=\"small text-muted\">If the table is different, fix it with Check the board in Options.</p>";
+            document.getElementById("buildBody").innerHTML = "<p>There's nothing it can build: no empty slot where it has a piece, and no starport with ships left to build.</p>";
             bootstrap.Modal.getOrCreateInstance(document.getElementById("buildModal")).show();
             return;
         }
@@ -311,13 +310,37 @@ function showPlannedBuild(step) {
         + "<button type=\"button\" class=\"btn btn-outline-secondary flex-fill\" onclick=\"skipPlannedBuild()\">Something else</button></div>";
 }
 
+function getBotBuildChoices(player) {
+    // Everything it can build now, as the human player's Build window lists them (boardhuman.js), as
+    // board steps. Not Overseer's Ruthless second ship
+    return getHumanBuildOptions(player).filter(option => !option.ruthless).map(option => ({ kind: option.kind, system: option.system, cloud: option.cloud || undefined,
+        atFlagship: option.flagship || undefined, slot: option.slot, part: option.part, build: option.build, damaged: option.damaged }));
+}
+
 function skipPlannedBuild() {
-    // It builds something else: the plan's Build isn't put on the board (the board check catches up)
-    // No questions (#183): build what makes sense on the table, then put it right in the board check
+    // It builds something else (the user's mock-up H6, 2026-12-11): what, from everything it can
+    // build now. The app puts it on the board, so its panel and plans stay right
+    const choices = getBotBuildChoices(build.player);
+    const text = where => where.kind == "flagshipPiece" ? "A " + where.build + " on its Flagship board"
+        : where.kind == "ship" ? "A ship at " + (where.atFlagship ? "its Flagship at " : "its starport at ") + getSystemName(where.system)
+        : "A " + where.kind + " at " + getSystemName(where.system);
+    const sub = where => (where.kind == "ship" ? "One per starport each turn" : where.cloud ? "Cloud Cities, outside the slots" : where.kind == "flagshipPiece" ? "As an Upgrade or Armor" : "Empty slot; it has pieces there")
+        + (where.damaged ? " &middot; damaged: a Rival controls it" : "");
+    document.getElementById("buildBody").innerHTML = tagPlayerNames("<div class=\"battleroll\">What did it build instead?</div><div class=\"fst-italic mb-2\">Everything Player " + build.player.number + " can build now. The app adds it to its board and panel.</div>"
+        + (choices.length > 0 ? "<div class=\"d-grid gap-2\">" + choices.map((where, index) => "<button type=\"button\" class=\"btn btn-outline-secondary text-start\" id=\"botBuildElse" + index + "\" onclick=\"builtSomethingElse(" + index + ")\">" + text(where) + "<small class=\"d-block opacity-75\">" + sub(where) + "</small></button>").join("") + "</div>"
+            : "<p class=\"text-muted mb-0\">There's nothing else it can build now.</p>")
+        + "<button type=\"button\" class=\"btn btn-link w-100 mt-2\" onclick=\"showPlannedBuild(getPlannedBuild(build.player))\">Back to its plan</button>");
+}
+
+function builtSomethingElse(index) {
+    const where = getBotBuildChoices(build.player)[index];
+    if (where == null) { return; }
+    // Its plan's Build is done with this instead
     const step = getPlannedBuild(build.player);
     if (step != null) { step.applied = true; }
-    document.getElementById("buildBody").innerHTML = "<p>Build what makes sense on the table instead.</p>"
-        + "<p class=\"small text-muted mb-0\">Then add it to the app's board with Check the board in Options, so its panel and plans stay right.</p>";
+    applyBoardStep(build.player, where);
+    syncPanelFromBoard(build.player);
+    finishBuild(where.kind == "flagshipPiece" ? "a " + where.build + " on its Flagship board" : where.kind == "ship" ? "a ship at " + getSystemName(where.system) : "a " + where.kind + " at " + getSystemName(where.system));
 }
 
 function builtPlanned() {

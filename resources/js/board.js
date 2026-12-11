@@ -494,6 +494,16 @@ function isOutlawNumber(playerNumber) {
     return isCampaignOn() && player != null && !isRegent(player);
 }
 
+function canCommandEmpire(playerNumber) {
+    // A Regent commands the Imperial Fleet: it takes actions with Imperial ships, and controls the
+    // Empire's systems on its turn. Martial Law (the Admiral, Act III) stops some Regents (campaign/acttwo.js)
+    return isRegentNumber(playerNumber) && !isUnderMartialLawNumber(playerNumber);
+}
+
+function isUnderMartialLawNumber(playerNumber) {
+    return typeof isUnderMartialLaw == "function" && typeof playerNumber == "number" && isUnderMartialLaw(playerNumber);
+}
+
 function hasImperialShips(id) {
     const imperial = getSystem(id).imperial;
     return imperial != null && imperial.fresh + imperial.damaged > 0;
@@ -514,7 +524,7 @@ function getControllerFor(id, playerNumber) {
     // Who controls it on this player's turn: the Empire's systems are theirs if they're a Regent
     // with Loyal pieces there (the Presence Law), otherwise "empire". Imperial Officers: "you control
     // all Empire-controlled systems", Loyal pieces or not (the card, F7 02)
-    if (isEmpireControlled(id)) { return isRegentNumber(playerNumber) && (hasLoyalPiece(id, playerNumber) || hasImperialOfficers(playerNumber)) ? playerNumber : "empire"; }
+    if (isEmpireControlled(id)) { return canCommandEmpire(playerNumber) && (hasLoyalPiece(id, playerNumber) || hasImperialOfficers(playerNumber)) ? playerNumber : "empire"; }
     return getController(id);
 }
 
@@ -526,11 +536,12 @@ function isCatapultStop(id, playerNumber, withImperial = false) {
     // Spore Ships (the Blight Speaker, #284): Blight doesn't end its holder's Catapult moves
     const sporeShips = typeof playerNumber == "number" && getPlayer(playerNumber) != null && (getPlayer(playerNumber).guildCards || []).includes(212);
     if (hasBlight(id) && !sporeShips) { return true; }
-    if (isEmpireControlled(id)) { return isOutlawNumber(playerNumber); }
+    // Martial Law: the Empire's gates end a Catapult move for the Regents it binds too
+    if (isEmpireControlled(id)) { return isOutlawNumber(playerNumber) || isUnderMartialLawNumber(playerNumber); }
     const controller = getController(id);
     // withImperial: a Regent's ships moving with Imperial ships carry on through a Rival Regent's
     // gate; an Outlaw's still stops them (campaign rulebook p.10, #238)
-    if (withImperial && typeof controller == "number" && isRegentNumber(playerNumber) && isRegentNumber(controller)) { return false; }
+    if (withImperial && typeof controller == "number" && canCommandEmpire(playerNumber) && isRegentNumber(controller)) { return false; }
     return controller != null && controller != playerNumber;
 }
 
@@ -596,7 +607,7 @@ function getMoveDestinationsOnce(from, playerNumber, movingFresh = null, withImp
 // own ships moving with them, from a system where it has pieces (the Presence Law)
 
 function canTakeImperial(from, playerNumber) {
-    return isRegentNumber(playerNumber) && getSystem(from).imperial != null && hasImperialShips(from);
+    return canCommandEmpire(playerNumber) && getSystem(from).imperial != null && hasImperialShips(from);
 }
 
 function hasImperialOfficers(playerNumber) {
@@ -616,7 +627,7 @@ function getMoveDestinationsWithImperial(from, playerNumber, movingFresh = null,
 function getImperialRepairSystems(playerNumber) {
     // Where a Regent can repair a damaged Imperial ship: with its own pieces there (the Presence Law,
     // campaign rulebook p.10). Imperial Officers ignores that (campaign/fatebots.js)
-    if (!isRegentNumber(playerNumber)) { return []; }
+    if (!canCommandEmpire(playerNumber)) { return []; }
     const anywhere = typeof ignoresPresenceLaw == "function" && ignoresPresenceLaw(playerNumber);
     return getSystemIds().filter(id => getSystem(id).imperial != null && getImperial(id).damaged > 0 && (anywhere || hasLoyalPiece(id, playerNumber)));
 }

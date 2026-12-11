@@ -24,7 +24,6 @@ const turnActionTools = { battle: "battle", build: "build", secure: "court", inf
 
 // The human player's actions: an icon, a reminder for those with no window, and the window
 const humanActionIcons = { move: "bi-arrows-move", battle: "bi-crosshair", secure: "bi-bank", influence: "bi-bank", tax: "bi-coin", build: "bi-hammer", repair: "bi-wrench" };
-const humanActionNotes = { move: "Move your ships on the table", tax: "Tax a city you control", build: "Build on the table", repair: "Repair a damaged ship or building" };
 const humanActionTools = { battle: "battle", secure: "court", influence: "court" };
 
 function usesTurnWindow(player) {

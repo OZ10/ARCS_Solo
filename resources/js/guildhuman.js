@@ -9,6 +9,7 @@
 const humanGuildActions = [
     ["manufacture", "Manufacture", 2, "build", "gain 1 Material"],
     ["synthesize", "Synthesize", 9, "build", "gain 1 Fuel"],
+    ["assemble", "Assemble", 325, "build", "gain 1 Weapon"],
     ["pressgang", "Pressgang", 12, "build", "return Captives for 1 resource each"],
     ["execute", "Execute", 12, "influence", "move Captives to your Trophies"],
     ["abduct", "Abduct", 14, "battle", "capture all Rival agents from a Court card with fewer than your Weapon icons"],
@@ -18,6 +19,9 @@ const humanGuildActions = [
     ["recover", "Recover", 204, "move", "attach the top Guild card of the Court discard pile to a Court card with no agents"],
     ["bargain", "Bargain", 206, "secure", "a Rival secures a card; you Influence once for each of their agents on it, then Secure"]
 ];
+
+// The actions that gain 1 resource instead of a Build (Arms Interest's Assemble is a campaign's)
+const guildGainResources = { manufacture: "materials", synthesize: "fuel", assemble: "weapons" };
 
 function getHumanGuildActions(player) {
     if (!player.isHuman) { return []; }
@@ -64,7 +68,7 @@ function getHumanGuildBlock(player, kind) {
     // Why it can't be used now, or null. In a campaign, Guild Overseers first (campaign/fatebots.js)
     const overseers = typeof getOverseersBlock == "function" ? getOverseersBlock(player) : null;
     if (overseers != null) { return overseers; }
-    if (kind == "manufacture" || kind == "synthesize") { return getEmptySlots(player) == 0 ? "no empty resource slot" : null; }
+    if (guildGainResources[kind] != null) { return getEmptySlots(player) == 0 ? "no empty resource slot" : null; }
     if (kind == "pressgang" || kind == "execute") { return player.captivesValue > 0 ? null : "no Captives"; }
     if (kind == "abduct") {
         if (getWeaponIcons(player) < 2) { return "fewer than 2 Weapon icons"; }
@@ -132,8 +136,8 @@ function renderHumanGuild() {
     let html = "<div class=\"small text-secondary mb-2\">" + getCourtCard(action[2]).name + " &middot; instead of " + replacedActionNames[action[3]] + "</div>";
     let ready = true, label = action[1];
     const choice = (id, text, sub, onclick, chosen) => "<button type=\"button\" class=\"btn " + (chosen ? "btn-secondary" : "btn-outline-secondary") + " text-start\" id=\"" + id + "\" onclick=\"" + onclick + "\">" + text + (sub ? "<small class=\"d-block opacity-75\">" + sub + "</small>" : "") + "</button>";
-    if (state.kind == "manufacture" || state.kind == "synthesize") {
-        const resource = state.kind == "manufacture" ? "materials" : "fuel";
+    if (guildGainResources[state.kind] != null) {
+        const resource = guildGainResources[state.kind];
         html += "<p class=\"mb-2\">Gain 1 " + preludeResourceNames[resource] + ".</p>";
         label = "Gain 1 " + preludeResourceNames[resource];
     } else if (state.kind == "execute") {
@@ -294,8 +298,8 @@ function confirmHumanGuild() {
     const add = (who, resource, change) => setPlayerResource(who, resource, Math.max(who[resource + "Value"] + change, 0));
     let text = action[1];
     let slotsFor = [];
-    if (state.kind == "manufacture" || state.kind == "synthesize") {
-        const resource = state.kind == "manufacture" ? "materials" : "fuel";
+    if (guildGainResources[state.kind] != null) {
+        const resource = guildGainResources[state.kind];
         add(player, resource, 1);
         slotsFor = [resource];
         text += ": 1 " + preludeResourceNames[resource];

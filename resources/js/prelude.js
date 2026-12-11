@@ -636,12 +636,15 @@ function getPreludeOffers(player) {
         }
     }
 
-    // Mining or Shipping Interest: fill its empty resource slots, when chasing Tycoon
-    const interest = guild.find(card => card.number == 2 || card.number == 9);
-    if (interest != null && getEmptySlots(player) > 0 && isAmbitionInPlay("tycoon") && isChasingAmbition(player, "tycoon")) {
+    // Mining or Shipping Interest: fill its empty resource slots, when chasing Tycoon. A campaign's
+    // Arms Interest fills them with Weapons when chasing Warlord, only from the supply (it can't steal)
+    const interest = guild.find(card => isInterestCard(card) && (interestSteals(card) || getResourceSupply(card.resource) > 0));
+    const interestAmbition = interest != null && interest.resource == "weapons" ? "warlord" : "tycoon";
+    if (interest != null && getEmptySlots(player) > 0 && isAmbitionInPlay(interestAmbition) && isChasingAmbition(player, interestAmbition)) {
         const emptySlots = getEmptySlots(player);
-        discard(interest, "gain " + emptySlots + " " + preludeResourceNames[interest.resource] + ", filling its empty resource slots", { gains: { [interest.resource]: emptySlots },
-            decided: true, why: "It's chasing Tycoon, and has " + emptySlots + " empty resource slot" + (emptySlots == 1 ? "" : "s") + "." });
+        const amount = interestSteals(interest) ? emptySlots : Math.min(emptySlots, getResourceSupply(interest.resource));
+        discard(interest, "gain " + amount + " " + preludeResourceNames[interest.resource] + (amount == emptySlots ? ", filling its empty resource slots" : ", all the supply has"), { gains: { [interest.resource]: amount },
+            decided: true, why: "It's chasing " + (interestAmbition == "warlord" ? "Warlord" : "Tycoon") + ", and has " + emptySlots + " empty resource slot" + (emptySlots == 1 ? "" : "s") + "." });
     }
 
     // Elder Broker: a material, fuel and weapon, when it can spare the card's relic icon. Only those
@@ -705,7 +708,8 @@ function getPreludeOffers(player) {
         const rival = players.filter(other => other !== player && other[card.holdsSupply + "Value"] > 0)
             .sort((a, b) => b[card.holdsSupply + "Value"] - a[card.holdsSupply + "Value"])[0];
         if (rival != null && getEmptySlots(player) > 0 && isAmbitionInPlay("tycoon") && isChasingAmbition(player, "tycoon") && wants(preludeChance.cartelSteal)) {
-            discard(card, "steal 1 " + preludeResourceNames[card.holdsSupply] + " from Player " + rival.number + " (take it off their panel)", { gains: { [card.holdsSupply]: 1 } });
+            // The app takes it off their panel too (applyPrelude)
+            discard(card, "steal 1 " + preludeResourceNames[card.holdsSupply] + " from Player " + rival.number, { gains: { [card.holdsSupply]: 1 }, stealFrom: { player: rival.number, resource: card.holdsSupply, count: 1 } });
         }
     });
 
@@ -720,6 +724,40 @@ function getPreludeOffers(player) {
                     union: { guild: card.number, card: getCardFullName(target) }, decided: true, why: "A card back in its hand, for nothing." });
             }
         });
+    }
+    // Lesser Regent (H1): declare the ambition it would come 1st in, as Populist Demands
+    if (holds(lesserRegentNumber) && canPreludeDeclare(player)) {
+        const best = getBestAmbitionToDeclare(player);
+        if (best != null && best.place == 2 && botMayDeclare(player, best.ambition)) {
+            discard(getCourtCard(lesserRegentNumber), "declare " + capitalise(best.ambition), { declares: best.ambition, decided: true, why: "It would come 1st in " + capitalise(best.ambition) + " (it has " + best.count + ")." });
+        }
+    }
+
+    // A Liaison (H2): declare its ambition when it would come 1st, attached to the Court card with no
+    // agents it most wants to secure. One a turn: only one ambition is worth declaring
+    const liaison = canPreludeDeclare(player) && isMarketKnown() ? guild.find(card => {
+        const ambition = preludeLiaisons[card.number];
+        return ambition != null && ambitionResources[ambition] != null && botMayDeclare(player, ambition)
+            && getAmbitionPlacePoints(player, ambition, ambitionResources[ambition](player)) == 2 && ambitionResources[ambition](player) > 0;
+    }) : null;
+    if (liaison != null && !offers.some(offer => offer.declares != null)) {
+        const entry = getLiaisonEntries().sort((a, b) => getMarketCardValue(player, b) - getMarketCardValue(player, a))[0];
+        const ambition = preludeLiaisons[liaison.number];
+        if (entry != null) {
+            offers.push({ label: "Attach " + liaison.name, text: "attach it to " + getCourtCard(entry.number).name + " and declare " + capitalise(ambition), discards: liaison.number, attachTo: entry.number, declares: ambition,
+                decided: true, why: "It would come 1st in " + capitalise(ambition) + ", and wants to secure " + getCourtCard(entry.number).name + "." });
+        }
+    }
+
+    // The Prodigal One or The Young Light (H3): when the highest played Faithful card is higher than
+    // its lowest non-Event card, that card for the Faithful one. Which card it discards stays hidden
+    const prodigal = guild.find(card => prodigalCards.includes(card.number));
+    const faithfulTarget = getProdigalTargets()[0];
+    const lowest = getProdigalDiscards(player).sort((a, b) => a.number - b.number)[0];
+    if (prodigal != null && faithfulTarget != null && lowest != null && faithfulTarget.number > lowest.number) {
+        offers.push({ label: prodigal.name, text: "discard 1 card from its hand to place it next to Faithful " + faithfulTarget.number + ", and draw that card when the turn ends",
+            union: { guild: prodigal.number, card: getCardFullName(faithfulTarget), returns: true }, prodigalDiscard: getCardFullName(lowest),
+            decided: true, why: "A higher card for one of its lowest; the card comes back too." });
     }
     offers.slice(guildFrom).forEach(offer => { offer.guildCard = true; });
 
@@ -862,6 +900,9 @@ function applyPrelude(player, offers) {
     offers.forEach(offer => {
         Object.entries(offer.costs || {}).forEach(([resource, amount]) => setPlayerResource(player, resource, player[resource + "Value"] - amount));
         Object.entries(offer.gains || {}).forEach(([resource, amount]) => setPlayerResource(player, resource, player[resource + "Value"] + amount));
+        // What it stole comes off the Rival's panel (a Cartel, Trade), and what it gave goes on (Trade)
+        if (offer.stealFrom != null) { const rival = getPlayer(offer.stealFrom.player); if (rival != null) { setPlayerResource(rival, offer.stealFrom.resource, rival[offer.stealFrom.resource + "Value"] - offer.stealFrom.count); } }
+        if (offer.giveTo != null) { const rival = getPlayer(offer.giveTo.player); if (rival != null) { setPlayerResource(rival, offer.giveTo.resource, rival[offer.giveTo.resource + "Value"] + offer.giveTo.count); } }
         if (offer.discards != null) { player.guildCards = player.guildCards.filter(number => number != offer.discards); }
         // Abduct (Court Enforcers) with the market known: the Rival agents become its Captives (market.js)
         if (offer.abduct != null) { captureCourtAgents(player, offer.abduct); }
@@ -889,7 +930,11 @@ function confirmPrelude() {
             hasInitiativeBeenClaimedThisTurn = true;
             changeInitiative(player);
         }
-        if (offer.union != null) { player.unionDraws.push(offer.union); }
+        if (offer.union != null) { player.unionDraws = (player.unionDraws || []).concat(offer.union); }
+        // The Prodigal One: the card it discards
+        if (offer.prodigalDiscard != null) { discardFromHand(player, offer.prodigalDiscard); }
+        // A Liaison: on the Court card, for whoever secures it
+        if (offer.attachTo != null) { const entry = courtMarket.find(item => item.number == offer.attachTo); if (entry != null) { entry.attached = (entry.attached || []).concat(offer.discards); } }
         if (offer.declares != null) {
             // Galactic Bards: no zero marker, so the card keeps its number
             declaredAmbitions.push(offer.declares);
@@ -935,8 +980,8 @@ function describePrelude(player) {
 // { resource } or { guild, gains, kept, seize, union }
 
 const humanPreludeActions = {
-    materials: { text: "Build or Repair", action: "build", note: "Build or repair on the table" },
-    fuel: { text: "Move", action: "move", note: "Move your ships on the table" },
+    materials: { text: "Build or Repair", action: "build", note: "Build, or repair a damaged ship or building" },
+    fuel: { text: "Move", action: "move", note: "Move your ships" },
     weapons: { text: "Your card's actions can Battle", action: "battle", note: "Any of your card's actions can Battle this turn" },
     relics: { text: "Secure", action: "secure", note: "Secure a card in the Court" },
     psionics: { text: "An action from the lead card", action: "lead", note: "" }
@@ -1002,14 +1047,33 @@ function getGuildPreludeOptions(player) {
             if (!preludeResources.some(resource => resource != "relics" && player[resource + "Value"] > 0)) { return null; }
             option.note = "Keeps the card. Choose the resource to discard";
             option.use = { window: "fence" };
-        } else if (card.number == 2 || card.number == 9) {
+        } else if (isInterestCard(card) && !interestSteals(card)) {
+            // A campaign's Arms Interest: Weapons from the supply only, so nothing to choose
+            const amount = Math.min(getEmptySlots(player), getResourceSupply(card.resource));
+            if (amount == 0) { return null; }
+            option.note = "Discards the card. Gains " + amount + " " + preludeResourceNames[card.resource] + (amount < getEmptySlots(player) ? ", all the supply has" : "");
+            option.use = { gains: { [card.resource]: amount } };
+        } else if (isInterestCard(card)) {
             if (getEmptySlots(player) == 0) { return null; }
             option.note = "Discards the card. Choose where it comes from";
             option.use = { window: "interest" };
-        } else if (card.number == 3 || card.number == 6) {
-            if (getStealableRivals(player, card.number == 3 ? "materials" : "fuel").length == 0) { return null; }
+        } else if (card.holdsSupply != null) {
+            // The Cartels: the base game's Material and Fuel, a campaign's Weapon, Psionic and Relic
+            if (getStealableRivals(player, card.holdsSupply).length == 0) { return null; }
             option.note = "Discards the card. Choose who you steal from";
             option.use = { window: "cartel" };
+        } else if (card.number == lesserRegentNumber) {
+            if (!canPreludeDeclare(player)) { return null; }
+            option.note = "Discards the card. Choose the ambition";
+            option.use = { window: "regent" };
+        } else if (preludeLiaisons[card.number] != null) {
+            if (!canPreludeDeclare(player) || getLiaisonEntries().length == 0) { return null; }
+            option.note = "Attaches the card and declares " + capitalise(preludeLiaisons[card.number]) + ". Choose the Court card";
+            option.use = { window: "liaison" };
+        } else if (prodigalCards.includes(card.number)) {
+            if (getProdigalTargets().length == 0 || getProdigalDiscards(player).length == 0) { return null; }
+            option.note = "You draw the Faithful card when the turn ends, and take this back. Choose the cards";
+            option.use = { window: "prodigal" };
         } else if (card.number == 20) {
             if (getSilverTargets(player).length == 0) { return null; }
             option.note = "Discards the card. Choose what you steal";
@@ -1239,6 +1303,66 @@ function isStealProtected(rival) {
     return (rival.guildCards || []).includes(22);
 }
 
+// Mining and Shipping Interest, and a campaign's Arms Interest: gain their resource up to the empty
+// resource slots. Only the base game's two steal when the supply runs out
+function isInterestCard(card) {
+    return card.number == 2 || card.number == 9 || card.number == 325;
+}
+
+function interestSteals(card) {
+    return card.number == 2 || card.number == 9;
+}
+
+// A campaign's Lesser Regent (declare any ambition) and the 5 Liaisons (attach to a Court card with
+// no agents to declare their ambition): the user's mock-ups H1 and H2, 2026-12-11
+const lesserRegentNumber = 303;
+const preludeLiaisons = { 308: "tycoon", 309: "tycoon", 310: "warlord", 311: "keeper", 312: "empath" };
+
+function canPreludeDeclare(player) {
+    return getNextAmbitionMarker() != null && canDeclareAmbition(player);
+}
+
+function botMayDeclare(player, ambition) {
+    // Not one its Fate never declares, or the Doctrine or an Act III Lore rules out (campaign)
+    return !isDeclareBlocked(player, null, ambition) && runCampaignHook("cannotDeclare", player, ambition) !== true;
+}
+
+function declarePreludeAmbition(player, ambition) {
+    // As the top bar's Declare (scoring.js). Returns the marker it took, so Undo can return it
+    declaredAmbitions.push(ambition);
+    const indexes = getAmbitionMarkerIndexes();
+    updateAmbitionsDisplay();
+    showMessageToast("Player " + player.number, getAmbitionDeclaredMessage(ambition));
+    onAmbitionDeclared(player);
+    return indexes[indexes.length - 1];
+}
+
+function getLiaisonEntries() {
+    // The Court cards with no agents on them
+    return courtMarket.filter(entry => getCourtCard(entry.number) != null && Object.values(entry.agents || {}).every(count => !count));
+}
+
+// The Prodigal One and The Young Light (mock-up H3): discard 1 non-Event action card to place it next
+// to a played Faithful card (face down too). When the turn ends (the card's "round"), its holder
+// draws that Faithful card and takes the Guild card back, as a Union card's draw (drawUnionCards)
+const prodigalCards = [319, 320];
+
+function getProdigalTargets() {
+    return playedCardList.filter(isFaithfulCard).sort((a, b) => b.number - a.number);
+}
+
+function getProdigalDiscards(player) {
+    return getUnplayedCards(player.cards || []).filter(card => !(typeof isEventCard == "function" && isEventCard(card)));
+}
+
+function discardFromHand(player, name) {
+    // As Farseers: played, on the discard pile. Undo takes it back off
+    const card = (player.cards || []).find(held => getCardFullName(held) == name && !held.played);
+    if (card == null) { return; }
+    card.played = true;
+    discardPile.push(card);
+}
+
 function getStealableRivals(player, resource) {
     return players.filter(rival => rival !== player && !isStealProtected(rival) && rival[resource + "Value"] > 0);
 }
@@ -1266,10 +1390,44 @@ function renderGuildPreludeWindow() {
     const card = getCourtCard(state.number);
     const choice = (onclick, text, sub, chosen) => "<button type=\"button\" class=\"btn " + (chosen ? "btn-secondary" : "btn-outline-secondary") + " text-start\" onclick=\"" + onclick + "\">" + text + (sub ? "<small class=\"d-block opacity-75\">" + sub + "</small>" : "") + "</button>";
     const row = (label, value, field) => "<div class=\"d-flex align-items-center justify-content-between py-1 border-bottom\"><span>" + label + "</span>" + getMoveStepper(value, "stepGuildPrelude('" + field + "', -1)", "stepGuildPrelude('" + field + "', 1)") + "</div>";
-    let html = "<div class=\"small text-secondary mb-2\">" + card.name + " &middot; your prelude, " + (state.kind == "fence" ? "once a turn, keeping the card" : "discarding the card") + "</div>";
+    const how = { fence: "once a turn, keeping the card", liaison: "attaching the card", prodigal: "placing the card" };
+    let html = "<div class=\"small text-secondary mb-2\">" + card.name + " &middot; your prelude, " + (how[state.kind] || "discarding the card") + "</div>";
     let ready = true, label = "";
-    if (state.kind == "interest") {
-        const resource = state.number == 2 ? "materials" : "fuel";
+    const next = getNextAmbitionMarker() || [0, 0];
+    const marker = "<b>" + next[0] + "</b> for 1st, <b>" + next[1] + "</b> for 2nd";
+    if (state.kind == "regent") {
+        // H1: any ambition, as the Declare window lists them
+        html += "<p class=\"mb-2\">Declare any ambition. It takes the next marker: " + marker + ".</p><div class=\"d-grid gap-2\">"
+            + getDeclarableAmbitions().map(ambition => choice("chooseGuildPrelude('ambition', '" + ambition + "')", (getGameIcon(ambition) != "" ? getGameIcon(ambition) + " " : "") + "<b>" + capitalise(ambition) + "</b>",
+                ambitionConditions[ambition] != null ? capitalise(ambitionConditions[ambition]) : "", state.ambition == ambition)).join("") + "</div>";
+        ready = state.ambition != null;
+        label = ready ? "Declare " + capitalise(state.ambition) : "Choose an ambition";
+    } else if (state.kind == "liaison") {
+        // H2: the Court card with no agents it goes on
+        const ambition = preludeLiaisons[state.number];
+        const entries = getLiaisonEntries();
+        html += "<p class=\"mb-2\">Attach it to a Court card with no agents, and declare " + (getGameIcon(ambition) != "" ? getGameIcon(ambition) + " " : "") + "<b>" + capitalise(ambition) + "</b> (the next marker: " + marker + "). Whoever secures that card takes the Liaisons too.</p>"
+            + "<div class=\"turnlabel\">Court cards with no agents</div><div class=\"d-grid gap-2\">"
+            + entries.map(entry => { const court = getCourtCard(entry.number); return choice("chooseGuildPrelude('entry', " + entry.number + ")", court.name, court.type == "vox" ? "Vox" : court.type == "lore" ? "Lore" : preludeResourceNames[court.resource] + " Guild card", state.entry == entry.number); }).join("") + "</div>";
+        ready = state.entry != null && entries.some(entry => entry.number == state.entry);
+        label = ready ? "Attach to " + getCourtCard(state.entry).name + " and declare " + capitalise(ambition) : "Choose a Court card";
+    } else if (state.kind == "prodigal") {
+        // H3: the played Faithful card, and the card from your hand to discard
+        const targets = getProdigalTargets();
+        const discards = getProdigalDiscards(player);
+        const by = played => played.playedByPlayerNumber == player.number ? "you" : getPlayerTag(getPlayer(played.playedByPlayerNumber));
+        html += "<p class=\"mb-2\">Discard 1 non-Event action card to place this next to a played Faithful card. When the turn ends, the app draws that Faithful card into your hand and gives this card back.</p>"
+            + "<div class=\"turnlabel\">Played Faithful cards</div><div class=\"d-grid gap-2 mb-2\">"
+            + targets.map((played, index) => choice("chooseGuildPrelude('target', " + index + ")", "<b>Faithful " + played.number + "</b>",
+                (played.cardAction == "COPY" || played.cardAction == "CLAIM" ? "Played face down by " : "Played by ") + by(played) + " this turn", state.target == index)).join("") + "</div>"
+            + "<div class=\"turnlabel\">Discard from your hand</div><div class=\"d-flex flex-wrap gap-2 mb-2\">"
+            + discards.map((held, index) => choice("chooseGuildPrelude('discard', " + index + ")", getCardFullName(held).replace(/([A-Za-z])(\d)/, "$1 $2"), "", state.discard == index)).join("") + "</div>";
+        const target = state.target != null ? targets[state.target] : null;
+        const discard = state.discard != null ? discards[state.discard] : null;
+        ready = target != null && discard != null;
+        label = ready ? "Discard " + getCardFullName(discard).replace(/([A-Za-z])(\d)/, "$1 $2") + ", place it by Faithful " + target.number : "Choose the cards";
+    } else if (state.kind == "interest") {
+        const resource = getCourtCard(state.number).resource;
         const name = preludeResourceNames[resource];
         const slots = getEmptySlots(player), supply = Math.min(getResourceSupply(resource), slots);
         const stealing = Object.values(state.steal).reduce((total, count) => total + count, 0);
@@ -1284,7 +1442,7 @@ function renderGuildPreludeWindow() {
         label = "Gain " + (supply + stealing) + " " + name;
         ready = supply + stealing > 0;
     } else if (state.kind == "cartel") {
-        const resource = state.number == 3 ? "materials" : "fuel";
+        const resource = card.holdsSupply;
         html += "<p class=\"mb-2\">Steal 1 " + preludeResourceNames[resource] + " from:</p><div class=\"d-grid gap-2\">"
             + getStealableRivals(player, resource).map(rival => choice("chooseGuildPrelude('rival', " + rival.number + ")", getPlayerTag(rival), "Has " + rival[resource + "Value"] + " " + preludeResourceNames[resource], state.rival == rival.number)).join("") + "</div>";
         ready = state.rival != null;
@@ -1319,7 +1477,7 @@ function stepGuildPrelude(field, change) {
     const player = getTurnPlayer();
     const state = guildPreludeWindow;
     const number = Number(field.split(":")[1]);
-    const resource = state.number == 2 ? "materials" : "fuel";
+    const resource = getCourtCard(state.number).resource;
     const room = getEmptySlots(player) - Math.min(getResourceSupply(resource), getEmptySlots(player));
     const total = Object.values(state.steal).reduce((sum, count) => sum + count, 0);
     if (change > 0 && total >= room) { return; }
@@ -1339,8 +1497,28 @@ function confirmGuildPrelude() {
     if (state == null) { return; }
     const add = (who, resource, change) => setPlayerResource(who, resource, Math.max(who[resource + "Value"] + change, 0));
     const spent = { guild: state.number, gains: {}, costs: {}, stolen: [] };
-    if (state.kind == "interest") {
-        const resource = state.number == 2 ? "materials" : "fuel";
+    if (state.kind == "regent") {
+        if (state.ambition == null || !canPreludeDeclare(player)) { return; }
+        spent.declared = { ambition: state.ambition, marker: declarePreludeAmbition(player, state.ambition) };
+    } else if (state.kind == "liaison") {
+        const entry = getLiaisonEntries().find(item => item.number == state.entry);
+        if (entry == null || !canPreludeDeclare(player)) { return; }
+        entry.attached = (entry.attached || []).concat(state.number);
+        spent.attached = entry.number;
+        const ambition = preludeLiaisons[state.number];
+        spent.declared = { ambition: ambition, marker: declarePreludeAmbition(player, ambition) };
+    } else if (state.kind == "prodigal") {
+        const target = getProdigalTargets()[state.target];
+        const discard = getProdigalDiscards(player)[state.discard];
+        if (target == null || discard == null) { return; }
+        spent.discarded = getCardFullName(discard);
+        discardFromHand(player, spent.discarded);
+        // Kept until the turn ends, then it comes back with the Faithful card (drawUnionCards)
+        spent.kept = true;
+        spent.union = { guild: state.number, card: getCardFullName(target), returns: true };
+        player.unionDraws = (player.unionDraws || []).concat(spent.union);
+    } else if (state.kind == "interest") {
+        const resource = getCourtCard(state.number).resource;
         const supply = Math.min(getResourceSupply(resource), getEmptySlots(player));
         let gained = supply;
         Object.entries(state.steal).forEach(([number, count]) => {
@@ -1352,7 +1530,7 @@ function confirmGuildPrelude() {
         add(player, resource, gained);
         spent.gains[resource] = gained;
     } else if (state.kind == "cartel") {
-        const resource = state.number == 3 ? "materials" : "fuel";
+        const resource = getCourtCard(state.number).holdsSupply;
         const rival = getPlayer(state.rival);
         add(rival, resource, -1);
         add(player, resource, 1);
@@ -1384,7 +1562,8 @@ function confirmGuildPrelude() {
     if (!spent.kept) { player.guildCards = player.guildCards.filter(held => held != state.number); }
     showGuildCardsRow(player);
     player.preludeSpent = getPreludeSpent(player).concat(spent);
-    runCampaignHook("guildPreludeUsed", player, state.number, !spent.kept);
+    // (A Liaison is attached, not discarded)
+    runCampaignHook("guildPreludeUsed", player, state.number, !spent.kept && spent.attached == null);
     const gained = Object.keys(spent.gains).filter(resource => preludeResources.includes(resource));
     if (gained.length > 0) { showSlotAdvice(player, gained); }
     SaveAllSettings();
@@ -1409,6 +1588,17 @@ function undoPrelude(index) {
         if (!spent.kept && !player.guildCards.includes(spent.guild)) { player.guildCards = player.guildCards.concat(spent.guild); }
         Object.entries(spent.gains || {}).forEach(([resource, amount]) => setPlayerResource(player, resource, player[resource + "Value"] - amount));
         if (spent.union != null) { player.unionDraws = (player.unionDraws || []).filter(draw => draw.guild != spent.union.guild); }
+        // Lesser Regent or a Liaison: its marker back to Available; a Liaison off the Court card
+        if (spent.declared != null) { returnAmbitionMarker(spent.declared.ambition, spent.declared.marker); }
+        if (spent.attached != null) { const entry = courtMarket.find(item => item.number == spent.attached); if (entry != null) { entry.attached = (entry.attached || []).filter(number => number != spent.guild); } }
+        // The Prodigal One: the card it discarded back into the hand
+        if (spent.discarded != null) {
+            const card = (player.cards || []).find(held => getCardFullName(held) == spent.discarded && held.played);
+            // (After a reload the pile holds copies, so by name)
+            const at = discardPile.map(getCardFullName).lastIndexOf(spent.discarded);
+            if (card != null) { card.played = false; }
+            if (at >= 0) { discardPile.splice(at, 1); }
+        }
         // What it cost, and what was stolen, go back (guild prelude windows)
         Object.entries(spent.costs || {}).forEach(([resource, amount]) => setPlayerResource(player, resource, player[resource + "Value"] + amount));
         (spent.stolen || []).forEach(item => {
@@ -1443,8 +1633,12 @@ function drawUnionCards() {
             const card = discardPile.find(played => getCardFullName(played) == draw.card);
             if (card != null) {
                 drawCardIntoHand(player, card);
-                showMessageToast("Player " + player.number, "Draws " + draw.card + " (" + getCourtCard(draw.guild).name + ")");
+                // (A campaign's Faithful card stays in the action deck, as one taken with Teach)
+                if (isFaithfulCard(card) && typeof addFaithfulToDeck == "function") { addFaithfulToDeck(card.number); }
+                showMessageToast("Player " + player.number, "Draws " + draw.card + " (" + getCourtCard(draw.guild).name + ")" + (draw.returns ? " and takes " + getCourtCard(draw.guild).name + " back" : ""));
             }
+            // The Prodigal One and The Young Light come back; a Union card is discarded
+            if (draw.returns) { return; }
             player.guildCards = player.guildCards.filter(number => number != draw.guild);
             showGuildCardsRow(player);
         });
