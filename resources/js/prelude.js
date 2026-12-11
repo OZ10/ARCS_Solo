@@ -246,7 +246,7 @@ function getLeadActionDecision(player, lead, done = {}) {
         const entry = getCardsToInfluence(player)[0];
         if (entry != null && getMarketCardValue(player, entry) > marketValues.base) {
             const reason = getMarketReason(player, entry);
-            return { action: "influence", text: "Influence " + getCourtCard(entry.number).name + ", from the lead card", why: "It's worth getting ahead on " + getCourtCard(entry.number).name + (reason ? " (" + reason + ")" : "") + "." };
+            return { action: "influence", entry: entry, text: "Influence " + getCourtCard(entry.number).name + ", from the lead card", why: "It's worth getting ahead on " + getCourtCard(entry.number).name + (reason ? " (" + reason + ")" : "") + "." };
         }
     }
     return null;
@@ -518,6 +518,7 @@ function getPreludeOffers(player) {
             // (Never the card its plan secures: getRelicDecision skips those, so no "same as its plan" note)
             offerAction("relics", "Secure " + getCourtCard(relic.entry.number).name, "secure", false, relic.why, capturesAgents(relic.entry));
             if (offered() == before) { break; }
+            offers[offers.length - 1].card = relic.entry.number;
         }
     } else if (wants(preludeChance.spare)) {
         offerAction("relics", usefulIf.relics, "secure");
@@ -575,6 +576,8 @@ function getPreludeOffers(player) {
             offerAction("psionics", decision.text, decision.action, false, decision.why, vital);
             if (offered() == before) { break; }
             if (decision.where != null) { offers[offers.length - 1].where = decision.where; }
+            // Its Court card, for the Court window's advice (#290)
+            if (decision.entry != null) { offers[offers.length - 1].card = decision.entry.number; }
         }
     }
 

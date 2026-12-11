@@ -90,6 +90,8 @@ registerCampaignHook("afterSetup", () => {
 registerCampaignHook("save", () => {
     // Guild cards gone to the Court discard pile since the last save (campaign/courtdeck.js, #285)
     if (campaign != null) { noteCourtDiscards(); }
+    // The end of a round under way, and the window it's at (campaign/endofround.js)
+    if (campaign != null) { campaign.roundEvent = getRoundEventSave(); }
     saveSettingObject("campaignMode", true);
     saveSettingObject("campaign", campaign);
 });
@@ -193,7 +195,7 @@ function setCampaignWindow(title, html, player = null) {
     const header = modal.querySelector(".modal-header");
     header.classList.remove("playerbanner1", "playerbanner2", "playerbanner3", "playerbanner4", "empirebanner");
     // The Imperial Council and its Edicts in the Empire's purple (the user, 2026-11-27)
-    if (/Imperial Council|^Edicts/.test(title)) { header.classList.add("empirebanner"); }
+    if (/Imperial Council|^Edict/.test(title)) { header.classList.add("empirebanner"); }
     else if (player != null) { header.classList.add("playerbanner" + getPlayerColour(player)); }
     document.getElementById("campaignBody").scrollTop = 0;
 }

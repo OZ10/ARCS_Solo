@@ -9,8 +9,70 @@
 
 // The event being resolved: { kind: "council" or "event", player, carryOn, dice, choice }
 let roundEvent = null;
+// The one in a save just loaded, until the players are back and it can be picked up again
+let savedRoundEvent = null;
+
+// Saved with the campaign, with the window it had got to (step), so a reload carries on from there
+// rather than losing it (the user, #290). Players are saved by number; carryOn is always the scoring
+
+function getRoundEventSave() {
+    if (roundEvent == null) { return savedRoundEvent; }
+    return JSON.parse(JSON.stringify(roundEvent, (key, value) => typeof value == "function" ? undefined : (players.includes(value) ? { playerRef: value.number } : value)));
+}
+
+function setRoundEventStep(step) {
+    if (roundEvent == null) { return; }
+    roundEvent.step = step;
+    SaveAllSettings();
+}
+
+registerCampaignHook("load", () => {
+    savedRoundEvent = campaign != null ? campaign.roundEvent || null : null;
+    roundEvent = null;
+});
+
+registerCampaignHook("modeChanged", () => {
+    // Loaded mid-way through the end of a round: back to the window it had got to
+    if (!campaignMode || campaign == null || savedRoundEvent == null) { savedRoundEvent = null; return; }
+    roundEvent = JSON.parse(JSON.stringify(savedRoundEvent), (key, value) => value != null && typeof value == "object" && value.playerRef != null ? getPlayer(value.playerRef) : value);
+    savedRoundEvent = null;
+    // Not one this app saved (no player): nothing to carry on with
+    if (roundEvent.player == null) { roundEvent = null; return; }
+    roundEvent.carryOn = roundEvent.kind == "stone" ? null : scoreRound;
+    whenWindowsClosed(resumeRoundEvent);
+});
+
+function resumeRoundEvent() {
+    if (roundEvent == null) { return; }
+    // A Summit's deals already made aren't offered again
+    const talks = () => { roundEvent.offersStarted = true; roundEvent.offerQueue = []; roundEvent.offer = null; roundEvent.offerResults = roundEvent.offerResults || []; };
+    switch (roundEvent.step) {
+        case "summit": talks(); showCampaignWindow(getRoundEventTitle(), "", roundEvent.player, true); showSummit(); return;
+        case "botSummit": afterBotSummitCallIns(); return;
+        case "callIns":
+            if (roundEvent.callIn != null) { roundEvent.callIns = [roundEvent.callIn].concat(roundEvent.callIns || []); roundEvent.callIn = null; }
+            runFavorCallIns(afterBotSummitCallIns);
+            return;
+        case "botSummitTalks": talks(); showBotSummitNegotiations(); return;
+        case "steal": showCampaignWindow(getRoundEventTitle(), "", roundEvent.player, true); showSteal(); return;
+        case "choose": chooseCrisesOrEdicts(); return;
+        case "councilSummary": showCouncilSummary(); return;
+        case "rolled": showRolledEvent(); return;
+        case "crises": startCrises(); return;
+        case "edicts": showEdicts(); return;
+        case "enforced": showEnforced(); return;
+        case "requisition": showRequisition(getPlayer(campaign.firstRegent)); return;
+        case "fateEdict":
+            roundEvent.fateEdicts = [roundEvent.fateEdict].concat(roundEvent.fateEdicts || []);
+            nextFateEdict();
+            return;
+        default: askForSummit();
+    }
+}
 
 registerCampaignHook("beforeScoring", carryOn => {
+    // Already under way (a save loaded part-way through it): carry on from there
+    if (roundEvent != null && roundEvent.kind != "stone") { roundEvent.carryOn = carryOn; resumeRoundEvent(); return true; }
     // The initiative is settled for the round: the Partisan's Sow Division (fatebots.js)
     if (typeof settleSowDivision == "function") { settleSowDivision(); }
     ensureCouncilInCourt();
@@ -54,31 +116,36 @@ function askForSummit() {
         botSummit(player);
         // Announced like a turn (#276)
         if (roundEvent.summitCalled) { announceSummit(player); }
-        const carryOn = () => {
-            // The Favors it called in, in its Call to Order (negotiation.js)
-            if ((roundEvent.callInResults || []).length > 0) { roundEvent.summitNote += "<br>" + roundEvent.callInResults.join("<br>"); }
-            // Human players may negotiate in a Summit a bot called
-            if (roundEvent.summitCalled && players.some(other => other.isHuman)) { showBotSummitNegotiations(); return; }
-            // With only bots, their deals are settled straight away
-            if (roundEvent.summitCalled) {
-                const results = runBotOffersSilently();
-                if (results.length > 0) { roundEvent.summitNote += "<br>" + results.join("<br>"); }
-            }
-            afterSummit();
-        };
-        if (roundEvent.summitCalled && roundEvent.callIns.length > 0) { runFavorCallIns(carryOn); return; }
-        carryOn();
+        setRoundEventStep("botSummit");
+        if (roundEvent.summitCalled && roundEvent.callIns.length > 0) { runFavorCallIns(afterBotSummitCallIns); return; }
+        afterBotSummitCallIns();
         return;
     }
+    setRoundEventStep("askSummit");
     showCampaignWindow(getRoundEventTitle(), getRoundEventIntro()
         + "<div class=\"turnsection\"><div class=\"turnlabel\">" + (isYou(player) ? "You" : "Player " + player.number) + " may call a Summit</div>"
         + "<div class=\"brseg\"><button type=\"button\" class=\"btn btn-outline-secondary\" onclick=\"announceSummit(roundEvent.player); showSummit()\">Call a Summit<small>Call to Order, then deals</small></button>"
         + "<button type=\"button\" class=\"btn btn-outline-secondary\" onclick=\"afterSummit()\">No Summit<small>Carry on</small></button></div></div>", player, true);
 }
 
+function afterBotSummitCallIns() {
+    // The Favors it called in, in its Call to Order (negotiation.js)
+    if ((roundEvent.callInResults || []).length > 0) { roundEvent.summitNote += "<br>" + roundEvent.callInResults.join("<br>"); }
+    roundEvent.callInResults = [];
+    // Human players may negotiate in a Summit a bot called
+    if (roundEvent.summitCalled && players.some(other => other.isHuman)) { showBotSummitNegotiations(); return; }
+    // With only bots, their deals are settled straight away
+    if (roundEvent.summitCalled) {
+        const results = runBotOffersSilently();
+        if (results.length > 0) { roundEvent.summitNote += "<br>" + results.join("<br>"); }
+    }
+    afterSummit();
+}
+
 function showSummit() {
     // The bots' offers first (negotiation.js)
     if (runBotOffersFirst("human")) { return; }
+    setRoundEventStep("summit");
     const player = roundEvent.player;
     const state = getCampaignPlayer(player);
     const noRegents = !players.some(other => getCampaignPlayer(other).title == "regent");
@@ -308,6 +375,7 @@ function councilTitleStep() {
 }
 
 function showSteal() {
+    setRoundEventStep("steal");
     const player = roundEvent.player;
     const slots = getEmptySlots(player);
     const taken = trustResources.reduce((total, resource) => total + roundEvent.steal[resource], 0);
@@ -358,6 +426,7 @@ function chooseCrisesOrEdicts() {
         showCouncilSummary();
         return;
     }
+    setRoundEventStep("choose");
     const steps = [roundEvent.summitNote, roundEvent.titleNote].filter(note => note != null).map(note => "<div class=\"setstep\"><span class=\"setnum\">&#10003;</span><span>" + note + "</span></div>").join("");
     showCampaignWindow(getRoundEventTitle(), getRoundEventIntro() + "<div class=\"turnsection\">" + steps + "</div>"
         + "<div class=\"turnsection\"><div class=\"turnlabel\">Player " + player.number + " chooses</div><div class=\"brseg\">"
@@ -367,6 +436,7 @@ function chooseCrisesOrEdicts() {
 
 function showCouncilSummary() {
     // A bot resolving the Council: what it did, then on to its choice
+    setRoundEventStep("councilSummary");
     const player = roundEvent.player;
     const steps = [roundEvent.summitNote, roundEvent.titleNote, roundEvent.choiceNote].map(note => "<div class=\"setstep\"><span class=\"setnum\">&#10003;</span><span>" + note + "</span></div>").join("");
     showCampaignWindow(getRoundEventTitle(), getRoundEventIntro() + "<div class=\"turnsection\">" + steps + "</div>"
@@ -577,10 +647,15 @@ function getDiceHtml(dice) {
 }
 
 function rollEvent() {
-    const player = roundEvent.player;
     roundEvent.dice = rollEventDice();
     roundEvent.choice = roundEvent.dice.crisis ? "crises" : "edicts";
-    SaveAllSettings();
+    showRolledEvent();
+}
+
+function showRolledEvent() {
+    // Saved with the dice, so a reload shows the same roll
+    setRoundEventStep("rolled");
+    const player = roundEvent.player;
     const note = roundEvent.summitNote != null ? "<p class=\"small mb-2\">" + roundEvent.summitNote + "</p>" : "";
     showCampaignWindow(getRoundEventTitle(), getRoundEventIntro() + note
         + "<div class=\"turnsection\"><div class=\"turnlabel\">The app rolled</div><div class=\"mb-1\">" + getDiceHtml(roundEvent.dice) + "</div>"
@@ -602,6 +677,7 @@ function chooseRequisitionSystem(player) {
 function startCrises() {
     // The Court Crises use the dice: rolled now, unless just rolled for an Event card
     if (roundEvent.dice == null) { roundEvent.dice = rollEventDice(); }
+    setRoundEventStep("crises");
     const dice = roundEvent.dice;
     const step = (text, note) => "<label class=\"setstep\"><input class=\"form-check-input\" type=\"checkbox\"><span>" + text + (note ? "<small>" + note + "</small>" : "") + "</span></label>";
     const vox = courtMarket.map(entry => getCourtCard(entry.number)).filter(card => card != null && card.crisis != null);
@@ -696,6 +772,7 @@ function startEdicts() {
 }
 
 function showEdicts() {
+    setRoundEventStep("edicts");
     if (roundEvent.edictStep == "envoys") { showGuildEnvoys(); return; }
     showGovern();
 }
@@ -933,6 +1010,10 @@ function changePolicy(policy) {
 function enforcePolicy() {
     const firstRegent = getPlayer(campaign.firstRegent);
     const notes = [];
+    // What to change on the table, a line each to tick, for a human First Regent (#290, mock-up F1)
+    const lines = [];
+    const line = (icon, html) => lines.push(getStepLine(icon, html));
+    const outlaws = players.filter(player => !isRegent(player));
     getDemandPlan().forEach(item => {
         if (item.kind == null) {
             if (item.favor) {
@@ -940,34 +1021,45 @@ function enforcePolicy() {
                 if (choice == "outlaw") {
                     applyTitle(item.player.number, "outlaw");
                     notes.push("Player " + item.player.number + " has no agents left: Player " + firstRegent.number + " makes them an Outlaw. Flip their title.");
+                    line("<i class=\"bi bi-person-x\"></i>", getPlayerTag(item.player) + " has no agents left: <b>flip their title to Outlaw</b>");
                 } else if (choice == "none") {
                     notes.push("Player " + item.player.number + " has no agents left to give, and stays a Regent");
+                    line("<i class=\"bi bi-dash-circle\"></i>", getPlayerTag(item.player) + " has no agents left to give, and stays a Regent");
                 } else {
                     const favors = getCampaignPlayer(firstRegent).favors;
                     favors[item.player.number] = (favors[item.player.number] || 0) + 1;
                     notes.push("Player " + firstRegent.number + " takes a Favor from Player " + item.player.number);
+                    line("<i class=\"bi bi-person-fill\"></i>", getPlayerTag(item.player) + " has none: <b>1 of their agents</b> to " + getPlayerTag(firstRegent) + " as a Favor");
                 }
+            } else {
+                line("<i class=\"bi bi-dash-circle\"></i>", getPlayerTag(item.player) + " (First Regent) has none to add");
             }
             return;
         }
         adjustCounter(item.player, item.kind, -1);
-        if (item.kind == "trophies" || item.kind == "captives") { adjustCounter(firstRegent, item.kind, 1); } else { campaign.trust[item.kind] += 1; }
+        const toBoxes = item.kind == "trophies" || item.kind == "captives";
+        if (toBoxes) { adjustCounter(firstRegent, item.kind, 1); } else { campaign.trust[item.kind] += 1; }
         notes.push("Player " + item.player.number + " gives 1 " + getDemandWord(item.kind));
+        line(getGameIcon(item.kind), getPlayerTag(item.player) + " <b>gives 1 " + getDemandWord(item.kind) + "</b>" + (toBoxes ? " to " + getPlayerTag(firstRegent) : " to the Imperial Trust"));
     });
+    if (outlaws.length > 0) {
+        line("<i class=\"bi bi-dash-circle\"></i>", outlaws.map(getPlayerTag).join(" and ") + (outlaws.length == 1 ? " is an Outlaw: they give" : " are Outlaws: they give") + " nothing");
+    }
     // The Imperial Action
     const regents = players.filter(player => getCampaignPlayer(player).title == "regent");
     if (campaign.policy == "peace") {
         regents.forEach(player => {
             const bonus = getCityBonus(player);
-            if (bonus > 0) { setPlayerPower(player, player.powerValue + bonus); notes.push("Player " + player.number + " gains " + bonus + " Power"); }
+            if (bonus > 0) { setPlayerPower(player, player.powerValue + bonus); notes.push("Player " + player.number + " gains " + bonus + " Power"); line(getGameIcon("power"), getPlayerTag(player) + " <b>gains " + bonus + " Power</b>"); }
         });
+        if (!regents.some(player => getCityBonus(player) > 0)) { line("<i class=\"bi bi-dash-circle\"></i>", "No Regent has an uncovered city slot with a bonus: no Power gained"); }
     } else if (campaign.policy == "war") {
         regents.forEach(player => {
-            if (getResourceSupply("weapons") > 0) { adjustCounter(player, "weapons", 1); notes.push("Player " + player.number + " gains 1 Weapon"); }
-            else if (campaign.trust.weapons > 0) { campaign.trust.weapons -= 1; adjustCounter(player, "weapons", 1); notes.push("Player " + player.number + " gains 1 Weapon from the Trust"); }
+            if (getResourceSupply("weapons") > 0) { adjustCounter(player, "weapons", 1); notes.push("Player " + player.number + " gains 1 Weapon"); line(getGameIcon("weapons"), getPlayerTag(player) + " <b>gains 1 Weapon</b> from the supply"); }
+            else if (campaign.trust.weapons > 0) { campaign.trust.weapons -= 1; adjustCounter(player, "weapons", 1); notes.push("Player " + player.number + " gains 1 Weapon from the Trust"); line(getGameIcon("weapons"), getPlayerTag(player) + " <b>gains 1 Weapon</b> from the Imperial Trust"); }
             // A bot with no room returns what it needs least (#167)
             const room = returnOverCapacity(player);
-            if (room != null) { notes.push(room); }
+            if (room != null) { notes.push(room); line("<i class=\"bi bi-arrow-return-left\"></i>", tagPlayerNames(room)); }
         });
     } else {
         // On the app's board (#85 stage 7c): a bot First Regent chooses an Empire system where it has
@@ -983,11 +1075,33 @@ function enforcePolicy() {
         }
     }
     players.forEach(showCampaignPanel);
+    // A human First Regent: what changed, to do on the table, then where the requisitioned ships go
+    // (#290, mock-up F1). A bot's was listed before it enforced
+    if (firstRegent.isHuman) {
+        const requisition = campaign.policy == "escalation" && getRequisitionPlaces(firstRegent).length > 0;
+        if (requisition) { line(getGameIcon("imperial"), "<b>2 fresh Imperial ships</b>: you choose where next"); }
+        const enforced = { lines: lines, requisition: requisition };
+        if (roundEvent != null) { roundEvent.enforced = enforced; }
+        showEnforced(enforced);
+        return;
+    }
     SaveAllSettings();
     if (notes.length > 0) { showMessageToast(policyNames[campaign.policy], notes.join("<br>")); }
-    // A human First Regent chooses where the requisitioned ships go, then the Fates' Edicts (fatebots.js)
-    if (campaign.policy == "escalation" && firstRegent.isHuman && getRequisitionPlaces(firstRegent).length > 0) { showRequisition(firstRegent); return; }
     afterGovern();
+}
+
+function showEnforced(enforced) {
+    // Saved, so a reload shows it again without enforcing twice
+    setRoundEventStep("enforced");
+    const firstRegent = getPlayer(campaign.firstRegent);
+    if (enforced == null) { enforced = roundEvent.enforced; }
+    showCampaignWindow("Edicts", "<div class=\"turnsection\"><div class=\"turnlabel\">03 &middot; Govern the Imperial Reach</div>"
+        + "<div class=\"policy\"><b class=\"t\">" + policyNames[campaign.policy] + "</b><br><b>Demand:</b> " + policyDemands[campaign.policy].words + ".<br><b>Action:</b> " + policyActions[campaign.policy] + "</div>"
+        + "<p class=\"mt-2 mb-1\">" + getPlayerTag(firstRegent) + " enforces it. The app has changed the panels. On the table:</p>"
+        + enforced.lines.map(html => getTickStep(html)).join("") + "</div>"
+        + "<p class=\"small\">Then any other Edicts in the rules booklet, in number order.</p>"
+        + "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" onclick=\"" + (enforced.requisition ? "showRequisition(getPlayer(campaign.firstRegent))" : "afterGovern()") + "\">"
+        + (enforced.requisition ? "Next: place the Imperial ships" : "Next") + "</button>", firstRegent, true);
 }
 
 function getRequisitionPlaces(player) {
@@ -998,11 +1112,13 @@ function getRequisitionPlaces(player) {
 
 function showRequisition(player) {
     // Requisition Ships for a human First Regent: where the 2 fresh Imperial ships go (#85 stage 7c)
+    setRoundEventStep("requisition");
     const empire = getSystemIds().some(isEmpireControlled);
     const places = getRequisitionPlaces(player);
     const option = id => "<button type=\"button\" class=\"btn btn-outline-secondary text-start " + getSystemBarClass(id) + "\" id=\"requisition_" + id + "\" onclick=\"placeRequisition('" + id + "')\">" + getSystemName(id)
         + "<small class=\"d-block text-secondary\">" + tagPlayerNames(getPiecesText(id) || "Empty") + "</small></button>";
-    showCampaignWindow("Requisition Ships", "<p class=\"mb-2\">Place <b>2 fresh Imperial ships</b> in " + (empire ? "an Empire-controlled system" : "one of your starports (there are no Empire-controlled systems)") + ". Where do they go?</p>"
+    // "Edict:" so it's clear what the window is for (the user, #290)
+    showCampaignWindow("Edict: Requisition Ships", "<p class=\"mb-2\">Place <b>2 fresh Imperial ships</b> in " + (empire ? "an Empire-controlled system" : "one of your starports (there are no Empire-controlled systems)") + ". Where do they go?</p>"
         + "<div class=\"d-grid gap-2\">" + places.map(option).join("") + "</div>", player, true);
 }
 

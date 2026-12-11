@@ -391,7 +391,11 @@ function declareAmbitionClick(ambition) {
     SaveAllSettings();
 }
 
-function showDeclareAmbitionModal(ele, hasPlayedASeven, player, playedCard) {
+// The only ambitions the Declare window offers, or null for all (a campaign's choice, such as Tycoon or Edenguard)
+let declareOnly = null;
+
+function showDeclareAmbitionModal(ele, hasPlayedASeven, player, playedCard, only = null) {
+    declareOnly = only != null ? only.ambitions : null;
     let modal = bootstrap.Modal.getOrCreateInstance(document.getElementById("declareAmbitionModal"));
     const playerNumber = ele != null ? getPlayerNumberFromElement(ele) : player.number;
     const declaring = getPlayer(playerNumber);
@@ -406,7 +410,7 @@ function showDeclareAmbitionModal(ele, hasPlayedASeven, player, playedCard) {
     // Each ambition: how it's won, or in a campaign its Ideal marker and whether the card can
     // declare it under the Doctrine (campaign/doctrine.js)
     const choices = runCampaignHook("declareChoices", declaring, playedCard) || null;
-    document.getElementById("declareAmbitionList").innerHTML = ambitions.map(ambition => {
+    document.getElementById("declareAmbitionList").innerHTML = ambitions.filter(ambition => declareOnly == null || declareOnly.includes(ambition)).map(ambition => {
         const row = choices != null ? choices.rows[ambition] : null;
         const lead = row != null ? row.badge : "<span class=\"ambpickicon\">" + getGameIcon(ambition) + "</span>";
         const note = row != null ? row.note : capitalise(ambitionConditions[ambition]);
@@ -415,8 +419,9 @@ function showDeclareAmbitionModal(ele, hasPlayedASeven, player, playedCard) {
             + lead + "<span class=\"flex-fill\"><b>" + capitalise(ambition) + "</b><small>" + note + "</small></span><i class=\"bi " + (off ? "bi-lock-fill" : "bi-chevron-right") + "\"></i></button>";
     }).join("");
     const note = document.getElementById("declareAmbitionNote");
-    note.innerHTML = choices != null ? choices.footer : "";
-    note.classList.toggle("d-none", choices == null);
+    const footer = only != null ? only.note : (choices != null ? choices.footer : null);
+    note.innerHTML = footer || "";
+    note.classList.toggle("d-none", footer == null);
 
     // Always set the flag, so a 7 whose declare modal was closed without choosing
     // doesn't make a later declare (from the Declare icon) treat it as a 7

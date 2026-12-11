@@ -737,7 +737,9 @@ function getTaxableCities(playerNumber) {
     // A Flagship's Control Array in a gate: any city in its cluster (campaign/flagships.js)
     const withControl = typeof addControlArrayCities == "function" ? addControlArrayCities(playerNumber, withFiefs) : withFiefs;
     // The Steward's Imperial Authority: any city the Empire controls (campaign/fatebots.js)
-    return typeof addImperialAuthorityCities == "function" ? addImperialAuthorityCities(playerNumber, withControl) : withControl;
+    const withAuthority = typeof addImperialAuthorityCities == "function" ? addImperialAuthorityCities(playerNumber, withControl) : withControl;
+    // The Redeemer's and the Guardian's Ire: not its own cities on those planets unless it controls them (campaign/fatebots.js)
+    return typeof removeIreTaxCities == "function" ? removeIreTaxCities(playerNumber, withAuthority) : withAuthority;
 }
 
 // The setup cards (rulebook p.4-5): the clusters out of play, and each seat's A, B and C systems.

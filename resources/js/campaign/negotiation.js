@@ -421,6 +421,7 @@ function applyDeal(deal) {
 function showBotSummitNegotiations() {
     // The bots' offers first (step 2)
     if (runBotOffersFirst("bot")) { return; }
+    setRoundEventStep("botSummitTalks");
     const player = roundEvent.player;
     setOrShowCampaignWindow("Summit: Player " + player.number + " calls it to order",
         "<div class=\"turnsection\"><div class=\"setstep\"><span class=\"setnum\">&#10003;</span><span>" + roundEvent.summitNote + "</span></div></div>"
@@ -729,6 +730,8 @@ function askCallInKeys(callIn) {
     const name = preludeResourceNames[callIn.resource];
     const whose = rival.isHuman ? "your" : "Player " + rival.number + "'s";
     roundEvent.callIn = callIn;
+    // Saved, so a reload asks again (endofround.js)
+    setRoundEventStep("callIns");
     setOrShowCampaignWindow("Player " + bot.number + " calls in " + (rival.isHuman ? "your" : "Player " + rival.number + "'s") + " Favors",
         "<p class=\"small mb-2\">Player " + bot.number + " called the Summit and holds <b>" + held + " of " + whose + " Favors</b> (agents on its Fate card). In its Call to Order it returns them to force a Negotiation action that targets it.</p>"
         // When the last resource cost too much: why it's asking about this one

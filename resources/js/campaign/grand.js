@@ -58,12 +58,36 @@ registerCampaignHook("ambitionList", () => {
 
 registerCampaignHook("declareButtons", () => {
     // A human player can declare one instead of the ambition it replaces
-    Object.entries(newAmbitions).filter(([ambition]) => isNewAmbitionInPlay(ambition)).forEach(([ambition, data]) => {
+    Object.entries(newAmbitions).filter(([ambition]) => isNewAmbitionInPlay(ambition) && (declareOnly == null || declareOnly.includes(ambition))).forEach(([ambition, data]) => {
         const after = document.querySelector("#declareAmbitionModal button[onclick=\"declareAmbitionClick('" + data.replaces + "')\"]");
-        if (after == null) { return; }
-        after.insertAdjacentHTML("afterend", "<button type=\"button\" class=\"btn ambpick campaignambition\" onclick=\"declareAmbitionClick('" + ambition + "')\" data-bs-dismiss=\"modal\">"
+        // The ambition it replaces left out (the Guardian can't declare Tycoon): at the end of the list
+        const list = document.getElementById("declareAmbitionList");
+        if (after == null && declareOnly == null) { return; }
+        (after != null ? after : list).insertAdjacentHTML(after != null ? "afterend" : "beforeend", "<button type=\"button\" class=\"btn ambpick campaignambition\" onclick=\"declareAmbitionClick('" + ambition + "')\" data-bs-dismiss=\"modal\">"
             + "<span class=\"ambpickicon\">" + getGameIcon(ambition) + "</span><span class=\"flex-fill\"><b>" + capitalise(ambition) + "</b><small>instead of " + capitalise(data.replaces) + ": " + data.short + "</small></span><i class=\"bi bi-chevron-right\"></i></button>");
     });
+    return undefined;
+});
+
+registerCampaignHook("declareInsteadChoices", (player, card) => {
+    // A human player's card that declares an ambition a new one replaces (#292, mock-up M5): Tycoon or
+    // Edenguard. The Guardian only Edenguard (Ire of the Tycoons)
+    if (campaign == null || campaign.act != 3 || !player.isHuman) { return undefined; }
+    const found = Object.entries(newAmbitions).find(([ambition, data]) => data.replaces == card.ambition && isNewAmbitionInPlay(ambition));
+    if (found == null) { return undefined; }
+    const [added, data] = found;
+    const only = hasFate(player, data.fate) && data.fate == 20 ? [added] : [card.ambition, added];
+    return { ambitions: only, note: "Your card declares <b>" + capitalise(card.ambition) + "</b>. With the " + capitalise(added) + " Ambition Law, you may declare <b>" + capitalise(added) + "</b> instead."
+        + (only.length == 1 ? " Your Fate, the " + getFate(data.fate).name + ", can't declare " + capitalise(card.ambition) + "." : "") };
+});
+
+registerCampaignHook("declareBlocked", (player, card, ambition) => {
+    // Act III Lore (#292): Ire of the Keepers (the Redeemer), Ire of the Tycoons (the Guardian). A
+    // Tycoon card itself offers the Guardian Edenguard instead (declareInsteadChoices)
+    if (campaign == null || campaign.act != 3 || campaign.players[player.number] == null) { return undefined; }
+    if (ambition == "keeper" && hasFate(player, 19)) { return "Ire of the Keepers"; }
+    // (A bot Guardian's Tycoon card declares Edenguard through declareInstead, and it never declares Tycoon: steering.js)
+    if (ambition == "tycoon" && hasFate(player, 20) && player.isHuman && !(card != null && card.ambition == "tycoon")) { return "Ire of the Tycoons"; }
     return undefined;
 });
 

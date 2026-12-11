@@ -79,6 +79,9 @@ function applyLeaderScoring(results, ambition, secondPlacePoints) {
     return results.map(result => {
         const player = result.player;
         if (player.isNeutral) { return result; }
+        // A campaign Fate that gains no Power from this ambition, such as the Guardian's Tycoon (campaign/fatebots.js)
+        const noPower = typeof getFateNoPowerNote == "function" ? getFateNoPowerNote(player, ambition) : null;
+        if (noPower != null) { return { ...result, points: 0, cityBonus: 0, note: noPower }; }
         if (rule != null && hasLeader(player, rule[0])) {
             const name = getLeaderName(player) + ", " + rule[1];
             return result.place == 1

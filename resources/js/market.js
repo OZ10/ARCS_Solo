@@ -427,8 +427,11 @@ function getCourtAdviceHtml(player) {
     if (player.isHuman || !isMarketKnown()) { return ""; }
     // On its turn, what its plan says: the next Secure and Influence steps not yet done, and their
     // cards (#223, #226). Once they're done, nothing more
-    const steps = getCourtPlanSteps(player);
-    if (steps != null) {
+    const plan = getCourtPlanSteps(player);
+    if (plan != null) {
+        // Its prelude's Secure or Influence first, as countBotCourtStep counts them (#290)
+        const steps = getBotPreludeSpent(player).filter(offer => offer.action == "secure" || offer.action == "influence")
+            .map(offer => { if (offer.card == null) { offer.card = getPreludeCourtCard(offer); } return offer; }).concat(plan);
         const next = action => steps.find(step => step.action == action && !step.applied && step.card != null);
         const entryFor = step => step == null ? null : courtMarket.find(entry => entry.number == step.card) || null;
         const plannedSecure = entryFor(next("secure"));
@@ -440,6 +443,14 @@ function getCourtAdviceHtml(player) {
     const secure = canBotTakeAction(player, "secure") ? getCardsToSecure(player)[0] : null;
     const influence = canBotTakeAction(player, "influence") ? getCardsToInfluence(player)[0] : null;
     return getCourtAdviceRows(player, secure, influence, null);
+}
+
+function getPreludeCourtCard(offer) {
+    // The Court card a bot's prelude Secure or Influence names ("Influence Lesser Regent, from the lead
+    // card"), for saves from before its offers kept the card's number (#290). null if none in the Court
+    const match = courtMarket.map(entry => getCourtCard(entry.number)).filter(card => card != null && offer.text.startsWith((offer.action == "secure" ? "Secure " : "Influence ") + card.name))
+        .sort((a, b) => b.name.length - a.name.length)[0];
+    return match != null ? match.number : null;
 }
 
 function countBotCourtStep(player, action, change) {

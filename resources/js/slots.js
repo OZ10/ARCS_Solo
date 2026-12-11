@@ -54,6 +54,8 @@ function provokeOutrage(player, resource) {
     showGuildCardsRow(player);
     if (!(player.outraged || []).includes(resource)) { player.outraged = (player.outraged || []).concat(resource); }
     showOutrageRow(player);
+    // A campaign card that acts on it, such as Sycophants (campaign/fatebots.js)
+    if (typeof afterOutrageProvoked == "function") { afterOutrageProvoked(player, resource); }
 }
 
 function hasGameStarted() {

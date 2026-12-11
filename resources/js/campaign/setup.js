@@ -54,6 +54,10 @@ function showLaterActSetup() {
             const ambition = outOfPlayAmbitions[getPlanetResource(cluster + letter)];
             neutralCounts[ambition] = (neutralCounts[ambition] || 0) + 1;
         }));
+        // Then the Fates' setups return some (#292): the Redeemer the Relics on Keeper, the Guardian
+        // the Material and Fuel on Tycoon
+        if (act == 3 && players.some(player => hasFate(player, 19))) { neutralCounts.keeper = 0; }
+        if (act == 3 && players.some(player => hasFate(player, 20))) { neutralCounts.tycoon = 0; }
         html += "<div class=\"setstep\"><span class=\"setnum\">2p</span><span><span class=\"die\">" + rolls.clusters[0] + "</span><span class=\"die\">" + rolls.clusters[1] + "</span>Put the resources matching the planets in clusters "
             + rolls.clusters[0] + " and " + rolls.clusters[1] + " on the ambition boxes (as much as the supply has). Enter how many:"
             + "<span class=\"neutralsteps\">" + neutralAmbitions.map(ambition => "<span class=\"neutralstep\"><span>" + capitalise(ambition) + "</span>"
@@ -99,6 +103,50 @@ function runSetupSteps(then) {
     if (step.kind == "passage") { showPassageSetupWindow(getPlayer(step.player)); }
     // A human Pirate's Rumors (campaign/rumors.js)
     if (step.kind == "rumors") { showRumorSetupWindow(getPlayer(step.player)); }
+    // A human Overlord's Outrage for 2 ships (#292)
+    if (step.kind == "overlordOutrage") { showOverlordSetupWindow(getPlayer(step.player)); }
+}
+
+function getPlanetsOfType(resource) {
+    return getSystemIds().filter(id => isPlanet(id) && getPlanetResource(id) == resource);
+}
+
+function getPlanetChoicesHtml(planets, onclick) {
+    // Planets as buttons with their resource colour down the side, as in the Move window
+    return "<div class=\"d-grid gap-2\">" + planets.map(id => "<button type=\"button\" class=\"btn btn-outline-secondary text-start " + getSystemBarClass(id) + "\" id=\"planetChoice_" + id + "\" onclick=\"" + onclick(id) + "\">" + getSystemName(id)
+        + "<small class=\"d-block text-secondary\">" + tagPlayerNames(getPiecesText(id) || "Empty") + "</small></button>").join("") + "</div>";
+}
+
+function showOverlordSetupWindow(player, resource = null) {
+    // The Overlord with no Outrage may Provoke it once, to place 2 ships at a planet of that type
+    // (mock-up M3). Not Sycophants as well
+    const option = type => "<button type=\"button\" class=\"btn btn-outline-secondary" + (type == resource ? " active" : "") + "\" id=\"overlordOutrage_" + type + "\" onclick=\"showOverlordSetupWindow(getPlayer(" + player.number + "), '" + type + "')\">"
+        + getGameIcon(type) + " " + preludeResourceNames[type] + "<small>lose " + getOutrageTypeCount(player, type) + "</small></button>";
+    const html = "<p class=\"mb-2\">You have no Outrage: you may <b>Provoke Outrage once</b> to place <b>2 ships</b> at a planet of that type. (It doesn't trigger Sycophants.)</p>"
+        + "<div class=\"turnsection\"><div class=\"turnlabel\">1 &middot; Which Outrage?</div><div class=\"brseg brseg3\">" + ["materials", "fuel", "weapons"].map(option).join("") + "</div>"
+        + "<div class=\"brseg brseg3 mt-1\">" + ["relics", "psionics"].map(option).join("") + "</div>"
+        + "<p class=\"small text-secondary mt-1 mb-0\">You discard all your resources and Guild cards of that type (except cards that say to keep them).</p></div>"
+        + (resource != null ? "<div class=\"turnsection\"><div class=\"turnlabel\">2 &middot; Where do the 2 ships go?</div>"
+            + getPlanetChoicesHtml(getPlanetsOfType(resource), id => "applyOverlordSetup(" + player.number + ", '" + resource + "', '" + id + "')") + "</div>" : "")
+        + "<button type=\"button\" class=\"btn btn-outline-secondary w-100 mt-2\" id=\"overlordSkip\" onclick=\"finishSetupStep()\">Skip: no Outrage</button>";
+    document.getElementById("guildTitle").innerHTML = "Overlord setup";
+    const header = document.querySelector("#guildModal .modal-header");
+    header.classList.remove("playerbanner1", "playerbanner2", "playerbanner3", "playerbanner4");
+    header.classList.add("playerbanner" + getPlayerColour(player));
+    document.getElementById("guildBody").innerHTML = html;
+    const modal = document.getElementById("guildModal");
+    if (!modal.classList.contains("show")) { showLockedModal(modal); }
+}
+
+function applyOverlordSetup(number, resource, id) {
+    const player = getPlayer(number);
+    noSycophants = true;
+    provokeOutrage(player, resource);
+    noSycophants = false;
+    addShips(id, number, Math.min(2, getShipSupply(player)));
+    syncPanelFromBoard(player);
+    showMessageToast("Overlord setup", "You Provoked " + preludeResourceNames[resource] + " Outrage and placed 2 ships at " + getSystemName(id) + ".");
+    finishSetupStep();
 }
 
 function finishSetupStep() {
@@ -242,6 +290,27 @@ function applyFateSetupsToBoard(act) {
             if (controls) { peace.push(cluster); }
         });
         lines.push("a Ceasefire on each cluster: " + (peace.length > 0 ? "Peace in cluster" + (peace.length == 1 ? " " : "s ") + peace.join(", ") + ", War elsewhere" : "War in all of them"));
+    }
+    // A bot Overlord with no Outrage Provokes it once, to place 2 ships at a planet of that type
+    // (#292). The type that costs it least; not Sycophants as well
+    const overlord = players.find(player => hasFate(player, 17));
+    // A human Overlord chooses in a window after this one (mock-up M3)
+    if (act == 3 && overlord != null && overlord.isHuman && (overlord.outraged || []).length == 0) {
+        campaign.setupSteps = (campaign.setupSteps || []).concat({ kind: "overlordOutrage", player: overlord.number });
+        lines.push("Player " + overlord.number + " may Provoke Outrage to place 2 ships, after this window");
+    }
+    if (act == 3 && overlord != null && !overlord.isHuman && (overlord.outraged || []).length == 0) {
+        const resource = preludeResources.slice().sort((a, b) => getOutrageTypeCount(overlord, a) - getOutrageTypeCount(overlord, b)
+            || getSystemIds().filter(id => isPlanet(id) && getPlanetResource(id) == b).length - getSystemIds().filter(id => isPlanet(id) && getPlanetResource(id) == a).length)[0];
+        noSycophants = true;
+        provokeOutrage(overlord, resource);
+        noSycophants = false;
+        const planets = getSystemIds().filter(id => isPlanet(id) && getPlanetResource(id) == resource);
+        const n = overlord.number;
+        const rivals = id => players.filter(other => other !== overlord).reduce((total, other) => total + getShips(id, other.number).fresh, 0) + getImperial(id).fresh;
+        const where = planets.sort((a, b) => (Number(getShips(b, n).fresh + 2 > rivals(b)) - Number(getShips(a, n).fresh + 2 > rivals(a))) || rivals(a) - rivals(b))[0];
+        if (where != null) { addShips(where, n, Math.min(2, getShipSupply(overlord))); syncPanelFromBoard(overlord); }
+        lines.push("Player " + n + " Provokes " + preludeResourceNames[resource] + " Outrage" + (where != null ? " and places 2 ships at " + getSystemShortName(where) : ""));
     }
     // The Gate Wraith: the Twisted Passage, and its first Passage (campaign/gatewraith.js)
     if (act == 3) { lines.push(...setUpTwistedPassage()); }

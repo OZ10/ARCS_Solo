@@ -75,7 +75,7 @@ function showGainMonopolies() {
             : "Stays in the supply" + (row.held.length > 0 ? "<small class=\"d-block text-secondary\">no one has more than half</small>" : "");
         return "<tr><td class=\"res\">" + getGameIcon(row.resource) + "</td><td><b>" + preludeResourceNames[row.resource] + "</b><small class=\"d-block text-secondary\">" + row.inPlay + " in play &middot; " + held + "</small></td><td class=\"text-end\">" + result + "</td></tr>";
     }).join("");
-    showCampaignWindow("Edicts: Gain Monopolies", "<div class=\"turnsection\"><div class=\"turnlabel\">Gain Monopolies (20)</div>"
+    showCampaignWindow("Edict: Gain Monopolies", "<div class=\"turnsection\"><div class=\"turnlabel\">Gain Monopolies (20)</div>"
         + "<p class=\"small mb-2\">A player with more than half of a resource type in play takes its Monopoly. Worked out from the panels:</p>"
         + "<table class=\"montable\">" + rows + "</table><div class=\"cardpicknote\">Move each Monopoly card (with its resource supply) as shown.</div></div>"
         + "<button type=\"button\" class=\"btn btn-primary w-100 mt-1\" onclick=\"applyGainMonopolies()\">OK</button>", null, true);

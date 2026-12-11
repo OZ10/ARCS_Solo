@@ -148,7 +148,17 @@ const fateDeckCards = [
         { code: "F14 06", crisis: "The player with the least Power gains Psionics up to their number of empty resource slots. Discard this card." }),
     new CourtCard(360, "Feast Day", "vox", null, 0,
         "While this is in the Court, players can't harm each other in Fiefs. When Secured: You may replace 1 Rival city that has a Seat with a Loyal city. Bury this card.",
-        { code: "F16 13", crisis: "Scrap this card and the agents on it." })
+        { code: "F16 13", crisis: "Scrap this card and the agents on it." }),
+    // Act III setups' Vox cards (#291)
+    new CourtCard(361, "Seek the Portal", "vox", null, 0,
+        "When Secured: If you control the Portal token, scrap any number of any ships in its system. Gain 2 Power per ship scrapped. Shuffle this card into the Court deck.",
+        { code: "F9 09", crisis: "In turn order, each player must scrap 1 Loyal ship on the map." }),
+    new CourtCard(362, "Passage Storms", "vox", null, 0,
+        "When Drawn: The player with initiative attaches this to a card in the Court. When Secured: Move any number of times from the Twisted Passage to any planets. This card remains in the Court.",
+        { code: "F22 06", crisis: "Hit each piece in the Twisted Passage. Place this under the top card of the Court deck." }),
+    new CourtCard(363, "Rumors Spread", "vox", null, 0,
+        "When Secured: You may place an agent on a Rumor token in a system with Loyal pieces. Discard this card.",
+        { code: "F12 09", crisis: "In the rolled cluster, flip all Rumor tokens face up and return all agents on them. If this flipped any Rumors, discard this card." })
 ].concat([1, 2, 3, 4, 5, 6, 7, 8, 9].map(number => new CourtCard(350 + number, "Faithful card " + number, "vox", null, 0,
     "A Faithful action card (Faithful Cards). When Secured: Draw it into your hand.", { code: "F8 " + String(number + 3).padStart(2, "0"), faithful: number })));
 
@@ -230,7 +240,21 @@ const resolutionDecks = {
 };
 
 // Cards a Fate's setup shuffles into the Court deck
-const setupDecks = { 7: { 2: [[343, 1]] } };
+// Act III (#291): the Pathfinder's first Seek the Portal and the Redeemer's Relic Fence and Gate Wraith's
+// Passage Storms on top of the deck, the Pirate's 2 Rumors Spread shuffled in, and the Conspirator's own
+// Farseers (held, so the Court's copy stays free)
+const setupDecks = { 7: { 2: [[343, 1]] }, 9: { 3: [[361, 1]] }, 12: { 3: [[363, 2]] }, 19: { 3: [[24, 1]] }, 22: { 3: [[362, 1]] }, 23: { 3: [[17, 1]] } };
+const seekThePortal = 361;
+
+function addSeekThePortal() {
+    // Use the Portal (the Pathfinder's Pilgrims): one of the 2 Seek the Portal cards tucked under Pilgrims
+    // goes on top of the Court deck
+    const deck = getCourtDeck();
+    const added = deck.changes.filter(change => change.number == seekThePortal && change.from == "Use the Portal").length;
+    if (added >= 2) { return; }
+    deck.changes.push({ number: seekThePortal, copies: 1, from: "Use the Portal" });
+    SaveAllSettings();
+}
 
 // The "A" Fates' Act II Resolution cards (Act I's are in fatebots.js fateRules)
 const actTwoResolutions = {
@@ -354,18 +378,27 @@ function noteCourtDiscards() {
 }
 
 function giveMissedSetupCards() {
-    // Games set up in Act II before the app gave the Act II setups' Fate Guild cards (Spore Ships,
-    // #284): once
-    if (campaign.act != 2 || campaign.fatesApplied !== 2 || campaign.setupCardsGiven === 2) { return; }
-    campaign.setupCardsGiven = 2;
+    // Games set up in Act II or III before the app gave those setups' Fate Guild cards (Spore Ships, #284;
+    // Sycophants and the Act III ones, #291), and their Court deck cards: once
+    const act = campaign.act;
+    // The Act III Fates' Edicts (#292), for games set up before: once. Not their setup Outrage, which
+    // would discard what's been gained since
+    if (act >= 2 && campaign.fatesApplied === act && campaign.fateEdictsGiven !== act) {
+        campaign.fateEdictsGiven = act;
+        campaign.edicts = campaign.edicts || [];
+        players.forEach(player => ((laterFateEdicts[act] || {})[getFateNumber(player)] || []).forEach(number => { if (!campaign.edicts.includes(number)) { campaign.edicts.push(number); } }));
+    }
+    if (act < 2 || campaign.fatesApplied !== act || campaign.setupCardsGiven === act) { return; }
+    campaign.setupCardsGiven = act;
     players.forEach(player => {
         const state = getCampaignPlayer(player);
         if (state == null) { return; }
-        const missing = (actTwoSetupCards[state.fate] || []).filter(number => !(player.guildCards || []).includes(number));
+        const missing = (setupCardsByAct[act][state.fate] || []).filter(number => !(player.guildCards || []).includes(number));
         if (missing.length == 0) { return; }
         player.guildCards = (player.guildCards || []).concat(missing);
         showGuildCardsRow(player);
     });
+    applySetupDeck(act);
 }
 
 function noteSecuredVox(entry, player) {
@@ -459,7 +492,7 @@ function getIntermissionDeckHtml() {
     }).join("");
     return "<div class=\"turnsection\"><div class=\"turnlabel\">B &middot; The Court deck</div>"
         + "<div class=\"small text-secondary mb-1\">The app keeps the Court deck, so it can offer the right cards when the Court refills. The Resolutions change it:</div>"
-        + players_ + "<small class=\"text-secondary d-block mt-1\">Changes with each objective you tick above.</small>"
+        + players_ + "<small class=\"text-secondary d-block mt-1\">Changes with each objective set to Completed or Failed above.</small>"
         + "<div class=\"turnlabel mt-3\">Scrap the Court discard pile</div>"
         + "<div class=\"small text-secondary mb-1\">Which cards are in it? The app ticked the ones it saw discarded. Tick any others, then put them all back in the box.</div>"
         + (rows || "<div class=\"small text-secondary\">Every Court card is in the market or held.</div>")
