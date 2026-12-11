@@ -344,6 +344,13 @@ registerCampaignHook("courtPool", () => getDeckNumbers().map(getCourtCard)
     // Lore cards no one holds (courtcards.js)
     .concat(loreCards.filter(lore => !players.some(player => (player.lore || []).includes(lore.number))).map(lore => getLoreCourtCard(loreCourtBase + lore.number))));
 
+registerCampaignHook("courtCardUnheld", card => {
+    // The + list on a player panel (panel.js): a copy in the Court deck that no one holds. Cards
+    // outside the deck, such as a Fate's setup cards, are left to panel.js
+    if (getDeckCount(card.number) == 0) { return undefined; }
+    return getHeldCount(card.number) < getDeckCount(card.number);
+});
+
 registerCampaignHook("courtCardFree", card => {
     // A copy left to add to the market: not already there, and not all held (market.js)
     if (card.type == "lore") { return undefined; }

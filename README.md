@@ -121,7 +121,7 @@ The sections below explain each part in detail.
   A closed section opens when the app changes it, such as after a battle or scoring.
 - **Tiles:** each panel has **−** and **+** tiles for resources, Captives, Trophies, Power, ships and starports on the board, and cities on each planet type. Resources and cities show only an icon, after the game's tokens, and the ambitions in the top bar use the same ones. Bots use them to make their choices, and they're filled in for you when the app knows what happened. Ships, starports and cities follow the app's board, so correct those with **Check the board** in **Options**: a change on the tile alone is replaced the next time the board changes.
 - **Outrage:** under the tiles, the resources that player is Outraged in are marked red. It's filled in when a city is destroyed or Outrage Spreads is played, and you can tap one to mark or clear it. A bot won't spend an Outraged resource in its prelude.
-- **Guild row:** the Guild cards each player holds. Tap **+** to add one, or tap a card to read it or remove it.
+- **Guild row:** the Guild cards each player holds. Tap **+** to add one: it lists every Guild card in the Court's deck that no one holds (and, for a bot, the Vox cards). Or tap a card to read it or remove it.
 - **Footer:** **Undo**, **Next turn** and **Next round**, with the cards played this turn listed above them.
 - **System names:** systems are named as on the board: **1 Gate**, and planets by their cluster number and ID symbol (▲, ☾ or ⬢), then their type, such as **3 ⬢** Weapon.
 
