@@ -135,6 +135,15 @@ function isWinningAnAmbition(player) {
 
 registerCampaignHook("courtCard", number => fateGuildCards.find(card => card.number == number));
 
+// The + list on a player panel (panel.js): its Fate's own setup Guild cards, to put back one the app
+// missed (#291)
+registerCampaignHook("addableGuildCards", player => {
+    const fate = getFateNumber(player);
+    if (fate == null) { return undefined; }
+    const numbers = [2, 3].flatMap(act => setupCardsByAct[act][fate] || []).concat((fateRules[fate] || {}).cards || []);
+    return fateGuildCards.filter(card => numbers.includes(card.number));
+});
+
 // Setup: each Fate's starting cards and Edicts (called when the Fates are revealed)
 
 function applyFateSetups(act) {
@@ -152,6 +161,7 @@ function applyFateSetups(act) {
             (setupCardsByAct[act][state.fate] || []).forEach(number => { if (!player.guildCards.includes(number)) { player.guildCards.push(number); } });
             showGuildCardsRow(player);
             campaign.setupCardsGiven = act;
+            campaign.setupCardsRechecked = act;
         }
         // Act III setups' Outrage (#292): the Redeemer's Relics, the Guardian's Fuel and Material,
         // discarding those resources and Guild cards. Once

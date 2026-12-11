@@ -388,8 +388,10 @@ function giveMissedSetupCards() {
         campaign.edicts = campaign.edicts || [];
         players.forEach(player => ((laterFateEdicts[act] || {})[getFateNumber(player)] || []).forEach(number => { if (!campaign.edicts.includes(number)) { campaign.edicts.push(number); } }));
     }
-    if (act < 2 || campaign.fatesApplied !== act || campaign.setupCardsGiven === act) { return; }
+    // Act III games are checked once more (#291, 2026-12-11: an Overlord still lacked Sycophants)
+    if (act < 2 || campaign.fatesApplied !== act || (campaign.setupCardsGiven === act && (act < 3 || campaign.setupCardsRechecked === act))) { return; }
     campaign.setupCardsGiven = act;
+    campaign.setupCardsRechecked = act;
     players.forEach(player => {
         const state = getCampaignPlayer(player);
         if (state == null) { return; }

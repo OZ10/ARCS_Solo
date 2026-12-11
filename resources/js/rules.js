@@ -166,6 +166,9 @@ const preludeAmbitions = { materials: "tycoon", fuel: "tycoon", relics: "keeper"
 // at most this many of each a turn, and only while it can spare them
 const maxPreludePerResource = 1;
 const preludeMost = { builds: 3, moves: 3, psionics: 3 };
+// With every resource slot full, a bot spends what it holds beyond what keeps its place in the
+// ambition the resource counts for, or what no ambition needs (the user, 2026-12-11, #293)
+const preludeFullSlots = { spendSurplus: true };
 
 // A bot keeps a resource it could use to chase an ambition: when spending one would cost it a
 // place, or this many more would gain it one
@@ -269,6 +272,24 @@ const turnPlanWeights = {
     variation: 1            // + up to this much at random per action, set once a turn
 };
 const planImpossible = -100;
+
+// #294 (the user's Action Priority Review): among the actions it can and should take, in this order.
+// 1: anything that brings an ambition place (first or second) or its Fate's objective closer; then
+// Secure; Battle at good odds; Tax with room and a use for the resource; Move with a purpose; Influence
+// last. Build between Tax and Move, Repair just before Influence (the user, 2026-12-11)
+const actionPriority = {
+    on: true,
+    order: { secure: 4, battle: 3, tax: 2, build: 1.5, move: 1, repair: 0.5, influence: 0 },
+    ambition: 3,            // + it brings an ambition place or its Fate's objective closer
+    useless: -2,            // + a Tax with no use for the resource, a Move with no purpose
+    // + a Build or Repair the board calls for (the user): short of ships, resource slots full or
+    // nearly (a city), near the city bonus, Warlord declared with its pieces damaged (easy Trophies)
+    situation: 2,
+    // The situations added after the first measurement (the user, 2026-12-11)
+    extras: true,
+    // An Aggression card's Battle, on top (the user: Aggression cards are for being aggressive)
+    aggression: 4
+};
 
 // Who a bot would rather Battle (see getBattleTarget). These could also become part of the bot
 // personalities (#71)

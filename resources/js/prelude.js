@@ -133,6 +133,23 @@ function canSpareResource(player, resource, spent = 0) {
     return !isAmbitionInReach(player, ambition, spent);
 }
 
+function canSpareWhenSlotsFull(player, resource, spent = 0) {
+    // Every resource slot full (the user, 2026-12-11, #293): a resource no ambition needs, or one more
+    // than keeps its place in the ambition it counts for. An undeclared ambition only counts with a card
+    // in its hand to declare it. Not whether one more could gain a place: with no room, it can't
+    if (runCampaignHook("keepsResource", player, resource) === true) { return false; }
+    if (isOutrageComing(player, resource)) { return true; }
+    const ambition = preludeAmbitions[resource];
+    if (ambition == null || !isAmbitionInPlay(ambition)) { return true; }
+    if (!declaredAmbitions.includes(ambition) && !holdsAmbitionCard(player, ambition)) { return true; }
+    const own = Math.max(ambitionResources[ambition](player) - spent, 0);
+    // Winning or possibly winning it (first, or tied first): kept if spending one drops it behind the
+    // best Rival, from their public counts
+    const best = Math.max(0, ...players.filter(other => other !== player).map(other => ambitionResources[ambition](other)));
+    if (own >= best && own - 1 < best) { return false; }
+    return own > 0 && getAmbitionPlacePoints(player, ambition, own - 1) >= getAmbitionPlacePoints(player, ambition, own);
+}
+
 function getLeadRisk(player, resource, spent) {
     // When it's first (or tied first) in an ambition this resource counts for, the Rival who could
     // catch it on their next turn if it spends this many: what they hold, plus a city of that
@@ -352,6 +369,8 @@ function getPreludeOffers(player) {
 
     // What it keeps because a Rival could catch it in an ambition, and why: shown in the window
     const keeps = [];
+    // No room for anything it gains (#293): it spends more freely
+    const slotsFull = preludeFullSlots.spendSurplus && getEmptySlots(player) == 0;
     // vital: a very useful spend (a Move to its battle or to defend a city, a city, a Secure that
     // captures Rival agents, a Battle at good odds), which only has to keep its place now (#203)
     const payFor = (resource, vital = false) => {
@@ -371,7 +390,9 @@ function getPreludeOffers(player) {
             if (risk != null && !keeps.includes(risk.why)) { keeps.push(risk.why); }
             return risk == null;
         };
-        const spare = other => canSpareResource(player, other, spentFor(other)) && !couldScoreFromHand(player, other) && safeLead(other);
+        // Every slot full: what's more than it needs goes (canSpareWhenSlotsFull). A Rival who could
+        // catch it still keeps it (safeLead)
+        const spare = other => (slotsFull ? canSpareWhenSlotsFull(player, other, spentFor(other)) : canSpareResource(player, other, spentFor(other)) && !couldScoreFromHand(player, other)) && safeLead(other);
         if (available[resource] > 0 && spare(resource) && (!outraged || hasLoyal)) { return resource; }
         if (!hasLoyal) { return null; }
         return preludeResources.filter(other => other != resource && available[other] > 0 && spare(other))

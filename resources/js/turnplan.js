@@ -349,6 +349,12 @@ function getWantedCardResource(player) {
     return (best == null) ? null : best;
 }
 
+function getThreatenedBuildings(player) {
+    // #294: its buildings a Rival fleet could reach this turn with more fresh ships than it has there
+    const reach = getRivalReach(player);
+    return getBoardBuildings(player.number).filter(building => (reach[building.system] || 0) > getShips(building.system, player.number).fresh);
+}
+
 function getActionPlanScore(player, action, focus) {
     // How much the bot wants this action, and why. A score of planImpossible means it can't or
     // shouldn't do it at all. If the player said it can, their answer stands, as they can see
@@ -358,6 +364,8 @@ function getActionPlanScore(player, action, focus) {
     const isLastCard = getUnplayedCards(player.cards).length == 0;
     let score = weights[action];
     let reason = "";
+    // #294: whether it brings an ambition place closer, or is of no use (actionPriority)
+    let helps = false, useless = false, clearBlight = false, moveForBattle = false, situation = false;
 
     switch (action) {
         case "move": {
@@ -370,6 +378,13 @@ function getActionPlanScore(player, action, focus) {
             const best = getNextBoardMove(player);
             // Spreading out counts for less than a battle, a defence, a Rival's city or a build
             if (best != null) { score += /^to spread/.test(best.why) ? weights.moveUseful / 2 : weights.moveUseful; reason = getMoveWhy(best); }
+            // A Move with no purpose on the board, and no goal (#294)
+            useless = goal == null && best == null;
+            // A Move into position for its Battle ranks with the Battle (#294), an ambition's too
+            moveForBattle = best != null && best.why == "to battle";
+            if (moveForBattle) { helps = chasing("warlord") || chasing("tyrant"); }
+            // #294 extras: defending or guarding its buildings, or sheltering from a Rival fleet
+            situation = actionPriority.extras && best != null && /^to (defend|guard|hold|shelter)/.test(best.why);
             break;
         }
 
@@ -390,11 +405,18 @@ function getActionPlanScore(player, action, focus) {
             // Early in each Act, or on its own buildings, clearing the Blight it can reach is worth a Battle (the user, 2026-11-27)
             if (campaignMode && player.campaignTarget && player.campaignTarget.kind == "blight" && ["clear", "threat"].includes(player.campaignTarget.reason)) {
                 score += weights.battleClearBlight;
+                clearBlight = true;
                 const at = player.campaignTarget.system != null ? " at " + getSystemShortName(player.campaignTarget.system) : "";
                 reason = player.campaignTarget.reason == "threat" ? "to clear the Blight on its buildings" + at : "to clear the Blight" + at + ", to build there";
             }
             if (chasing("warlord")) { score += weights.battleWarlord; reason = "chasing Warlord"; }
             else if (chasing("tyrant")) { score += weights.battleTyrant; reason = "chasing Tyrant"; }
+            helps = chasing("warlord") || chasing("tyrant");
+            // #294 extras: raiding a resource it's chasing, or slowing a leader close to winning
+            if (actionPriority.on && actionPriority.extras && !helps && !player.campaignTarget) {
+                const useful = getUsefulRivalBattle(player);
+                helps = useful != null && (/which it's chasing$/.test(useful.reason) || (/slow the leader/.test(useful.reason) && isLeaderNearTarget(useful.rival)));
+            }
             if (hasManyShips(player)) { score += weights.battleManyShips; if (reason == "") { reason = "lots of ships on the board"; } }
             // Because it can: a fleet big enough for the Battle actions it has (#125), or its last card
             if (hasAttackFleet(player)) {
@@ -413,7 +435,21 @@ function getActionPlanScore(player, action, focus) {
             // With the market entered, it knows whether there's anything it can secure
             if (isMarketKnown() && getCardsToSecure(player).length == 0 && action != focus) { return { score: planImpossible }; }
             if (isLastCard) { score += weights.secureLastCard; }
-            if (getWantedCardResource(player) != null) { score += weights.secureWanted; }
+            if (getWantedCardResource(player) != null) {
+                score += weights.secureWanted;
+                // #294: an ambition only when the card it would secure gives that resource (not the
+                // Imperial Council ahead of a Battle for Warlord, #287's R2T4). Unknown market: it may
+                const top = isMarketKnown() ? getCardsToSecure(player)[0] : null;
+                const card = top != null ? getCourtCard(top.number) : null;
+                helps = !isMarketKnown() || (card != null && card.resource == getWantedCardResource(player));
+            }
+            // #294 extras: capturing Rival agents while chasing Tyrant; securing a card Rivals have
+            // agents on, before one of them does (agents on the Court are public)
+            if (actionPriority.extras && isMarketKnown()) {
+                const securable = getCardsToSecure(player);
+                if (chasing("tyrant") && securable.some(entry => getRivalAgents(entry, player).some(agents => agents > 0))) { helps = true; }
+                situation = securable.some(entry => getRivalAgents(entry, player).some(agents => agents > 0));
+            }
             break;
 
         case "influence":
@@ -423,12 +459,14 @@ function getActionPlanScore(player, action, focus) {
             // No agents left (#123): never, even for the card's own action (the user, #226)
             if (hasNoAgents(player)) { return { score: planImpossible }; }
             if (getWantedCardResource(player) != null) { score += weights.influenceWanted; }
+            // #294: no extra for Influence. Measured (2026-12-11), evening the count on a card a Rival
+            // could secure, or one more agent for the lead, lifted Influence back up by 2-5 points
             break;
 
         case "tax": {
             const targets = getCitiesToTax(player);
             // Only with a Rival city it can tax and capture from (#255)
-            if (chasing("tyrant") && !(player.noTax || []).includes("TYRANT") && getCaptureTaxCities(player).length > 0) { score += weights.taxTyrant; reason = rivalTaxReason; break; }
+            if (chasing("tyrant") && !(player.noTax || []).includes("TYRANT") && getCaptureTaxCities(player).length > 0) { score += weights.taxTyrant; reason = rivalTaxReason; helps = true; break; }
             // No room for the resource, even if it played the card for Tax (#187): unless it's one it's
             // chasing an ambition with, replacing one it isn't (#255, the user)
             if (getEmptySlots(player) == 0) {
@@ -445,6 +483,15 @@ function getActionPlanScore(player, action, focus) {
                 score += weights.taxForPlan;
                 if (reason == "") { reason = getTaxPlanReason(targets[0]); }
             }
+            // #294: a resource it's chasing an ambition with brings a place closer. One it has no use
+            // for, its plan doesn't need, and won't carry into the next round (its last cards) is no use
+            if (targets.length > 0) {
+                const need = getResourceNeed(player, targets[0]);
+                // #294 extras: or, on its last cards, an ambition it can declare next round from its hand
+                const ambition = preludeAmbitions[targets[0]];
+                helps = need >= 2 || (actionPriority.extras && getUnplayedCards(player.cards).length <= 1 && ambition != null && holdsAmbitionCard(player, ambition));
+                useless = !helps && need == 0 && getTaxPlanNeed(player, targets[0]) == 0 && getUnplayedCards(player.cards).length > 1;
+            }
             break;
         }
 
@@ -460,6 +507,17 @@ function getActionPlanScore(player, action, focus) {
             if (planned != null && planned.kind == "city" && getEmptySlots(player) <= 1) { score += weights.buildSlots; if (reason == "") { reason = "its resource slots are nearly full, and a city opens another"; } }
             const rivalShips = Math.max(0, ...players.filter(other => other !== player).map(other => getBoardShips(other.number)));
             if (rivalShips >= getBoardShips(player.number) + 3) { score += weights.buildDefend; if (reason == "") { reason = "Rivals have more ships: it needs to defend"; } }
+            // #294 (the user): short of ships (a ship), slots full or nearly (a city), near the city bonus
+            // (a city). A city on a planet of a resource it's chasing an ambition with brings a place closer
+            {
+                // A city on its Flagship opens a slot too (campaign/flagships.js)
+                const city = planned != null && (planned.kind == "city" || (planned.kind == "flagshipPiece" && planned.build == "city")), ship = planned == null || planned.kind == "ship";
+                // Extras: a first starport, or ships while a Rival fleet in reach outnumbers its ships at a building
+                const starport = planned != null && planned.kind == "starport" && getBoardBuildings(player.number, "starport").length == 0;
+                situation = (ship && (player.shipsBoardValue < getShipTarget(player) || rivalShips >= getBoardShips(player.number) + 3 || (actionPriority.extras && getThreatenedBuildings(player).length > 0)))
+                    || (city && (getEmptySlots(player) <= 1 || isNearCityBonus(player))) || (actionPriority.extras && starport);
+                helps = city && planned.system != null && isPlanet(planned.system) && getResourceNeed(player, getPlanetResource(planned.system)) >= 2;
+            }
             break;
 
         case "repair": {
@@ -478,6 +536,11 @@ function getActionPlanScore(player, action, focus) {
             else if (player.shipsBoardValue < fewShipsOnBoard) { reason = "damaged ships first: it's short of them"; }
             else if (player.shipsBoardValue >= manyShipsOnBoard) { reason = "only if there's nothing better: it has plenty of ships"; }
             else { reason = "if anything's damaged: ships first, or a city with no ships guarding it"; }
+            // #294 (the user): Warlord declared (its damaged pieces are easy Trophies), short of ships,
+            // or a damaged city of a resource it's chasing an ambition with
+            // Extra: a damaged building of its a Rival fleet in reach could finish off
+            situation = declaredAmbitions.includes("warlord") || player.shipsBoardValue < getShipTarget(player) || city != null
+                || (actionPriority.extras && getThreatenedBuildings(player).some(building => building.damaged));
             break;
         }
 
@@ -486,7 +549,14 @@ function getActionPlanScore(player, action, focus) {
     }
 
     // A Leader that improves this action when it Copies or Pivots (leaderrules.js)
-    score += getLeaderPlanBonus(player, action);
+    const leaderBonus = getLeaderPlanBonus(player, action);
+    score += leaderBonus;
+    // #294 (the user's order): what it can and should do, scored by that order instead. Clearing the
+    // Blight early in an Act (a campaign) still counts
+    if (actionPriority.on) {
+        score = (actionPriority.order[moveForBattle ? "battle" : action] || 0) + leaderBonus + (helps ? actionPriority.ambition : 0) + (useless ? actionPriority.useless : 0)
+            + (situation ? actionPriority.situation : 0) + (clearBlight ? weights.battleClearBlight : 0);
+    }
 
     // What the player said it can do, in the Yes/No questions
     if (action == focus) { score += weights.focus; reason = (action == "move" && player.moveGoal != null) ? player.moveGoal : (player.focusReason || "the board shows it can"); }
@@ -495,6 +565,8 @@ function getActionPlanScore(player, action, focus) {
     if (steer != null) {
         if (steer.avoid && action != focus) { return { score: planImpossible }; }
         score += steer.add || 0;
+        // #294: what its Fate wants this Act brings its objective closer, as an ambition does
+        if (actionPriority.on && (steer.add || 0) > 0 && !helps) { score += actionPriority.ambition; }
         if (steer.reason && action != focus) { reason = steer.reason; }
     }
     return { score: score, reason: reason, tag: (steer != null && action != focus) ? (steer.tag || "") : "" };
@@ -536,6 +608,9 @@ function getTurnPlan(player) {
     const available = play.actions.split(",").concat(preludeSpent.some(offer => offer.converts) ? ["battle"] : []);
     const scores = {};
     available.forEach(action => { scores[action] = getActionPlanScore(player, action, focus); });
+    // #294 (the user, 2026-12-11): an Aggression card is for being aggressive. Its first Battle comes
+    // first, before a Move to defend or a Secure, even when it played the card for another action
+    const aggression = actionPriority.on && play.actions.split(",").includes("battle") ? actionPriority.aggression : 0;
     // No more Moves than the board has useful ones, never back the way it came (#197). A Move to
     // set up a Battle is added later if it needs one
     const usefulMoves = available.includes("move") ? getUsefulMoveCount(player) : 0;
@@ -545,11 +620,18 @@ function getTurnPlan(player) {
     // An Aggression card is for fighting (#287, the user): what it was played for counts once, so a
     // Battle it can fight comes before a second Move or Secure (the user's save: two Moves, no Battle)
     const focusOnce = available.includes("battle") && focus != "battle" && scores.battle != null && scores.battle.score > planImpossible;
+    // #294: its Battle needs a Move first, its fleet not yet where the Rival is
+    const battleTarget = actionPriority.on && available.includes("move") && available.includes("battle") ? getBattleTarget(player) : null;
+    const battleNeedsMove = battleTarget != null && typeof battleTarget.player.number == "number" && getBattleSystem(player, battleTarget.player.number) == null;
     while (actionsLeft > 0) {
         const value = action => scores[action].score + player.planVariation[action]
+            + (action == "battle" && !chosen.some(pick => pick.action == "battle") ? aggression : 0)
             - (focusOnce && action == focus && chosen.some(pick => pick.action == action) ? turnPlanWeights.focus : 0)
             - (action == "battle" && repeatBattle ? 0 : chosen.filter(pick => pick.action == action).length * turnPlanWeights.repeat)
-            + (action == "move" && chosen.some(pick => pick.action == "battle") && !chosen.some(pick => pick.action == "move") ? turnPlanWeights.moveForBattle : 0);
+            + (action == "move" && chosen.some(pick => pick.action == "battle") && !chosen.some(pick => pick.action == "move")
+                // #294: the Move into position ranks with the Battle it sets up
+                // If the Battle can't happen without it (no fleet there yet), it comes next, before anything else
+                ? (actionPriority.on && scores.battle != null ? Math.max(scores.battle.score - scores.move.score, turnPlanWeights.moveForBattle) + (battleNeedsMove ? turnPlanWeights.focus : 0) : turnPlanWeights.moveForBattle) : 0);
         // No more Taxes than it has cities to tax, unless it's taxing Rivals to capture
         // Taxing Rivals to capture: once for each of their cities it can reach (#255)
         const canTaxAgain = scores.tax == null || canTaxCityAgain(player)
