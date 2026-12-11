@@ -48,7 +48,9 @@ function findSpecialTargetSystem(player, option) {
     const own = id => option.kind == "blight" && getBuildings(id, player.number).length > 0 ? 1 : 0;
     // Clearing the Blight to build there: a planet, as no one builds in a gate (#256)
     // A planet with room to build (#259)
-    const isTarget = id => isSpecialTargetIn(id, option) && !(option.kind == "blight" && option.reason == "clear" && (isGate(id) || getEmptySlotCount(id) == 0));
+    // Blight threatening its buildings: only where its own buildings are, never a Rival's city (#295)
+    const isTarget = id => isSpecialTargetIn(id, option) && !(option.kind == "blight" && option.reason == "clear" && (isGate(id) || getEmptySlotCount(id) == 0))
+        && !(option.kind == "blight" && option.reason == "threat" && own(id) == 0);
     const here = getSystemIds().filter(id => isTarget(id) && getShips(id, player.number).fresh >= getSpecialTargetNeeded(id, option))
         .sort((a, b) => own(b) - own(a) || getShips(b, player.number).fresh - getShips(a, player.number).fresh)[0];
     if (here != null) { return here; }
