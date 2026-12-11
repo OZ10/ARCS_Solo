@@ -586,7 +586,7 @@ function findCardToPlay(cards, actionToPlay) {
 
         if (skipLead || canSurpass(currentPlayer, playedCardList[0], cards, actionToPlay) == false) {
             if (claim(currentPlayer, pivotCards, actionToPlay) == false) {
-                if (skipLead || canCopy(currentPlayer, playedCardList[0], cards, actionToPlay) == false) {
+                if (skipLead || canCopy(currentPlayer, playedCardList[0], cards, actionToPlay, pivotCards) == false) {
                     pivot(currentPlayer, pivotCards, actionToPlay);
                 }
             }
@@ -859,7 +859,7 @@ function canSurpass(player, playedCard, unplayedCards, actionToPlay) {
     return surpass;
 }
 
-function canCopy(player, playedCard, unplayedCards, actionToPlay) {
+function canCopy(player, playedCard, unplayedCards, actionToPlay, pivotCards = null) {
     let copyCards = [];
     let canCopy = false;
 
@@ -874,6 +874,18 @@ function canCopy(player, playedCard, unplayedCards, actionToPlay) {
     // the lead card offers, copy with their lowest card and keep the rest for later
     if (copyCards.length == 0 && actionToPlay != "ANY" && playedCard.actions.includes(actionToPlay)) {
         copyCards = getBotCards(player);
+    }
+
+    // Every card it could pivot with is no use on the board (Construction with nowhere to build and
+    // nothing to repair), but the lead card's actions are: one of those beats none (bots always act, #235)
+    if (copyCards.length == 0 && pivotCards != null && pivotCards.length > 0 && typeof playedCard.actions == "string" && playedCard.actions != "") {
+        const uses = {};
+        const pivotUseless = pivotCards.every(card => getUsefulActionCount(player, card, uses) == 0);
+        if (pivotUseless && getUsefulActionCount(player, { pips: 1, actions: playedCard.actions }, uses) > 0) {
+            const keep = getDeclareKeepCards(player);
+            const spare = getBotCards(player).filter(card => !keep.includes(card));
+            copyCards = spare.length > 0 ? spare : getBotCards(player);
+        }
     }
 
     if (copyCards.length == 0) {
