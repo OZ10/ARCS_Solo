@@ -275,6 +275,8 @@ function scoreRound() {
     // Score the ambitions declared this round before moving on.
     // The next round starts once the scores have been confirmed
     if (declaredAmbitions.length > 0) {
+        // A campaign card used at the start of scoring first, such as The Arbiter (campaignhooks.js)
+        if (runCampaignHook("beforeScoringWindow", showScoringModal) === true) { return; }
         showScoringModal();
     } else {
         startNextRound();

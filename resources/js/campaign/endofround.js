@@ -680,13 +680,19 @@ function startCrises() {
     setRoundEventStep("crises");
     const dice = roundEvent.dice;
     const step = (text, note) => "<label class=\"setstep\"><input class=\"form-check-input\" type=\"checkbox\"><span>" + text + (note ? "<small>" + note + "</small>" : "") + "</span></label>";
-    const vox = courtMarket.map(entry => getCourtCard(entry.number)).filter(card => card != null && card.crisis != null);
+    // Passage Storms has its own step (campaign/gatewraith.js)
+    const vox = courtMarket.map(entry => getCourtCard(entry.number)).filter(card => card != null && card.crisis != null && card.number != passageStormsNumber);
     const fillDice = text => text.replace(/the rolled cluster/g, "cluster " + dice.cluster).replace(/the rolled symbol/g, "the rolled symbol (" + planetSymbols[dice.symbol] + ")");
     // The Blight Crises on the app's board, once (#85 stage 7c): what to change on the table
     // Stone-Speakers' Crises mid-turn are their own (campaign/fatebots.js)
     const key = campaign.act + ":" + roundNumber + ":" + turnNumber + (roundEvent.kind == "stone" ? ":stone" + roundEvent.player.number : "");
     if (campaign.blightCrisis == null || campaign.blightCrisis.key != key) {
-        campaign.blightCrisis = { key: key, systems: applyBlightCrises() };
+        // The Naturalist's Blight Society first: a human Naturalist is asked (campaign/cfates.js)
+        const society = getBlightSocietyChoice();
+        if (society == null) { showBlightSocietyChoice(); return; }
+        campaign.blightCrisis = { key: key, systems: applyBlightCrises(society.systems), society: society };
+        // The Survivalist's Protect Against the Blight: each Blight Crisis at a planet with a Bunker (#292)
+        countBunkerCrises(campaign.blightCrisis.systems.map(item => item.id));
         // Players' Golems flip Awake (the Golems card, Golem Hearth's Crisis)
         if (typeof flipGolemsAwake == "function") { flipGolemsAwake(); }
         // Populist Demands in the Court: the declared ambition marker of highest Power goes back to
@@ -726,6 +732,7 @@ function startCrises() {
         : "<p class=\"small mb-0\">The Blight hits nothing: no ships share a system with it.</p>";
     showCampaignWindow("Crises", "<p class=\"mb-2\">Resolve these in order on the table and tick each one. Dice: " + getDiceHtml(dice) + "</p>"
         + "<div class=\"turnsection\"><div class=\"turnlabel\">1 &middot; Blight Crises</div>"
+        + getBlightSocietyStepHtml(doneStep)
         + "<div class=\"small text-secondary mb-2\">The app has dealt the hits on its board (each fresh Blight 3, each damaged 1; Imperial ships first, then every player's ships there, fresh before damaged). Change the table to match:</div>"
         + blightHtml + "</div>"
         // The Fate cards players hold with a Crisis, by name (#269). Merchant League's the app does
@@ -743,6 +750,8 @@ function startCrises() {
 function finishCrises() {
     // Human players' choices first: Diplomatic Fiasco's discards and Song of Freedom's city (campaign/campvox.js)
     if (!applyHumanCrisisChoices()) { return; }
+    // Passage Storms: hit, then under the top card of the Court deck (campaign/gatewraith.js)
+    finishPassageStormsCrisis();
     // The Court's Vox cards that leave after their Crisis. Council Intrigue's agents go onto the Council
     // (Populist Demands and Song of Freedom stay)
     // Navy Reprisal and Imperial Defectors are buried after theirs (campvox.js)

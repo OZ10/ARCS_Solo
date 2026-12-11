@@ -402,14 +402,20 @@ function confirmScoring() {
     const scored = [...document.querySelectorAll("#scoringList .scoringambition")].map(section => section.dataset.ambition);
     Object.entries(scoredAmbitionReturns).forEach(([ambition, resource]) => {
         if (!scored.includes(ambition)) { return; }
+        // A campaign Fate may keep some (the Survivalist's Vow of Survival: 1 Captive per Bunker)
+        const kept = {};
+        players.forEach(player => { kept[player.number] = runCampaignHook("keptOnReturn", player, resource) || 0; });
         players.forEach(player => {
-            player[resource + "Value"] = 0;
+            player[resource + "Value"] = kept[player.number];
             const input = document.getElementById(resource + "Value_" + player.number);
-            if (input != null) { input.value = 0; }
+            if (input != null) { input.value = kept[player.number]; }
         });
-        returned.push("All " + resource + " returned");
+        returned.push("All " + resource + " returned" + players.filter(player => kept[player.number] > 0).map(player => ", except Player " + player.number + " keeps " + kept[player.number] + " (Vow of Survival)").join(""));
         // Agents held as Captives or Trophies go back to their owners (#123)
-        players.forEach(player => { player[resource == "captives" ? "agentsCaptive" : "agentsTrophy"] = 0; });
+        // (counted on their owners). Any kept stay held: the app doesn't know whose, so it takes them from the owners in turn
+        let stillHeld = Object.values(kept).reduce((total, count) => total + count, 0);
+        const key = resource == "captives" ? "agentsCaptive" : "agentsTrophy";
+        players.forEach(player => { const held = kept[player.number] > 0 ? 0 : Math.min(player[key] || 0, stillHeld); stillHeld -= held; player[key] = held; });
 
         // Cities held as Trophies go back on their owners' boards, which can cover slots again
         if (resource == "trophies") {

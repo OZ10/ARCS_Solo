@@ -307,6 +307,7 @@ const actThreeSteers = {
         extra: player => getConspiracyLine(player),
         table: "<b>Conspiracies:</b> place any Conspiracy token face down, without looking at its colour. <b>Foiling:</b> tap <b>Foil a Conspiracy</b> on its panel." },
     24: { name: "Judge", tieOnly: true,
+        extra: () => getJudgesChosen() != null ? "Judge's Chosen: Player " + getJudgesChosen().number + "." : "",
         notes: ["<b>Chases ties for first</b>: it stops adding to an ambition once it's tied for first, and spends what it has beyond that (Balance the Reach)."],
         table: "<b>The Arbiter:</b> at the start of scoring it may give resources to Rivals to make ties. <b>Judge's Chosen:</b> give it to the Rival with the least Power." }
 };

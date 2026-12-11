@@ -1077,6 +1077,8 @@ function applyBoardStep(player, where) {
         // Fresh and damaged ships (#214)
         // Whether it controls where its ships leave from, before they go (Witnesses, campaign/fateboard.js)
         const controlledFrom = typeof controlsForTokens == "function" && controlsForTokens(player, where.from);
+        // The Gate Wraith: what it Catapults with, before its ships leave (campaign/gatewraith.js)
+        const breakSource = where.breakGate != null && typeof getCatapultSource == "function" ? getCatapultSource(player, where.from) : undefined;
         moveShips(where.from, where.to, player.number, where.count, Math.min(where.damaged || 0, getShips(where.from, player.number).damaged));
         // Imperial ships going with them (#238), as many of those noted as are there
         if (where.imperial != null && getSystem(where.from).imperial != null) {
@@ -1089,7 +1091,7 @@ function applyBoardStep(player, where) {
         // Its campaign tokens that go with its ships, such as Witnesses (campaign/fateboard.js)
         if (typeof carryFateTokens == "function") { carryFateTokens(player, where.from, where.to, controlledFrom); }
         // The Gate Wraith's Catapult into its cluster's gate collapses it (campaign/gatewraith.js)
-        if (where.breakGate != null && typeof breakGate == "function") { where.breakText = breakGate(player, where.from, where.breakGate); }
+        if (where.breakGate != null && typeof breakGate == "function") { where.breakText = breakGate(player, where.from, where.breakGate, breakSource); }
     }
     if (where.kind == "city" || where.kind == "starport") {
         // Cloud Cities: outside the slots, for 1 resource of the planet's type (leaderrules.js)
@@ -1581,6 +1583,11 @@ function prefillBattleFromBoard() {
     battle.impAttDamaged = 0;
     battle.impDefFresh = 0;
     battle.impDefDamaged = 0;
+    // The Judge's ships and a Bunker, in a campaign (campaign/cfates.js)
+    battle.judgeFresh = 0;
+    battle.judgeDamaged = 0;
+    battle.bunkerHits = 0;
+    battle.bunker = null;
     // Predictive Sensors moves from a battle that didn't happen go back (leaderrules.js)
     undoPredictiveSensors();
     const { attacker, defender } = battle;
@@ -1715,6 +1722,8 @@ function applyBattleToBoard(losses) {
     }
     let damaged = battle.damagedBuildings;
     getBuildings(system, defender).forEach(building => { building.damaged = damaged > 0; damaged--; });
+    // The Judge's ships that joined, and a Bunker, in a campaign (campaign/cfates.js)
+    runCampaignHook("battleToBoard", system, losses);
     // A Ceasefire at Peace flips to War, for a Weapon (campaign/fateboard.js)
     if (typeof applyCeasefireAfterBattle == "function" && board.clusterTokens != null) { applyCeasefireAfterBattle(system, battle.attacker); }
     // Quartermaster (Resilient) and Repair Drones repair ships there (leaderrules.js)

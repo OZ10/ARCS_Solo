@@ -28,6 +28,18 @@
 //   declareChoices(player, card)  panel.js showDeclareAmbitionModal: { rows, footer } for its rows
 //   ambitionsShown()              scoring.js updateAmbitionsDisplay: add to the top bar
 //   panelRefreshed(player)        sections.js refreshPanelSections: add to a panel's tiles
+//   keptOnReturn(player, resource) scoring.js confirmScoring: how many Captives or Trophies the player
+//                                 keeps when Tyrant or Warlord returns them (Vow of Survival)
+//   beforeScoringWindow(carryOn)  game.js scoreRound: true means the campaign shows a window first and
+//                                 calls carryOn() to open the scoring window (The Arbiter)
+//   battleExtras(system)          battle.js, boardhuman.js: { judge, bunker } in the battle system
+//                                 (the Judge's ships with Judge's Chosen, a Survivalist's Bunker)
+//   battleBoxes()                 battle.js updateBattleCounts: fill the Battle window's campaign boxes
+//   battleResultsHtml(losses)     battle.js showBattleResults: more result lines, as html
+//   battleToBoard(system, losses) boardbot.js applyBattleToBoard: the campaign's pieces in the battle
+//   afterSecure(player, card)     market.js secureMarketCard: after a card is secured (the Conspirator)
+//   attachedStays(player, entry, number) market.js takeAttachedCards: true if an attached card stays
+//                                 in the Court and the campaign carries it out (Passage Storms)
 //
 // One runs in every game, so the campaign can tidy up after itself:
 //   modeChanged()                 game.js setupGame and on start: a game has started or loaded,
