@@ -9,8 +9,60 @@ const rivalTaxReason = "a Rival's city, to capture";
 function getTaxTargets(player) {
     // The resources it has cities on, the one it needs most first. A gate city counts for each of its
     // types (Gate Stations)
+    // Then what its plan needs next (#293): an ambition it's chasing still comes first
+    const value = resource => getResourceNeed(player, resource) * turnPlanWeights.taxPerNeed + getTaxPlanNeed(player, resource) * turnPlanWeights.taxForPlan;
     return preludeResources.filter(resource => hasCityOfType(player, resource))
-        .sort((a, b) => getResourceNeed(player, b) - getResourceNeed(player, a));
+        .sort((a, b) => value(b) - value(a));
+}
+
+// #293: Taxing for what its plan needs next, not only for ambitions. A resource whose prelude action
+// it has a use for on the board, with 1 card or none in its hand for that action, and none of the
+// resource already. Only from its own hand and the board (#288)
+const taxPlanActions = { materials: "build", fuel: "move", weapons: "battle", relics: "secure" };
+let taxPlanCache = null;
+let taxPlanBusy = false;
+
+function getTaxPlanNeeds(player) {
+    // { resource: 1 } for each one its plan needs. Psionics (the lead card's action) when it's short of
+    // two or more of the others' actions
+    const key = [player.number, roundNumber, turnNumber, discardPile.length, getBoardShips(player.number), getBoardBuildings(player.number).length, courtMarket.length, preludeResources.map(resource => player[resource + "Value"] || 0).join("")].join(":");
+    if (taxPlanCache != null && taxPlanCache.key == key) { return taxPlanCache.needs; }
+    // The board's choices below can ask about Tax targets themselves: none while working it out
+    if (taxPlanBusy) { return {}; }
+    taxPlanBusy = true;
+    try { return workOutTaxPlanNeeds(player, key); } finally { taxPlanBusy = false; }
+}
+
+function workOutTaxPlanNeeds(player, key) {
+    const needs = {};
+    const hand = getUnplayedCards(player.cards || []);
+    // With no cards left, there's no later prelude to spend it in
+    if (hand.length > 0) {
+        const short = action => hand.filter(card => (card.actions || "").split(",").includes(action)).length <= 1;
+        const wants = {
+            build: () => chooseBoardBuild(player) != null || getDamagedPiece(player) != null,
+            move: () => getBoardShips(player.number) > 0 && getUsefulMoveCount(player, 1) > 0,
+            battle: () => players.some(other => other !== player && hasFavourableBattle(player, other)),
+            secure: () => isMarketKnown() && (getCardsToSecure(player).length > 0 || courtMarket.some(entry => getMarketAgents(entry, player) > 0))
+        };
+        const lacking = Object.keys(wants).filter(action => short(action) && wants[action]());
+        Object.entries(taxPlanActions).forEach(([resource, action]) => { if (lacking.includes(action)) { needs[resource] = 1; } });
+        if (lacking.length >= 2) { needs.psionics = 1; }
+    }
+    // One it holds already gives it that prelude action
+    preludeResources.forEach(resource => { if ((player[resource + "Value"] || 0) > 0) { delete needs[resource]; } });
+    taxPlanCache = { key: key, needs: needs };
+    return needs;
+}
+
+function getTaxPlanNeed(player, resource) {
+    return getTaxPlanNeeds(player)[resource] || 0;
+}
+
+function getTaxPlanReason(resource) {
+    // Without saying what's in its hand (#236)
+    return resource == "psionics" ? "a Psionic lets it take the lead card's action in a later prelude"
+        : "a " + preludeResourceNames[resource] + " gives it an extra " + capitalise(taxPlanActions[resource]) + " in a later prelude";
 }
 
 function hasCityOfType(player, resource) {
@@ -46,8 +98,14 @@ function getReplaceableCount(player) {
 }
 
 function canTaxToReplace(player, resource) {
-    // No empty slot, but a resource it's chasing an ambition with, and one it holds that it isn't
-    return getResourceNeed(player, resource) == 2 && getReplaceableCount(player) > 0;
+    // No empty slot, but a resource it's chasing an ambition with, and one it holds that it isn't. Or
+    // one its plan needs next and it holds none of (#293)
+    return isTaxResourceWanted(player, resource) && getReplaceableCount(player) > 0;
+}
+
+function isTaxResourceWanted(player, resource) {
+    // Worth swapping one it holds for (#255, #273): an ambition it's chasing, or its plan's next need (#293)
+    return getResourceNeed(player, resource) == 2 || getTaxPlanNeed(player, resource) > 0;
 }
 
 function isTaxWorthTaking(player, planned) {
@@ -58,7 +116,7 @@ function isTaxWorthTaking(player, planned) {
     const empty = getEmptySlots(player);
     if (planned < empty) { return true; }
     const next = targets[planned];
-    return next != null && getResourceNeed(player, next) == 2 && planned - empty < getReplaceableCount(player);
+    return next != null && isTaxResourceWanted(player, next) && planned - empty < getReplaceableCount(player);
 }
 
 function getCitiesToTax(player) {
@@ -66,7 +124,7 @@ function getCitiesToTax(player) {
     const ruledOut = (player.noTax || []).flatMap(ambition => ambitionTaxResources[ambition] || []);
     const targets = hasLeader(player, 13) ? getAnarchistTaxTargets(player, ruledOut)
         : getTaxTargets(player).filter(resource => getResourceSupply(resource) > 0 && !ruledOut.includes(resource) && isOutragedTaxWorthIt(player, resource));
-    // Its slots full: only a resource it's chasing, swapped for one it isn't (#255)
+    // Its slots full: only a resource it's chasing or its plan needs, swapped for one it doesn't (#255, #293)
     return getEmptySlots(player) > 0 ? targets : targets.filter(resource => canTaxToReplace(player, resource));
 }
 
@@ -381,13 +439,12 @@ function getActionPlanScore(player, action, focus) {
             }
             if (action != focus && targets.length == 0 && !player.startingCity) { return { score: planImpossible }; }
             if (targets.length > 0) { score += getResourceNeed(player, targets[0]) * weights.taxPerNeed; }
-            // A resource whose prelude action its hand lacks: Fuel with few Move cards, Material
-            // with few Build cards, a Weapon with few Battle cards (#200 phase 3)
-            const lacks = { fuel: "move", materials: "build", weapons: "battle" };
-            const hand = getUnplayedCards(player.cards);
-            const short = targets.find(resource => lacks[resource] != null && hand.filter(card => card.actions.includes(lacks[resource])).length <= 1 && hand.length >= 2);
-            // Without saying what's in its hand (#236)
-            if (short != null) { score += weights.taxForHand; if (reason == "") { reason = "a " + preludeResourceNames[short] + " gives it an extra " + capitalise(lacks[short]) + " in a later prelude"; } }
+            // What its plan needs next (#293, before: #200 phase 3): the city it would tax first gives a
+            // prelude action it has a use for and its hand is short of
+            if (targets.length > 0 && getTaxPlanNeed(player, targets[0]) > 0) {
+                score += weights.taxForPlan;
+                if (reason == "") { reason = getTaxPlanReason(targets[0]); }
+            }
             break;
         }
 
