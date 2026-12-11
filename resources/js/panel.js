@@ -274,10 +274,14 @@ function showAddGuildCard(player) {
     const body = document.getElementById("guildBody");
     body.replaceChildren();
 
-    // In a campaign, its Fate's own Guild cards too, such as Sycophants (campaign/fatebots.js, #291)
+    // Every card in the Court: in a campaign its own deck (getCourtPool), plus its Fate's own Guild
+    // cards, such as Sycophants (campaign/fatebots.js, #291)
     const extra = runCampaignHook("addableGuildCards", player) || [];
+    const pool = getCourtPool().concat(extra).filter((card, index, all) => card != null && all.findIndex(other => other.number == card.number) == index);
+    // A copy left that no one holds: a campaign's deck can have several (campaign/courtdeck.js)
+    const isFree = card => runCampaignHook("courtCardUnheld", card) ?? getGuildCardHolder(card.number) == null;
     ["materials", "fuel", "weapons", "relics", "psionics"].forEach(resource => {
-        const cards = getGuildCards().concat(extra).filter(card => card.resource == resource && getGuildCardHolder(card.number) == null).sort(byCardName);
+        const cards = pool.filter(card => card.type == "guild" && card.resource == resource && isFree(card)).sort(byCardName);
         if (cards.length == 0) { return; }
 
         const heading = document.createElement("div");
@@ -316,7 +320,7 @@ function showAddGuildCard(player) {
 
         const group = document.createElement("div");
         group.classList.add("d-flex", "flex-wrap", "gap-1");
-        courtCards.filter(card => card.type == "vox").sort(byCardName).forEach(card => {
+        pool.filter(card => card.type == "vox").sort(byCardName).forEach(card => {
             const chip = document.createElement("button");
             chip.type = "button";
             chip.classList.add("guildchip");
