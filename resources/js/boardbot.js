@@ -1142,7 +1142,8 @@ function applyBoardStep(player, where) {
     }
     // Guild cards that place ships (#197): 1 in each gate in play, or some in one system
     if (where.kind == "gateShips") { getSystemIds().filter(isGate).forEach(id => addShips(id, player.number, 1)); }
-    if (where.kind == "placeShips") { addShips(where.system, player.number, where.count); }
+    // Rogue Admirals: Imperial ships (prelude.js, #297)
+    if (where.kind == "placeShips") { if (where.imperial) { placeGuildShipsOnBoard(player, where.system, where.count, true); } else { addShips(where.system, player.number, where.count); } }
     if (where.kind == "repair") {
         // A Regent's Imperial ship (campaign rulebook p.10)
         if (where.imperial === true) { repairImperial(where.system); }

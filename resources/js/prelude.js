@@ -625,12 +625,14 @@ function getPreludeOffers(player) {
     // Ships: a ship in each gate, or 3 ships in the system it controls with most of its ships, when
     // keen to battle. Decided, and put on the board (#197). Only one of these a turn
     if (keenToBattle) {
-        const shipCard = guild.find(card => card.placesShips && card.number != 8);
+        // Its own ships first; Rogue Admirals' are Imperial ships, which join its battles (#297)
+        const shipCard = guild.find(card => card.placesShips && card.number != 8) || guild.find(card => card.placesImperial);
         const controlled = getControlledSystems(player.number).sort((a, b) => getShips(b, player.number).fresh - getShips(a, player.number).fresh)[0];
         if (holds(8)) {
             discard(getCourtCard(8), "place 1 ship in each gate", { decided: true, why: "It's keen to battle: more ships across the map.", where: { kind: "gateShips" } });
         } else if (shipCard != null && controlled != null) {
-            discard(shipCard, "place 3 ships at " + getSystemName(controlled), { decided: true, why: "It's keen to battle: 3 more ships where it's strongest.", where: { kind: "placeShips", system: controlled, count: 3 } });
+            const imperial = !!shipCard.placesImperial;
+            discard(shipCard, "place 3 " + (imperial ? "Imperial " : "") + "ships at " + getSystemName(controlled), { decided: true, why: "It's keen to battle: 3 more ships where it's strongest.", where: { kind: "placeShips", system: controlled, count: 3, imperial: imperial || undefined } });
         }
     }
 
@@ -1027,6 +1029,11 @@ function getGuildPreludeOptions(player) {
             // Gatekeepers: the app places them (#233)
             option.note = "Discards the card. The app places 1 ship in each gate in play";
             option.use = { gateShips: true };
+        } else if (card.placesImperial) {
+            // Rogue Admirals (a campaign card): 3 Imperial ships, not its own (#297)
+            if (getGuildShipSystems(player).length == 0) { return null; }
+            option.note = "Discards the card. Choose the system and the app places 3 Imperial ships";
+            option.use = { placeShips: 3 };
         } else if (card.placesShips && /place 3 ships in a system you control/.test(card.text)) {
             // 3 ships in a system you control: you choose where, the app places them (#233)
             if (getGuildShipSystems(player).length == 0) { return null; }
@@ -1180,27 +1187,44 @@ function useGuildPrelude(number) {
 
 // A Guild card's prelude that places 3 ships in a system you control (#233): where, then on the board
 
+function placeGuildShipsOnBoard(player, id, count, imperial) {
+    // Its own ships, or Imperial ones (Rogue Admirals, #297), which count for the Admiral's objective
+    if (count <= 0) { return; }
+    if (!imperial) { addShips(id, player.number, count); return; }
+    const there = getImperial(id);
+    setImperial(id, there.fresh + count, there.damaged);
+    if (typeof imperialShipsPlaced == "function") { imperialShipsPlaced(count, getCourtCard(318).name); }
+}
+
 function getGuildShipSystems(player) {
     return getSystemIds().filter(id => isSystemInPlay(id) && getControllerFor(id, player.number) == player.number);
 }
 
+function getGuildShipCount(player, card) {
+    // Imperial ships (Rogue Admirals, #297) don't come from its supply
+    return card.placesImperial ? 3 : Math.min(3, getShipSupply(player));
+}
+
 function showGuildShipsWindow(player, number) {
     const card = getCourtCard(number);
-    const count = Math.min(3, getShipSupply(player));
+    const count = getGuildShipCount(player, card);
+    const kind = card.placesImperial ? " Imperial ship" : " ship";
     const places = sortSystemsInMapOrder(getGuildShipSystems(player));
     showLeaderWindow(player, card.name, "<div class=\"small text-secondary mb-2\">" + card.name + " &middot; your prelude, discarding the card</div>"
-        + "<p class=\"mb-2\">Place " + count + " ship" + (count == 1 ? "" : "s") + " in a system you control:" + (count < 3 ? " <span class=\"text-secondary\">(only " + count + " left in your supply)</span>" : "") + "</p><div class=\"d-grid gap-2 mb-2\">"
+        + "<p class=\"mb-2\">Place " + count + kind + (count == 1 ? "" : "s") + " in a system you control:" + (count < 3 ? " <span class=\"text-secondary\">(only " + count + " left in your supply)</span>" : "") + "</p><div class=\"d-grid gap-2 mb-2\">"
         + places.map(id => getOptionButton(getSystemName(id), tagPlayerNames(getPiecesText(id)), "placeGuildShips(" + number + ", '" + id + "')", "guildShips_" + id, id)).join("") + "</div>"
         + "<button type=\"button\" class=\"btn btn-link w-100\" onclick=\"closeLeaderWindow()\">Don't</button>");
 }
 
 function placeGuildShips(number, id) {
     const player = getTurnPlayer();
-    const count = Math.min(3, getShipSupply(player));
-    if (count > 0) { addShips(id, player.number, count); }
+    const card = getCourtCard(number);
+    const count = getGuildShipCount(player, card);
+    const imperial = !!card.placesImperial;
+    placeGuildShipsOnBoard(player, id, count, imperial);
     player.guildCards = player.guildCards.filter(held => held != number);
     showGuildCardsRow(player);
-    player.preludeSpent = getPreludeSpent(player).concat({ guild: number, placed: count > 0 ? [{ system: id, count: count }] : [] });
+    player.preludeSpent = getPreludeSpent(player).concat({ guild: number, placed: count > 0 ? [{ system: id, count: count, imperial: imperial || undefined }] : [] });
     runCampaignHook("guildPreludeUsed", player, number, true);
     syncPanelFromBoard(player);
     SaveAllSettings();
@@ -1398,7 +1422,11 @@ function undoPrelude(index) {
             }
         });
         // Ships it placed come off the board (#233)
-        (spent.placed || []).forEach(place => removeShips(place.system, player.number, Math.min(place.count, getShips(place.system, player.number).fresh)));
+        // Imperial ones too (Rogue Admirals, #297)
+        (spent.placed || []).forEach(place => {
+            if (place.imperial) { const there = getImperial(place.system); setImperial(place.system, there.fresh - Math.min(place.count, there.fresh), there.damaged); return; }
+            removeShips(place.system, player.number, Math.min(place.count, getShips(place.system, player.number).fresh));
+        });
         if (spent.placed != null) { syncPanelFromBoard(player); }
         showGuildCardsRow(player);
     }
