@@ -51,8 +51,11 @@ function findSpecialTargetSystem(player, option) {
     // Blight threatening its buildings: only where its own buildings are, never a Rival's city (#295)
     const isTarget = id => isSpecialTargetIn(id, option) && !(option.kind == "blight" && option.reason == "clear" && (isGate(id) || getEmptySlotCount(id) == 0))
         && !(option.kind == "blight" && option.reason == "threat" && own(id) == 0);
-    const here = getSystemIds().filter(id => isTarget(id) && getShips(id, player.number).fresh >= getSpecialTargetNeeded(id, option))
-        .sort((a, b) => own(b) - own(a) || getShips(b, player.number).fresh - getShips(a, player.number).fresh)[0];
+    // Imperial Officers: the Imperial ships there attack the Blight or the Free States with it, even
+    // alone; never the Empire (#296)
+    const fresh = id => getShips(id, player.number).fresh + (option.kind != "empire" ? getOfficersImperial(player, id, true) : 0);
+    const here = getSystemIds().filter(id => isTarget(id) && fresh(id) >= getSpecialTargetNeeded(id, option))
+        .sort((a, b) => own(b) - own(a) || fresh(b) - fresh(a))[0];
     if (here != null) { return here; }
     const canMoveFirst = getBotPlay(player) != null ? canBotTakeAction(player, "move")
         : getFleetMove(player) != null || getBotCards(player).some(card => card.actions.includes("move"));
@@ -212,22 +215,31 @@ function getExposedBuildings(player, rival) {
     const guarded = id => campaignMode && getSystem(id).imperial != null && hasImperialShips(id) && isOutlawNumber(player.number) && isRegentNumber(rival.number);
     return getSystemIds().filter(id => getBuildings(id, rival.number).length > 0 && getShips(id, rival.number).fresh + getShips(id, rival.number).damaged == 0
         && canBattleIn(id, player.number, rival.number) && !guarded(id)
-        && (getShips(id, player.number).fresh > 0 || getMoveSources(player, id).length > 0));
+        && (getShips(id, player.number).fresh > 0 || getOfficersImperial(player, id, true) > 0 || getMoveSources(player, id).length > 0));
 }
 
 // Battles worth fighting (#198): one die per attacking ship, fresh or damaged (rulebook p.14)
 const poorOddsPenalty = -6;
+
+function getOfficersImperial(player, id, freshOnly = false) {
+    // Imperial Officers (campaign/fatebots.js): its holder attacks with all the Imperial ships there,
+    // with or without its own ships (the Presence and Movement Laws don't apply, #296). 0 otherwise
+    if (!campaignMode || player == null || typeof player.number != "number" || !hasImperialOfficers(player.number) || getSystem(id).imperial == null) { return 0; }
+    const imperial = getImperial(id);
+    return imperial.fresh + (freshOnly ? 0 : imperial.damaged);
+}
 
 function getBattleOdds(player, rival, id, extra = 0) {
     // { mine, theirs, theirFresh }: its ships there (plus extra moving in) against the Rival's
     const ships = getShips(id, player.number), theirs = getShips(id, rival.number);
     const odds = { mine: ships.fresh + ships.damaged + extra, theirs: theirs.fresh + theirs.damaged, theirFresh: theirs.fresh };
     // In a campaign, Imperial ships there take a side (the user, 2026-11-27): they defend a Regent
-    // against an Outlaw, and join a Regent's attack on an Outlaw, 1 for each of its own ships
+    // against an Outlaw, and join a Regent's attack on an Outlaw, 1 for each of its own ships. All
+    // of them with Imperial Officers (#296)
     if (campaignMode && typeof rival.number == "number" && getSystem(id).imperial != null) {
         const imperial = getImperial(id);
         if (isOutlawNumber(player.number) && isRegentNumber(rival.number)) { odds.theirs += imperial.fresh + imperial.damaged; odds.theirFresh += imperial.fresh; }
-        else if (isRegentNumber(player.number) && isOutlawNumber(rival.number)) { odds.mine += Math.min(imperial.fresh, odds.mine); }
+        else if (isRegentNumber(player.number) && isOutlawNumber(rival.number)) { odds.mine += hasImperialOfficers(player.number) ? getOfficersImperial(player, id) : Math.min(imperial.fresh, odds.mine); }
     }
     return odds;
 }
@@ -284,7 +296,7 @@ function canRaidSomewhere(player, rival) {
     return getSystemIds().some(id => canRaidIn(id, rival)
         && (getShips(id, rival.number).fresh + getShips(id, rival.number).damaged > 0 || getBuildings(id, rival.number).length > 0)
         && canBattleIn(id, player.number, rival.number)
-        && (getShips(id, player.number).fresh > 0 || getMoveSources(player, id).length > 0));
+        && (getShips(id, player.number).fresh > 0 || getOfficersImperial(player, id, true) > 0 || getMoveSources(player, id).length > 0));
 }
 
 function wantsToRaid(player, rival) {
@@ -307,7 +319,8 @@ function canFightNow(player, rival) {
     // It already shares a system with this Rival, and the odds there are good (#188)
     return getSystemIds().some(id => {
         const mine = getShips(id, player.number);
-        if (mine.fresh + mine.damaged == 0) { return false; }
+        // Imperial Officers: the Imperial ships there are enough (#296)
+        if (mine.fresh + mine.damaged + getOfficersImperial(player, id) == 0) { return false; }
         if (!(getShips(id, rival.number).fresh + getShips(id, rival.number).damaged > 0 || getBuildings(id, rival.number).length > 0)) { return false; }
         if (!canBattleIn(id, player.number, rival.number)) { return false; }
         return isFavourableBattle(getBattleOdds(player, rival, id));
@@ -323,7 +336,7 @@ function hasFavourableBattle(player, rival, canMoveOverride = null) {
     const canMoveFirst = canMoveOverride != null ? canMoveOverride : getBotPlay(player) != null ? canBotTakeAction(player, "move")
         : getFleetMove(player) != null || getBotCards(player).some(card => card.actions.includes("move"));
     return getSystemIds().filter(hasPieces).some(id => {
-        if (isFavourableBattle(getBattleOdds(player, rival, id))) { return getShips(id, player.number).fresh + getShips(id, player.number).damaged > 0; }
+        if (isFavourableBattle(getBattleOdds(player, rival, id))) { return getShips(id, player.number).fresh + getShips(id, player.number).damaged + getOfficersImperial(player, id) > 0; }
         if (!canMoveFirst) { return false; }
         // A Regent's fleet brings Imperial ships against an Outlaw: 1 for each of its own (#259)
         const withImperial = from => { const own = getShips(from, player.number).fresh; const imperial = campaignMode && isRegentNumber(player.number) && isOutlawNumber(rival.number) && canTakeImperial(from, player.number) ? Math.min(getImperial(from).fresh, own) : 0; return own + imperial; };
@@ -642,11 +655,13 @@ function getBattleSystem(player, targetNumber) {
     // Raiding what it's chasing: where raid dice work, with a building of theirs (#228)
     const rival = getPlayer(targetNumber);
     const raid = rival != null && wantsToRaid(player, rival);
-    const edge = id => getShips(id, player.number).fresh + getShips(id, player.number).damaged - getShips(id, targetNumber).fresh - getShips(id, targetNumber).damaged
+    // Imperial Officers: with the Imperial ships there too, even alone (#296)
+    const imperial = id => rival != null && isOutlawNumber(targetNumber) ? getOfficersImperial(player, id) : 0;
+    const edge = id => getShips(id, player.number).fresh + getShips(id, player.number).damaged + imperial(id) - getShips(id, targetNumber).fresh - getShips(id, targetNumber).damaged
         + (getShips(id, targetNumber).fresh == 0 && getShips(id, targetNumber).damaged > 0 ? 2 : 0)
         + (getBuildings(id, targetNumber).length > 0 && getShips(id, targetNumber).fresh + getShips(id, targetNumber).damaged == 0 ? exposedBuildingBonus : 0)
         + (raid && canRaidIn(id, rival) ? raidSystemBonus : 0);
-    return getSystemIds().filter(id => getShips(id, player.number).fresh > 0 && (getShips(id, targetNumber).fresh + getShips(id, targetNumber).damaged > 0 || getBuildings(id, targetNumber).length > 0)
+    return getSystemIds().filter(id => (getShips(id, player.number).fresh > 0 || imperial(id) > 0) && (getShips(id, targetNumber).fresh + getShips(id, targetNumber).damaged > 0 || getBuildings(id, targetNumber).length > 0)
         && canBattleIn(id, player.number, targetNumber))
         .sort((a, b) => edge(b) - edge(a))[0] || null;
 }
