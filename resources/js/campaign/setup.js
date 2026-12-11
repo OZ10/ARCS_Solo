@@ -247,13 +247,14 @@ function addLaterActBlight(symbolIndex) {
 function applyFateSetupsToBoard(act) {
     // The Fates' tokens placed in their setup (#85 stage 7d), as lines saying where
     const lines = [];
-    // A Flagship for the Hegemon and the Pathfinder in Act II (rulebook p.22): a bot places it where
-    // it has most pieces; a human player chooses after the setup window (runSetupSteps)
-    const flagshipPieces = { 10: { defense: "starport", slipstream: "starport" }, 9: { slipstream: "starport", hull: "city" } };
+    // A Flagship for each B Fate in Act II (rulebook p.22): the Pathfinder, the Hegemon, the Planet
+    // Breaker and the Pirate, with the pieces their setup cards give. A bot places it where it has most
+    // pieces; a human player chooses after the setup window (runSetupSteps)
+    const flagshipPieces = { 9: { slipstream: "starport", hull: "city" }, 10: { defense: "starport", slipstream: "starport" }, 11: { slipstream: "starport" }, 12: { tractor: "starport", defense: "starport" } };
     if (act == 2) {
         campaign.setupSteps = [];
-        players.filter(player => hasFate(player, 10) || hasFate(player, 9)).forEach(player => {
-            const pieces = flagshipPieces[hasFate(player, 10) ? 10 : 9];
+        players.filter(player => [9, 10, 11, 12].some(fate => hasFate(player, fate))).forEach(player => {
+            const pieces = flagshipPieces[[9, 10, 11, 12].find(fate => hasFate(player, fate))];
             if (player.isHuman) { campaign.setupSteps.push({ kind: "flagship", player: player.number, pieces: pieces }); lines.push("Player " + player.number + " places their new Flagship after this window"); return; }
             const system = chooseBotFlagshipSystem(player);
             if (system != null) { gainFlagship(player, system, pieces); lines.push("Player " + player.number + "'s Flagship at " + getSystemShortName(system) + ", and their cities and starports on the map are now Free"); }

@@ -109,8 +109,14 @@ function getFateMoveTarget(player) {
     // Rival ships or buildings, a Bunker included (it's a building), but not Witnesses or Pilgrims (Banners)
     const others = id => players.some(other => other !== player && (hasShipsOrBuildings(id, other.number) || getTokens(id).some(token => token.kind == "bunker" && token.owner == other.number))) || getBuildings(id, freeOwner).length > 0 || getImperial(id).fresh + getImperial(id).damaged > 0 || blight(id);
     const notMine = id => getChapterController(id) != n;
+    // The Pathfinder: a planet with no Clue, in a cluster where it holds a resource to pay for one
+    // (Uncovering Clues: different from every planet type there), when there is such a planet
+    const noClue = id => isPlanet(id) && !has(id, "clue") && !has(id, "portal");
+    const canPayClue = id => { const types = getSystemIds().filter(other => isPlanet(other) && getCluster(other) == getCluster(id)).map(getPlanetResource);
+        return preludeResources.some(resource => player[resource + "Value"] > 0 && !types.includes(resource)); };
+    const payable = /no Clue/.test(text) && getSystemIds().some(id => noClue(id) && canPayClue(id));
     const targets = [
-        [/no Clue/, true, id => isPlanet(id) && !has(id, "clue")],
+        [/no Clue/, true, id => noClue(id) && (!payable || canPayClue(id))],
         [/no Banner/, true, id => isPlanet(id) && !has(id, "banner") && !others(id)],
         [/Hammer Fragment/, true, id => has(id, "hammerFragment")],
         [/with fresh Blight/, false, id => getBlight(id).fresh > 0 && notMine(id)],
