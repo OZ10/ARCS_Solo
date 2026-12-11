@@ -17,7 +17,9 @@ let battle = { attacker: null, defender: null, ships: 1, attackerDamaged: 0, fre
 
 // The counts compared before and after the battle
 // In a campaign, Imperial ships attacking or defending with a Regent are counted apart (#238)
-const battleCounts = ["ships", "attackerDamaged", "fresh", "damaged", "freshBuildings", "damagedBuildings", "impAttFresh", "impAttDamaged", "impDefFresh", "impDefDamaged"];
+// A campaign's Judge's ships attacking with the Judge's Chosen, and hits on a defending Bunker (campaign/cfates.js)
+const battleCounts = ["ships", "attackerDamaged", "fresh", "damaged", "freshBuildings", "damagedBuildings", "impAttFresh", "impAttDamaged", "impDefFresh", "impDefDamaged",
+    "judgeFresh", "judgeDamaged", "bunkerHits"];
 
 function getImperialSides() {
     // Which side Imperial ships in the battle system join: a Regent attacker may add them, and a
@@ -36,8 +38,9 @@ function getImperialSides() {
 function getImperialAttacking() { return (battle.impAttFresh || 0) + (battle.impAttDamaged || 0); }
 
 function getAttackingShipsLeft() {
-    // Its own attacking ships and any Imperial ones with them, fresh and damaged
-    return battle.ships + (battle.attackerDamaged || 0) + getImperialAttacking();
+    // Its own attacking ships and any Imperial ones with them, fresh and damaged. In a campaign, the
+    // Judge's ships with the Judge's Chosen too (campaign/cfates.js)
+    return battle.ships + (battle.attackerDamaged || 0) + getImperialAttacking() + (battle.judgeFresh || 0) + (battle.judgeDamaged || 0);
 }
 
 function getHitsToDestroy(fresh, damaged) {
@@ -553,7 +556,7 @@ function battleStep(field, change) {
     // Imperial ships attacking can be the only ships (Imperial Officers, #238)
     const minimum = (field == "ships" && battle.start == null && !(battle.attackerDamaged > 0) && getImperialAttacking() == 0) ? 1 : 0;
     // Each fresh count and its damaged one (#195)
-    const pairs = { ships: "attackerDamaged", fresh: "damaged", freshBuildings: "damagedBuildings", impAttFresh: "impAttDamaged", impDefFresh: "impDefDamaged" };
+    const pairs = { ships: "attackerDamaged", fresh: "damaged", freshBuildings: "damagedBuildings", impAttFresh: "impAttDamaged", impDefFresh: "impDefDamaged", judgeFresh: "judgeDamaged" };
     const damagedOf = pairs[field];
     const freshOf = Object.keys(pairs).find(key => pairs[key] == field);
     // Once the battle has started, a fresh ship or building lost is damaged, and a damaged one lost is destroyed
@@ -564,6 +567,8 @@ function battleStep(field, change) {
         return;
     }
     battle[field] = Math.max(minimum, (battle[field] || 0) + change);
+    // A Bunker is Tough: 2 hits damage it, 4 destroy it (campaign/cfates.js)
+    if (field == "bunkerHits") { battle.bunkerHits = Math.min(battle.bunkerHits, 4); }
     // Never more than the board has in the battle system, fresh and damaged together (#195)
     const caps = getBattleCaps();
     const pairKey = damagedOf != null ? field : freshOf;
@@ -590,6 +595,9 @@ function getBattleCaps() {
         const imperial = getSystem(system).imperial != null ? getImperial(system) : { fresh: 0, damaged: 0 };
         battle.capsAt = { system: system, defender: battle.defender.number, ships: mine.fresh + mine.damaged, fresh: theirs.fresh + theirs.damaged, freshBuildings: buildings.length,
             impAttFresh: sides.attack ? imperial.fresh + imperial.damaged : 0, impDefFresh: sides.defend ? imperial.fresh + imperial.damaged : 0 };
+        // The Judge's ships there, with the Judge's Chosen (campaign/cfates.js)
+        const extras = runCampaignHook("battleExtras", system) || {};
+        battle.capsAt.judgeFresh = extras.judge != null ? extras.judge.fresh + extras.judge.damaged : 0;
     }
     return battle.capsAt;
 }
@@ -603,6 +611,8 @@ function updateBattleCounts() {
     document.getElementById("battleDamagedBuildings").innerHTML = battle.damagedBuildings;
     // Imperial ships with a Regent, on the side they join (#238)
     showImperialBattleCounts();
+    // The Judge's ships and a Bunker, in a campaign (campaign/cfates.js)
+    runCampaignHook("battleBoxes");
     // "Defender Blight" or "Defender Imperial ships" in a campaign (#164)
     const label = document.getElementById("battleDefenderShipsLabel");
     // The Empire defending: its icon, unless the Display option says words (#264)
@@ -735,7 +745,9 @@ function getRaidWants(attacker, defender) {
         guildCards.forEach(row => { const card = getCourtCard(row.card); if (card != null && card.resource != null && getResourceNeed(defender, card.resource) == 2) { row.need = Math.max(row.need, denied); } });
     }
     // A campaign's Golems: like resources, 2 keys each on Golem Hearth (campaign/fatebots.js)
-    const golems = typeof getGolemRaidWants == "function" ? getGolemRaidWants(attacker, defender) : [];
+    // Vow of Fairness: the Judge's Trophies and Captives, 1 key each (campaign/cfates.js)
+    const golems = (typeof getGolemRaidWants == "function" ? getGolemRaidWants(attacker, defender) : [])
+        .concat(typeof getFairnessRaidWants == "function" ? getFairnessRaidWants(attacker, defender) : []);
     return filterLeaderRaidWants(attacker, defender, resources.concat(guildCards)).concat(golems).sort((a, b) => b.need - a.need);
 }
 
@@ -752,9 +764,10 @@ function getRaidPlan() {
     const rows = [];
     wants.forEach(want => {
         // A resource once for each the defender holds, as each is in its own slot
-        const count = want.resource != null ? Math.max(battle.defender[want.resource + "Value"], 1) : 1;
+        // Pieces held (Vow of Fairness) once each too, as many as they hold
+        const count = want.resource != null ? Math.max(battle.defender[want.resource + "Value"], 1) : (want.count || 1);
         for (let index = 0; index < count; index++) {
-            rows.push({ id: want.id, resource: want.resource, name: want.name, nth: index + 1, keys: want.keys != null ? want.keys : 0, printed: want.keys != null, need: want.need, on: false });
+            rows.push({ id: want.id, resource: want.resource, icon: want.icon, note: want.note, name: want.name, nth: index + 1, keys: want.keys != null ? want.keys : 0, printed: want.keys != null, need: want.need, on: false });
         }
     });
     // What it goes for: what it needs, as many resources as it has room for (empty slots, or a
@@ -780,15 +793,16 @@ function getBattleRaidItems() {
 
 function getRaidRowName(row) {
     // e.g. "1 Relic", "2nd Fuel", "Mining Interest"
-    if (row.resource == null) { return row.name; }
-    return (row.nth == 1 ? "1 " : row.nth == 2 ? "2nd " : row.nth == 3 ? "3rd " : row.nth + "th ") + preludeResourceNames[row.resource];
+    // Pieces held (Vow of Fairness, campaign) are counted like resources: "1 Trophy", "2nd Captive"
+    if (row.resource == null && row.icon == null) { return row.name; }
+    return (row.nth == 1 ? "1 " : row.nth == 2 ? "2nd " : row.nth == 3 ? "3rd " : row.nth + "th ") + (row.resource != null ? preludeResourceNames[row.resource] : row.name);
 }
 
 function getRaidItemsText(items) {
     // e.g. "Relic, Material and 2 Fuel"
     const counts = new Map();
     items.forEach(row => { const name = row.resource != null ? preludeResourceNames[row.resource] : row.name; counts.set(name, (counts.get(name) || 0) + 1); });
-    const names = [...counts.entries()].map(([name, count]) => count == 1 ? name : count + " " + name + (name == "Fuel" ? "" : "s"));
+    const names = [...counts.entries()].map(([name, count]) => count == 1 ? name : count + " " + (name == "Fuel" ? name : name.endsWith("y") ? name.slice(0, -1) + "ies" : name + "s"));
     return names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : (names[0] || "");
 }
 
@@ -909,11 +923,12 @@ function showBattleRaid() {
 
     // Each thing it could take, best first: tick what it goes for, and enter the keys (#159)
     const rows = getRaidPlan();
-    const chasing = row => row.need == 2 ? (row.resource != null ? "it's chasing " + capitalise(preludeAmbitions[row.resource] || "warlord") : "it's chasing this") : row.resource == null ? "Guild card" : "";
+    // A Golem or a piece held says what it is (campaign)
+    const chasing = row => row.note != null ? row.note : row.need == 2 ? (row.resource != null ? "it's chasing " + capitalise(preludeAmbitions[row.resource] || "warlord") : "it's chasing this") : row.resource == null ? "Guild card" : "";
     html += "<div class=\"boardgrouplabel mt-2\">Raid: steal from " + defender + "</div>"
         + "<p class=\"small text-muted mb-1 text-center\">What it wants, best first. Enter the keys on each slot of " + defender + "'s board.</p><div id=\"battleRaidPlan\">"
         + rows.map((row, index) => "<div class=\"raidrow" + (row.on ? " on" : "") + "\"><input class=\"form-check-input m-0\" type=\"checkbox\" id=\"battleRaidRow" + index + "\"" + (row.on ? " checked" : "") + " onchange=\"toggleRaidRow(" + index + ")\">"
-            + "<label class=\"raidname\" for=\"battleRaidRow" + index + "\">" + (row.resource != null ? getGameIcon(row.resource) + " " : "") + getRaidRowName(row) + (chasing(row) ? "<small>" + chasing(row) + "</small>" : "") + "</label>"
+            + "<label class=\"raidname\" for=\"battleRaidRow" + index + "\">" + (row.resource != null ? getGameIcon(row.resource) + " " : row.icon != null ? getGameIcon(row.icon) + " " : "") + getRaidRowName(row) + (chasing(row) ? "<small>" + chasing(row) + "</small>" : "") + "</label>"
             + (row.printed ? "<span class=\"small text-muted\">" + row.keys + " key" + (row.keys == 1 ? "" : "s") + ", printed</span>"
                 : "<span class=\"raidkeys\"><button class=\"btn resourcebutton resourceminus\" type=\"button\" onclick=\"stepRaidKeys(" + index + ", -1)\" aria-label=\"One key fewer\"><i class=\"bi bi-dash-lg\"></i></button>"
                     + "<b id=\"battleRaidKeys" + index + "\">" + row.keys + "</b><button class=\"btn resourcebutton resourceplus\" type=\"button\" onclick=\"stepRaidKeys(" + index + ", 1)\" aria-label=\"One key more\"><i class=\"bi bi-plus-lg\"></i></button></span>")
@@ -1121,7 +1136,10 @@ function getBattleLosses() {
         defenderBuildings: lost(battle.start.freshBuildings + battle.start.damagedBuildings, battle.freshBuildings + battle.damagedBuildings),
         // Imperial ships destroyed on each side (#238): Trophies for the other side
         attackerImperial: lost((battle.start.impAttFresh || 0) + (battle.start.impAttDamaged || 0), getImperialAttacking()),
-        defenderImperial: lost((battle.start.impDefFresh || 0) + (battle.start.impDefDamaged || 0), (battle.impDefFresh || 0) + (battle.impDefDamaged || 0))
+        defenderImperial: lost((battle.start.impDefFresh || 0) + (battle.start.impDefDamaged || 0), (battle.impDefFresh || 0) + (battle.impDefDamaged || 0)),
+        // The Judge's ships with the Judge's Chosen, and a Bunker's 4th hit (campaign/cfates.js)
+        attackerJudge: lost((battle.start.judgeFresh || 0) + (battle.start.judgeDamaged || 0), (battle.judgeFresh || 0) + (battle.judgeDamaged || 0)),
+        bunkerDestroyed: battle.bunker != null && (battle.start.bunkerHits || 0) < 4 && (battle.bunkerHits || 0) >= 4
     };
 }
 
@@ -1143,7 +1161,7 @@ function showBattleResults() {
     if (losses.attackerImperial > 0) { lines.push(plural(losses.attackerImperial, "Imperial ship") + " attacking with " + attacker + " destroyed, taken by " + defender + " as trophies"); }
 
     let html = "<div class=\"fw-bold mb-1\">The battle</div>"
-        + (lines.length > 0 ? lines.map(line => "<div>" + line + "</div>").join("") : (losses.defenderBuildings == 0 ? "<div class=\"text-muted\">Nothing was destroyed.</div>" : ""));
+        + (lines.length > 0 ? lines.map(line => "<div>" + line + "</div>").join("") : (losses.defenderBuildings == 0 && !(losses.attackerJudge > 0) && !losses.bunkerDestroyed ? "<div class=\"text-muted\">Nothing was destroyed.</div>" : ""));
 
     // Each destroyed building is the attacker's Trophy (rulebook p.14). Destroying a city also
     // means Outrage for that resource and Ransacking the Court (p.16), so which was it?
@@ -1190,6 +1208,8 @@ function showBattleResults() {
     }
 
     html += getLeaderBattleResultsHtml(losses);
+    // The Judge's ships and a Bunker, in a campaign (campaign/cfates.js)
+    html += runCampaignHook("battleResultsHtml", losses) || "";
 
     // The human player says what they stole, if anything: only when a raid was possible, a
     // building here or the defender with none on the board (#128). With no attacking ships left, no
@@ -1214,9 +1234,10 @@ function showBattleResults() {
             // A resource can be stolen more than once, up to how many they hold (#144). A Guild card is ticked
             html += "<div class=\"mt-2\">What did you steal?</div><div class=\"stealist mt-1\" id=\"battleStolenItems\">"
                 + wants.map((want, index) => {
-                    if (want.resource != null) {
-                        const held = battle.defender[want.resource + "Value"];
-                        return "<div class=\"stealrow\"><div>" + getGameIcon(want.resource) + " " + want.name + " <small>(they have " + held + ")</small></div>"
+                    // Pieces held (Vow of Fairness, campaign) are counted like resources
+                    if (want.resource != null || want.count != null) {
+                        const held = want.resource != null ? battle.defender[want.resource + "Value"] : want.count;
+                        return "<div class=\"stealrow\"><div>" + getGameIcon(want.resource || want.icon) + " " + want.name + " <small>(they have " + held + ")</small></div>"
                             + "<div class=\"stealstep\" data-id=\"" + want.id + "\" data-max=\"" + held + "\" data-count=\"0\">"
                             + "<button type=\"button\" class=\"btn btn-outline-secondary\" aria-label=\"One fewer " + want.name + "\" onclick=\"stepStolen(this, -1)\"><i class=\"bi bi-dash-lg\"></i></button>"
                             + "<b>0</b><button type=\"button\" class=\"btn btn-outline-secondary\" aria-label=\"One more " + want.name + "\" onclick=\"stepStolen(this, 1)\"><i class=\"bi bi-plus-lg\"></i></button></div></div>";
@@ -1264,7 +1285,7 @@ function getRaidResultHtml() {
         + "<p class=\"small text-muted mb-1 text-center\">" + (battle.keysRolled == 0 ? "Set the keys rolled with + and &minus;. " : "")
         + "It takes what it wants most that adds up to " + battle.keysRolled + " key" + (battle.keysRolled == 1 ? "" : "s") + " or fewer. Untick anything it didn't take.</p>"
         + "<div id=\"battleRaidTaken\">" + items.map((row, index) => "<div class=\"raidrow\"><input class=\"form-check-input m-0\" type=\"checkbox\" id=\"battleTaken" + index + "\"" + (battle.raidTaken[index] ? " checked" : "") + " onchange=\"toggleRaidTaken(" + index + ")\">"
-            + "<label class=\"raidname\" for=\"battleTaken" + index + "\">" + (row.resource != null ? getGameIcon(row.resource) + " " : row.id.startsWith("golem:") ? "<i class=\"bi bi-gem\"></i> " : "") + getRaidRowName(row) + "<small>" + row.keys + " key" + (row.keys == 1 ? "" : "s")
+            + "<label class=\"raidname\" for=\"battleTaken" + index + "\">" + (row.resource != null ? getGameIcon(row.resource) + " " : row.icon != null ? getGameIcon(row.icon) + " " : row.id.startsWith("golem:") ? "<i class=\"bi bi-gem\"></i> " : "") + getRaidRowName(row) + "<small>" + row.keys + " key" + (row.keys == 1 ? "" : "s")
             + (!battle.raidTaken[index] && row.keys > battle.keysRolled - used ? ": no keys left" : "") + "</small></label></div>").join("") + "</div>"
         + "<div class=\"raidtotal\">" + (taken.length > 0 ? "Steals <b>" + getRaidItemsText(taken) + "</b> (" + used + " of " + battle.keysRolled + " keys). Save the results moves them on the panels." : "Steals nothing.") + "</div>";
 }
@@ -1299,9 +1320,10 @@ function getStolenText(stolenItems) {
     const parts = [];
     stolenItems.forEach(stolen => {
         if (parts.some(part => part.id == stolen.id)) { parts.find(part => part.id == stolen.id).count++; return; }
-        parts.push({ id: stolen.id, resource: stolen.resource, name: stolen.name, count: 1 });
+        parts.push({ id: stolen.id, resource: stolen.resource, name: stolen.name, plural: stolen.plural, count: 1 });
     });
-    return parts.map(part => part.resource == null ? "the " + part.name
+    // Pieces held (Vow of Fairness, campaign) are counted: "2 Trophies"
+    return parts.map(part => part.plural != null ? part.count + " " + (part.count == 1 ? part.name : part.plural) : part.resource == null ? "the " + part.name
         : (part.count == 1 ? "1 " + preludeResourceNames[part.resource].toLowerCase() : part.count + " " + getResourceWord(part.resource))).join(" and ");
 }
 
@@ -1402,6 +1424,9 @@ function applyBattleResults() {
             adjustCounter(attacker, stolen.resource, 1);
         } else if (stolen.id.startsWith("golem:")) {
             stealGolem(defender, attacker, stolen.id);
+        } else if (stolen.id.startsWith("fairness:")) {
+            // Vow of Fairness: a Trophy or Captive (campaign/cfates.js)
+            stealFairnessPiece(defender, attacker, stolen.id.split(":")[1]);
         } else {
             const number = parseInt(stolen.id.split(":")[1]);
             defender.guildCards = defender.guildCards.filter(card => card != number);

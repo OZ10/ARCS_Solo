@@ -95,7 +95,8 @@ function getAttachedValue(player, entry) {
 function takeAttachedCards(player, entry) {
     // The Guild cards attached to a card it secured or ransacked go to its Guild row (#176)
     // In a campaign, the Believer's Faithful action cards (Teach) go into its hand instead
-    const attached = (entry.attached || []).filter(number => getCourtCard(number) != null);
+    // A campaign card that stays in the Court when its card is taken (Passage Storms, campaign/gatewraith.js)
+    const attached = (entry.attached || []).filter(number => getCourtCard(number) != null && runCampaignHook("attachedStays", player, entry, number) !== true);
     attached.filter(number => getCourtCard(number).faithful == null).forEach(number => player.guildCards.push(number));
     entry.attached = [];
     attached.filter(number => getCourtCard(number).faithful != null).forEach(number => {
@@ -672,6 +673,8 @@ function secureMarketCard(number) {
             bootstrap.Modal.getOrCreateInstance(document.getElementById("guildModal")).show();
         }, { once: true });
     }
+    // A campaign's Conspirator may refill the Court with its own Guild card (campaign/cfates.js)
+    runCampaignHook("afterSecure", player, card);
 
     SaveAllSettings();
     refreshTurnSummary();

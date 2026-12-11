@@ -187,7 +187,10 @@ function getFateBoardOffer(player, kind, can) {
             // cities first, then where Blight could strike
             const planets = getSystemIds().filter(id => isPlanet(id) && hasLoyalPiece(id, n) && !getTokens(id).some(token => token.kind == "bunker"));
             const system = best(planets, id => getBuildings(id, n, "city").length * 2 + (getSystemIds().some(other => getCluster(other) == getCluster(id) && getBlight(other).fresh + getBlight(other).damaged > 0) ? 1 : 0));
-            return system == null ? null : { where: { kind: "fate:bunker", system: system }, text: "scrap 1 of its agents to place a Bunker at " + getSystemName(system) + ", then capture 1 agent from a Rival's supply (Building Bunkers). The app adds the Captive",
+            // The agent from the Rival with the least Power: Captive Release can't touch it (campaign/cfates.js)
+            const rival = pickBunkerRival(player);
+            return system == null ? null : { where: { kind: "fate:bunker", system: system, rival: rival }, text: "scrap 1 of its agents to place a Bunker at " + getSystemName(system) + ", then capture 1 agent from "
+                + (rival != null ? "Player " + rival + "'s" : "a Rival's") + " supply (Building Bunkers). The app adds the Captive",
                 why: "Each ambition it wins counts the lower of its Captives and its Bunkers: a Bunker adds one of each." };
         }
         case "fragment": {
@@ -287,7 +290,7 @@ function applyFateBoardStep(player, where) {
     const system = where.system;
     switch (where.kind) {
         case "fate:seat": addToken(system, "seat", n); break;
-        case "fate:bunker": addToken(system, "bunker", n); break;
+        case "fate:bunker": addToken(system, "bunker", n); captureForBunker(player, where.rival); break;
         case "fate:fragment": {
             removeToken(system, "hammerFragment");
             addShips(system, n, 1);

@@ -86,6 +86,7 @@ registerCampaignHook("declareBlocked", (player, card, ambition) => {
     // Tycoon card itself offers the Guardian Edenguard instead (declareInsteadChoices)
     if (campaign == null || campaign.act != 3 || campaign.players[player.number] == null) { return undefined; }
     if (ambition == "keeper" && hasFate(player, 19)) { return "Ire of the Keepers"; }
+    if (ambition == "tyrant" && hasFate(player, 18)) { return "Vow of Survival"; }
     // (A bot Guardian's Tycoon card declares Edenguard through declareInstead, and it never declares Tycoon: steering.js)
     if (ambition == "tycoon" && hasFate(player, 20) && player.isHuman && !(card != null && card.ambition == "tycoon")) { return "Ire of the Tycoons"; }
     return undefined;

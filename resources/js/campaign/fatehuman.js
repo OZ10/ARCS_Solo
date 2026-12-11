@@ -136,6 +136,12 @@ function confirmFateAction(kind, index) {
     if (option == null || action == null) { return; }
     // Awaken: which Golems they are first (the user's mock-up A)
     if (kind == "awaken" && option.where.types == null) { awakenPick = { index: index, types: [] }; renderAwakenPick(); return; }
+    // Building Bunkers: whose agent it captures (campaign/cfates.js). Asked only with a choice
+    if (kind == "bunker" && option.where.rival === undefined) {
+        const rivals = getBunkerRivals(player);
+        if (rivals.length > 1) { showBunkerRivalChoice(player, index, rivals); return; }
+        option.where.rival = rivals.length == 1 ? rivals[0].number : null;
+    }
     if (kind == "teach") { applyTeach(player, option.where.to); }
     else { applyFateBoardStep(player, option.where); }
     // What the card gives besides the board: a Bunker's Captive, a Witness's Psionic
@@ -143,6 +149,19 @@ function confirmFateAction(kind, index) {
     if (kind == "witness") { setPlayerResource(player, "psionics", player.psionicsValue + 1); }
     recordFateAction(player, kind, action[2], action[1] + ": " + option.label);
     closeLeaderWindow();
+}
+
+function showBunkerRivalChoice(player, index, rivals) {
+    const option = fateWindowPlaces[index];
+    showLeaderWindow(player, "Build a Bunker", "<p class=\"mb-2\">A Bunker at " + option.label + ". Then capture <b>1 agent</b> from a Rival's supply. Whose?</p><div class=\"d-grid gap-2 mb-2\">"
+        + rivals.map(rival => "<button type=\"button\" class=\"btn btn-outline-secondary text-start\" id=\"bunkerRival" + rival.number + "\" onclick=\"pickBunkerCapture(" + index + ", " + rival.number + ")\">" + getPlayerTag(rival)
+            + "<small class=\"d-block text-secondary\">" + rival.powerValue + " Power" + (getAgentsLeft(rival) != null ? " &middot; " + getAgentsLeft(rival) + " agents in their supply" : "") + "</small></button>").join("")
+        + "</div><button type=\"button\" class=\"btn btn-link w-100\" onclick=\"closeLeaderWindow()\">Don't</button>");
+}
+
+function pickBunkerCapture(index, rivalNumber) {
+    fateWindowPlaces[index].where.rival = rivalNumber;
+    confirmFateAction("bunker", index);
 }
 
 // Awaken (Golem Beacon): the Golems you control leave the map for Golem Hearth. Turned over, their

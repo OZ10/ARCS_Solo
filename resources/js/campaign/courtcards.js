@@ -96,7 +96,9 @@ registerCampaignHook("courtCard", number => {
 
 // The Court pool is the Court deck as the app keeps it (campaign/courtdeck.js, #285)
 
-registerCampaignHook("courtSize", () => openingCourtCards[players.length] + (getCouncilEntry() != null ? 1 : 0));
+// Passage Storms on its own doesn't take a card's place: it's attached when drawn, and stays after it's
+// secured (campaign/gatewraith.js)
+registerCampaignHook("courtSize", () => openingCourtCards[players.length] + (getCouncilEntry() != null ? 1 : 0) + (courtMarket.some(entry => entry.number == 362) ? 1 : 0));
 
 registerCampaignHook("isCardClosed", entry => entry.number == councilNumber && entry.decided === true);
 
@@ -169,7 +171,8 @@ function setCouncilSide(decided) {
 
 registerCampaignHook("secureCard", (entry, player, captured) => {
     const card = getCourtCard(entry.number);
-    if (card == null || card.number < councilNumber) { return undefined; }
+    // Passage Storms stays in the Court (campaign/gatewraith.js)
+    if (card == null || card.number < councilNumber || card.number == 362) { return undefined; }
     const capturedText = captured > 0 ? ", capturing " + captured + " agent" + (captured == 1 ? "" : "s") : "";
     if (card.council) {
         // It stays in the Court, Decided, and is resolved at the end of the round (rulebook p.14)

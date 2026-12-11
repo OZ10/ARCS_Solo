@@ -140,8 +140,10 @@ const laterFates = {
                 { reason: "for planet types it controls that match its Outrage (Control by Fear Alone)", amount: player => boardObjectiveCounts.outragePlanetTypes(player) * 2 }] } },
     18: { act3: { start: startByCount(22, 18, 14), setup: "You may Resettle. Gain Vow of Survival (02), Building Bunkers (03) and the 9 Bunker tokens. Add Bunkers (04) and Captive Release (05).",
             text: "<b>Keep the People Safe:</b> for each ambition you win, 1 for each Captive or each Bunker, whichever is lower. <b>Protect Against the Blight:</b> 1 each time a Blight Crisis happens at a planet with a Bunker.",
-            auto: [{ reason: "for the lower of its Captives and Bunkers (Keep the People Safe)", amount: player => boardObjectiveCounts.bunkersOrCaptives(player) * getAmbitionsWonThisChapter(player) }],
-            ask: [{ text: "How many Blight Crises happened at planets with a Bunker this chapter?", per: 1 }] } },
+            // Both counted as they happen (#292): at scoring, before Tyrant returns the Captives, and in the
+            // app's Blight Crises (campaign/endofround.js)
+            auto: [{ reason: "for the lower of its Captives and Bunkers, for each ambition won (Keep the People Safe)", amount: player => getCampaignPlayer(player).keepSafe || 0 },
+                { reason: "Blight Crises at planets with a Bunker (Protect Against the Blight)", amount: player => getCampaignPlayer(player).bunkerCrises || 0 }] } },
     19: { act3: { start: startByCount(16, 14, 12), setup: "You may Resettle. Provoke Relic Outrage (the app has done it on the panel). Gain Ire of the Keepers (02). Add Rebuke of the Keepers (03). Put Relic Fence (04) on top of the Court deck. With 2 players, return the Relics on Keeper.",
             text: "<b>Subdue the Keepers:</b> after scoring, if you won Keeper or it wasn't declared, 3. <b>Shatter the Relics:</b> after scoring, if you won any ambitions, scrap any Relics you have, 2 for each.",
             auto: [{ reason: "won Keeper, or it wasn't declared (Subdue the Keepers)", amount: player => wonOrNotDeclared(player, "keeper") ? 3 : 0 },
@@ -159,7 +161,9 @@ const laterFates = {
                 when: player => player.isHuman && wonOrNotDeclared(player, "tyrant") }] } },
     21: { act3: { start: startByCount(18, 16, 14), setup: "You may Resettle. Gain Blight Society (02) and Spore Guides (03). Put the Blightkin ambition tile by Empath. Add Blightkin Ambition (04).",
             text: "<b>Live in the Garden:</b> at the end of a chapter, if you win Blightkin or it's not declared, 1 for each system you control with fresh Blight.",
-            ask: [{ text: "If it won Blightkin or Blightkin wasn't declared: how many systems does it control with fresh Blight?", per: 1 }] } },
+            // From the board (#292), like the Guardian's planets
+            auto: [{ reason: "systems it controls with fresh Blight, having won Blightkin or with it not declared (Live in the Garden)",
+                amount: player => wonOrNotDeclared(player, "blightkin") ? getSystemsControlledBy(player.number).filter(id => getBlight(id).fresh > 0).length : 0 }] } },
     22: { act3: { start: startByCount(24, 21, 18), setup: "You may Resettle. Gain Catapult Overdrive (02) and Breaking Gates & Placing Passages (03); put a Passage token on any gate (step 3 of card 03). Roll the event die and put it in the middle of the map. Place The Dead Live (04). Add Passages & the Twisted Passage (05). Put Passage Storms (06) on top of the Court deck.",
             text: "<b>Collapse the Gates:</b> for each ambition you win, 1 for each Passage token on the map. <b>Control the Twisted Passage:</b> at the end of a chapter, before scoring, 1 for each Passage token if you control the Twisted Passage.",
             // Control is checked from the board after the Crises, before the Dead Live's ships come back (campaign/gatewraith.js)
@@ -223,12 +227,16 @@ registerCampaignHook("ambitionsScored", results => {
         const state = getCampaignPlayer(player);
         state.ambitionsWon = (state.ambitionsWon || 0) + results.filter(result => result.player === player && result.place == 1).length;
         state.ambitionWins = results.filter(result => result.player === player && result.place == 1).map(result => result.ambition);
+        // The Survivalist's Keep the People Safe: now, before Tyrant returns the Captives (#292)
+        if (hasFate(player, 18)) { state.keepSafe = (state.keepSafe || 0) + state.ambitionWins.length * Math.min(player.captivesValue || 0, getBunkerCount(player.number)); }
     });
-    // The Judge: ambitions with a tie for first (no one placed first, and two or more placed second)
+    // The Judge: ambitions with a tie for first (no one placed first, and two or more placed second).
+    // With 2 players the resources on the ambition boxes can tie with a player (the Judge's card, #292)
     const scored = [...new Set(results.map(result => result.ambition))];
     campaign.tiesForFirst = scored.filter(ambition => {
-        const forAmbition = results.filter(result => result.ambition == ambition && !result.player.isNeutral);
-        return !forAmbition.some(result => result.place == 1) && forAmbition.filter(result => result.place == 2).length >= 2;
+        const forAmbition = results.filter(result => result.ambition == ambition && (players.length == 2 || !result.player.isNeutral));
+        const tied = forAmbition.filter(result => result.place == 2);
+        return !forAmbition.some(result => result.place == 1) && tied.length >= 2 && tied.some(result => !result.player.isNeutral);
     }).length;
     return undefined;
 });
@@ -283,7 +291,7 @@ function applyGrandAmbitions(player, fulfilled) {
 }
 
 function resetChapterCounts() {
-    players.forEach(player => { const state = getCampaignPlayer(player); state.ambitionsWon = 0; state.ambitionWins = []; state.idealPower = 0; });
+    players.forEach(player => { const state = getCampaignPlayer(player); state.ambitionsWon = 0; state.ambitionWins = []; state.idealPower = 0; state.keepSafe = 0; state.bunkerCrises = 0; });
     campaign.scoredAmbitions = [];
     campaign.tiesForFirst = 0;
     campaign.flockMarkers = 0;

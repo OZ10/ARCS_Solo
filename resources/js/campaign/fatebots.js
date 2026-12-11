@@ -87,7 +87,7 @@ const actThreeSetupCards = { 2: [220], 10: [219], 17: [217], 21: [221], 23: [17]
 const setupCardsByAct = { 2: actTwoSetupCards, 3: actThreeSetupCards };
 // The Act III setups' Outrage, and the Edicts they add to the rules booklet (#292)
 const fateSetupOutrage = { 19: ["relics"], 20: ["fuel", "materials"] };
-const laterFateEdicts = { 3: { 17: [65], 19: [70] } };
+const laterFateEdicts = { 3: { 17: [65], 18: [85], 19: [70], 24: [15] } };
 
 // Fates the bots aren't dealt yet. None since bots negotiate in Summits (the Magnate, negotiation.js)
 const botsNotDealt = [];
@@ -308,7 +308,10 @@ function nextFateEdict() {
     // Saved, so a reload comes back to this Edict (endofround.js)
     roundEvent.fateEdict = number;
     setRoundEventStep("fateEdict");
+    // Judge Sets Agenda (15) and Captive Release (85): campaign/cfates.js
+    if (number == 15) { showJudgeSetsAgenda(); return; }
     if (number == 20) { showGainMonopolies(); return; }
+    if (number == 85) { showCaptiveRelease(); return; }
     if (number == 55) { showImperialFoundries(); return; }
     if (number == 65) { showReachRejectsOverlord(); return; }
     if (number == 70) { showRebukeOfTheKeepers(); return; }
@@ -616,6 +619,31 @@ function getFateNoPowerNote(player, ambition) {
     if (campaign == null || campaign.act != 3 || campaign.players[player.number] == null) { return null; }
     return ambition == "tycoon" && hasFate(player, 20) ? "Ire of the Tycoons: no Power" : null;
 }
+
+function getFateSecondPlaceNote(player) {
+    // Vow of Survival: the Survivalist only gains second place's Power for an ambition it wins
+    if (campaign == null || campaign.act != 3 || campaign.players[player.number] == null) { return null; }
+    return hasFate(player, 18) ? "Vow of Survival: second place's Power" : null;
+}
+
+function getBunkerCount(playerNumber) {
+    return getSystemIds().reduce((total, id) => total + (getTokens(id) || []).filter(token => token.kind == "bunker" && token.owner == playerNumber).length, 0);
+}
+
+function countBunkerCrises(systems) {
+    // Protect Against the Blight: 1 for each Blight Crisis at a planet with a Bunker, counted at the end of the chapter
+    if (campaign == null || campaign.act != 3) { return; }
+    players.filter(player => hasFate(player, 18)).forEach(player => {
+        const count = systems.filter(id => isPlanet(id) && (getTokens(id) || []).some(token => token.kind == "bunker")).length;
+        if (count > 0) { const state = getCampaignPlayer(player); state.bunkerCrises = (state.bunkerCrises || 0) + count; }
+    });
+}
+
+registerCampaignHook("keptOnReturn", (player, resource) => {
+    // Vow of Survival: when Captives are returned, the Survivalist keeps 1 for each Bunker on the map
+    if (resource != "captives" || campaign == null || campaign.act != 3 || campaign.players[player.number] == null || !hasFate(player, 18)) { return undefined; }
+    return Math.min(player.captivesValue || 0, getBunkerCount(player.number));
+});
 
 function removeIreTaxCities(playerNumber, cities) {
     const player = typeof playerNumber == "number" ? getPlayer(playerNumber) : null;

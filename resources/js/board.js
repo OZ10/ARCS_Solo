@@ -112,12 +112,12 @@ function getHitsChange(who, result) {
     return { who: who, destroyDamaged: destroyDamaged, destroyFresh: destroyFresh, damage: damage };
 }
 
-function applyBlightCrises() {
+function applyBlightCrises(spared = []) {
     // Each system with Blight (campaign rulebook p.18): each fresh Blight deals 3 hits, each damaged
     // one 1. Imperial ships take them first; once none are left, each remaining hit goes to the
     // Loyal ships of every player there. Fresh before damaged. Buildings aren't hit. Returns what
-    // happened, system by system: [{ id, hits, lines }]
-    return getSystemIds().filter(hasBlight).map(id => {
+    // happened, system by system: [{ id, hits, lines }]. Systems spared have none (Blight Society)
+    return getSystemIds().filter(id => hasBlight(id) && !spared.includes(id)).map(id => {
         const system = getSystem(id);
         const hits = system.blight.fresh * 3 + system.blight.damaged;
         const lines = [];
