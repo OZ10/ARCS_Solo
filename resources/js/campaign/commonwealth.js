@@ -90,7 +90,7 @@ registerCampaignHook("ambitionDeclared", player => {
     if (wouldCommonwealthWin(ambition)) {
         campaign.commonwealthAmbition = ambition;
         SaveAllSettings();
-        addLeaderNote(player, "Commonwealth Ambition on " + capitalise(ambition), "The Members together lead it, so it places the Commonwealth Ambition marker there.");
+        showMessageToast("Player " + player.number + " · Commonwealth Ambition", "Places the Commonwealth Ambition marker on " + capitalise(ambition) + ": the Members together lead it. Do the same on the table.");
     }
     return undefined;
 });
