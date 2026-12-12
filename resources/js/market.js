@@ -87,8 +87,9 @@ function getCardAbilityValue(card) {
 
 function getAttachedValue(player, entry) {
     // Guild cards attached to it (Guild Investigators' Recover, #176) come with it when it's secured
+    // A campaign's lore card attached by Librarians, worth what a Lore card in the Court is (campaign/courtcards.js)
     return (entry.attached || []).map(getCourtCard).filter(card => card != null).reduce((total, card) => total + marketValues.base
-        + (card.resource == "weapons" ? (declaredAmbitions.includes("warlord") && isChasingAmbition(player, "warlord") ? marketValues.perNeed * 2 : 0)
+        + (card.type == "lore" ? (typeof getLoreCourtValue == "function" ? getLoreCourtValue(player) : 0) : card.resource == "weapons" ? (declaredAmbitions.includes("warlord") && isChasingAmbition(player, "warlord") ? marketValues.perNeed * 2 : 0)
             : card.resource == null ? 0 : marketValues.perNeed * getResourceNeed(player, card.resource)), 0);
 }
 
@@ -97,7 +98,10 @@ function takeAttachedCards(player, entry) {
     // In a campaign, the Believer's Faithful action cards (Teach) go into its hand instead
     // A campaign card that stays in the Court when its card is taken (Passage Storms, campaign/gatewraith.js)
     const attached = (entry.attached || []).filter(number => getCourtCard(number) != null && runCampaignHook("attachedStays", player, entry, number) !== true);
-    attached.filter(number => getCourtCard(number).faithful == null).forEach(number => player.guildCards.push(number));
+    // A campaign's lore cards attached by Librarians are kept as Lore (campaign/fatedeals.js)
+    const isLore = number => getCourtCard(number).type == "lore";
+    attached.filter(number => getCourtCard(number).faithful == null && !isLore(number)).forEach(number => player.guildCards.push(number));
+    attached.filter(isLore).forEach(number => { player.lore = (player.lore || []).concat(getCourtCard(number).lore); });
     entry.attached = [];
     attached.filter(number => getCourtCard(number).faithful != null).forEach(number => {
         const faithful = getCourtCard(number).faithful;
@@ -135,7 +139,11 @@ function getAgentsLeft(player) {
     // null if the Court hasn't been entered, so it can't tell
     if (!isMarketKnown()) { return null; }
     const onCourt = courtMarket.reduce((total, entry) => total + getMarketAgents(entry, player), 0);
-    return Math.max(agentsPerPlayer - onCourt - (player.outraged || []).length - (player.agentsCaptive || 0) - (player.agentsTrophy || 0), 0);
+    // A campaign's Sower of Division puts a Rival's agent on an Outrage slot (campaign/fatedeals.js)
+    const placedBy = (other, resource) => (other.outrageAgents || {})[resource];
+    const ownOutrage = (player.outraged || []).filter(resource => placedBy(player, resource) == null).length;
+    const onRivals = players.filter(other => other !== player).reduce((total, other) => total + (other.outraged || []).filter(resource => placedBy(other, resource) == player.number).length, 0);
+    return Math.max(agentsPerPlayer - onCourt - ownOutrage - onRivals - (player.agentsCaptive || 0) - (player.agentsTrophy || 0), 0);
 }
 
 function hasNoAgents(player) {
@@ -398,6 +406,8 @@ function changeMarketAgents(number, playerNumber, change) {
 function addToMarket(number) {
     courtMarket.push({ number: parseInt(number), agents: {} });
     logManualChange({ type: "marketAdd", number: parseInt(number) });
+    // A campaign's Librarians attaches a lore card to the card that refilled the Court (campaign/fatedeals.js)
+    if (typeof afterMarketAdded == "function") { afterMarketAdded(parseInt(number)); }
     SaveAllSettings();
     showCourtWindow();
     refreshTurnSummary();
@@ -649,6 +659,8 @@ function secureMarketCard(number) {
         refreshTurnSummary();
         return;
     }
+    // A campaign's Librarians: the card that refills the Court may get a lore card (campaign/fatedeals.js)
+    if (typeof noteLibrariansSecure == "function") { noteLibrariansSecure(player); }
     const captured = getRivalAgents(entry, player).reduce((total, agents) => total + agents, 0);
     recordCapturedAgents(entry, player, "agentsCaptive");
     // Guild cards attached to it come too (#176)
