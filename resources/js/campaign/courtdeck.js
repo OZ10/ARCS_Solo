@@ -266,7 +266,7 @@ const actTwoResolutions = {
     3: { completed: "Gain Prospectors (22). Scrap the Cartels (07-11) and the 2 Extortion (23-24). If Mining or Shipping Interest is in the Court discard pile, add it to the Court deck.",
         failed: "Scrap Prospectors and the Monopolies no one holds. Add the Cartels matching those Monopolies to the Court deck, and scrap the rest. Add the 2 Extortion (23-24) to the Court deck.", gain: [211] },
     4: { completed: "Add Guild Fair (16) and the 5 Guildmasters (17-21) to the Court deck. Scrap Guilds Withdraw (22).",
-        failed: "Scrap Guild Fair and the Guildmasters (16-21). Add Guilds Withdraw (22) to the Court deck. Scrap Advocate's Demand." },
+        failed: "Scrap Guild Fair and the Guildmasters (16-21). Add Guilds Withdraw (22) to the Court deck. Scrap Advocate's Demand.", scrapEdicts: [45] },
     5: { completed: "Add the 3 Golem Worship (17-19) to the Court deck.",
         failed: "Scrap the 3 Golem Worship (17-19). Add all the Unstable cards in the Court discard pile to the Court deck." },
     6: { completed: "Add Guilds Decry Terror (19) to the rules booklet. Add the 2 Terror Strikes (20-21) to the Court deck. Scrap Spacing Union (22) and Arms Union (23).",
@@ -354,7 +354,8 @@ registerCampaignHook("courtCardUnheld", card => {
 
 registerCampaignHook("courtCardFree", card => {
     // A copy left to add to the market: not already there, and not all held (market.js)
-    if (card.type == "lore") { return undefined; }
+    // A lore card attached by Librarians isn't free either (campaign/fatedeals.js)
+    if (card.type == "lore") { return !courtMarket.some(entry => entry.number == card.number || (entry.attached || []).includes(card.number)); }
     return !courtMarket.some(entry => entry.number == card.number) && getHeldCount(card.number) < getDeckCount(card.number);
 });
 

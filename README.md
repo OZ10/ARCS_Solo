@@ -462,6 +462,11 @@ Early in each Act (chapters 1 and 2, as each Act adds new Blight) bots spread ou
 
 **The bots' own deals:** when a Summit opens, whoever called it, each bot may offer one deal. A bot with nothing to offer says why. It asks for a resource it's chasing and gives what it can spare. You can accept, make a counter-offer, or say no thanks. Deals between two bots are settled straight away and listed. A bot that calls a Summit also calls in Favors it holds (your agents on its Fate card), the leader's first, to force the most useful action: a resource it's chasing (the app asks the raid cost shown on that slot), a Captive or Trophy, Invite to Empire, Cede Control of a city (on the app's board too) or Delegate Authority on a Court card it wants. In its deals it may hand back one of your Favors as payment, and the deal builder has **Return Favor** when either side holds the other's.
 
+**The Fates' Negotiation actions:** while their Fates are in play, the deal builder also has Transfer Guild Support (Guild Negotiations), Transfer Lore and Transfer Golem (Knowledge Set Free), and Forgive (Reconcile with the Outraged).
+- **Bots use them too:** the Advocate asks for a Guild card of a suit it hasn't got, the Caretaker asks for lore, and an Outraged bot asks to be Forgiven. A bot Advocate outside a deal consents to a Guild card changing hands only while it keeps more Guild cards than the one who gets it.
+- **Call to Order:** with Reconcile with the Outraged in play, whoever calls the Summit may Forgive a Rival by giving them a Psionic, and may give that Favor straight back.
+- **Other Fate cards the app carries out:** Advocate's Demand (Edict 45), Sower of Division and Librarians. Human players are asked for their choices.
+
 **The Magnate:** bots can be dealt it.
 - **Merchant League:** the resources it gains when it declares an ambition are shown on its panel. They can only be given away in Summit deals, and its Crisis empties them.
 - **Its objective:** the app moves it for each resource or Favor a Rival gives the Magnate, and for each export of 3 resources. A human Magnate has an **Export to the Galactic Core** button in the Summit. In Act III they play their usual game rather than chasing their grand ambitions. Faithful cards played from a hand, Flagships and Fate tokens are handled on the table.

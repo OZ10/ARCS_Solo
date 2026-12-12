@@ -69,14 +69,14 @@ const fateSteers = {
             const suits = new Set(getPlayerGuildCards(player).map(own => own.resource));
             return suits.has(card.resource) ? null : { value: 0.5, reason: "it has no " + preludeResourceNames[card.resource] + " Guild card yet (Connect with the Guilds)" };
         },
-        table: "<b>Advocate's Demand</b> (Edict 45) and <b>Guild Negotiations</b>: follow the cards on the table." } },
+        table: "<b>Advocate's Demand</b> (Edict 45): it demands the Guild card of a new suit it wants most; a bot Rival gives it when it's worth less than a Favor's swing. <b>Guild Negotiations:</b> Transfer Guild Support in Summit deals; it asks for Guild cards of suits it hasn't got, and consents to others' while it keeps more Guild cards. <span class=\"text-secondary\">The app carries out both.</span>" } },
     // The Caretaker (Act II): lore
     5: { 2: {
         name: "Caretaker",
         notes: ["<b>Wants lore cards</b> in the Court: each one it secures advances its objective 2 (Collect the Galaxy's Knowledge).",
             "<b>Secures more</b>, and asks Rivals for lore cards in Summits."],
         plan: { secure: { add: 0.5 } },
-        table: "<b>Lore cards in the Court:</b> if one is in reach, it secures that before other cards. <b>Librarians</b> and <b>Knowledge Set Free:</b> follow the cards on the table." } },
+        table: "<b>Lore cards in the Court:</b> if one is in reach, it secures that before other cards. <b>Librarians:</b> after it secures a card, it always attaches a lore card to the card that refills the Court. <b>Knowledge Set Free:</b> Transfer Lore and Transfer Golem in Summit deals; it asks Rivals for their lore. <span class=\"text-secondary\">The app carries out both.</span>" } },
     // The Partisan (Act II): the initiative
     6: { 2: {
         name: "Partisan",
@@ -212,7 +212,7 @@ const actThreeSteers = {
     6: { ...fateSteers[6][2],
         notes: ["<b>Wants Guild cards</b>: more than each Rival (Form a Dominant Power Bloc, 1).", "<b>Keen to seize the initiative</b>, and to hold it at the end of a chapter (2)."],
         plan: { secure: { add: 0.5 } },
-        table: "<b>Sower of Division:</b> follow the card." },
+        table: "<b>Sower of Division:</b> when it takes the initiative by Surpassing, it puts an agent on the empty Outrage slot of the Rival leading on Power, the resource they need most. <span class=\"text-secondary\">The app carries it out.</span>" },
     7: { name: "Admiral",
         notes: ["<b>Stays a Regent</b>, and moves and builds to control more planets (Keep the Monopoly on Force, 1).",
             "<b>Builds ships, and battles Rival Regents less</b>, to have more Loyal ships than each Rival (2)."],
@@ -251,7 +251,7 @@ const actThreeSteers = {
         notes: ["<b>No battles</b> (Demonstrate Nonviolence, 1).", "<b>Spends its Psionics</b> in its prelude, so its Rivals hold more than it does (2)."],
         keep: {}, prefer: [],
         spend: { psionics: { why: "Demonstrate Nonviolence: its Rivals together should hold more Psionics than it does." } },
-        table: "<b>Empathy for All:</b> whoever harms anything at a planet matching a resource they have Provokes Outrage of that type. <b>Rebuke of the Empaths</b> (Edict 60): with Empath declared, everyone discards resources matching their Outrage, and those with no Psionic Outrage gain 1 Psionic. <span class=\"text-secondary\">The app applies both.</span> <b>Reconcile with the Outraged:</b> follow the card." },
+        table: "<b>Empathy for All:</b> whoever harms anything at a planet matching a resource they have Provokes Outrage of that type. <b>Rebuke of the Empaths</b> (Edict 60): with Empath declared, everyone discards resources matching their Outrage, and those with no Psionic Outrage gain 1 Psionic. <span class=\"text-secondary\">The app applies both.</span> <b>Reconcile with the Outraged:</b> Forgive in Summit deals; a bot that calls a Summit Forgives the Rival whose Favor is worth most, with a Psionic it can spare, and an Outraged bot asks to be Forgiven. <span class=\"text-secondary\">The app carries it out.</span>" },
     15: { ...fateSteers[15][2],
         notes: ["<b>No battles</b>, and <b>can't declare Warlord</b> or enforce or change to War (Oath of Peace).",
             "It keeps its ships spread over the clusters, to hold them at Peace (A Peaceful Reach)."],

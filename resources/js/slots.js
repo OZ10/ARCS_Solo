@@ -54,7 +54,11 @@ function provokeOutrage(player, resource) {
     setPlayerResource(player, resource, 0);
     player.guildCards = player.guildCards.filter(number => !lost.includes(number));
     showGuildCardsRow(player);
-    if (!(player.outraged || []).includes(resource)) { player.outraged = (player.outraged || []).concat(resource); }
+    // A new Outrage is their own agent (a campaign's Sower of Division puts a Rival's there, campaign/fatedeals.js)
+    if (!(player.outraged || []).includes(resource)) {
+        player.outraged = (player.outraged || []).concat(resource);
+        if (player.outrageAgents != null) { delete player.outrageAgents[resource]; }
+    }
     showOutrageRow(player);
     // A campaign card that acts on it, such as Sycophants (campaign/fatebots.js)
     if (typeof afterOutrageProvoked == "function") { afterOutrageProvoked(player, resource); }

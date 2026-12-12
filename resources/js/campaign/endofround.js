@@ -75,6 +75,13 @@ registerCampaignHook("beforeScoring", carryOn => {
     if (roundEvent != null && roundEvent.kind != "stone") { roundEvent.carryOn = carryOn; resumeRoundEvent(); return true; }
     // The initiative is settled for the round: the Partisan's Sow Division (fatebots.js)
     if (typeof settleSowDivision == "function") { settleSowDivision(); }
+    // And its Sower of Division in Act III, which may ask a human Partisan first (fatedeals.js)
+    if (typeof askSowerOfDivision == "function" && askSowerOfDivision(() => { if (startRoundEvent(carryOn) !== true) { carryOn(); } })) { return true; }
+    return startRoundEvent(carryOn);
+});
+
+function startRoundEvent(carryOn) {
+    // The Council or an Event card's round event, before scoring: true if one started
     ensureCouncilInCourt();
     const securer = (campaign.councilSecuredBy != null) ? getPlayer(campaign.councilSecuredBy) : null;
     if (securer == null && getEventsPlayedThisRound().length == 0) { return undefined; }
@@ -82,7 +89,7 @@ registerCampaignHook("beforeScoring", carryOn => {
     roundEvent = { kind: securer != null ? "council" : "event", player: securer || getPlayerWithInitiative(), carryOn: carryOn, dice: null };
     askForSummit();
     return true;
-});
+}
 
 function finishRoundEvent() {
     const carryOn = roundEvent.carryOn;
@@ -153,6 +160,8 @@ function showSummit() {
     let actions = "";
     if (isCouncilDecided()) { actions += button("Petition the Council", "Flip the Imperial Council to In Session.", "petitionCouncil()"); }
     if (state.title == "regent") { actions += button("Leave the Empire", "Become an Outlaw." + (isFirstRegent(player) ? " The First Regent tile goes to the Regent with the most Power." : ""), "leaveEmpire(" + player.number + "); showSummit()"); }
+    // Reconcile with the Outraged (the Pacifist, Act III): Forgive a Rival for a Psionic (fatedeals.js)
+    if (typeof getForgiveTargets == "function" && getForgiveTargets(player).length > 0) { actions += button("Forgive a Rival", "Reconcile with the Outraged: give a Rival 1 Psionic and take one of their Outrage as a Favor.", "showCallToOrderForgive()"); }
     if (state.title == "outlaw" && noRegents) { actions += button("Revive the Empire", "There are no Regents: become a Regent and take the First Regent tile.", "reviveEmpire(" + player.number + "); showSummit()"); }
     setCampaignWindow("Summit: Player " + player.number + " calls it to order",
         "<div class=\"turnsection\"><div class=\"turnlabel\">Call to Order</div>"
@@ -311,8 +320,15 @@ function botSummit(player) {
     if (offer != null && offer.gain >= (isMagnate(player) ? 0 : summitWeights.callForDeal)) {
         called = true;
         const wants = offer.ask == "promise" ? "a Favor from Player " + offer.rival.number + ", to force them in a later Summit"
+            : isFateDealKey(offer.ask) ? getFateDealLabel(offer.ask) + " from Player " + offer.rival.number
             : preludeResourceNames[offer.ask] + (getResourceNeed(player, offer.ask) >= 1 ? " for " + capitalise(preludeAmbitions[offer.ask] || "warlord") : "");
         notes.push("Player " + player.number + " (bot) calls a Summit <b>to make deals</b>: it wants " + wants + ".");
+    }
+    // Reconcile with the Outraged (Act III): it Forgives a Rival for a Psionic it can spare (fatedeals.js)
+    const forgive = typeof getBotForgive == "function" ? getBotForgive(player) : null;
+    if (forgive != null && (called || forgive.gain >= summitWeights.callForDeal)) {
+        notes.push((called ? "" : "Player " + player.number + " (bot) calls a Summit. ") + botForgives(player));
+        called = true;
     }
     // Rivals' Favors it holds: it calls them in to force what it's chasing
     roundEvent.callIns = getFavorCallIns(player);

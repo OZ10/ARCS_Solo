@@ -89,8 +89,10 @@ const setupCardsByAct = { 2: actTwoSetupCards, 3: actThreeSetupCards };
 const fateSetupOutrage = { 19: ["relics"], 20: ["fuel", "materials"] };
 // Rebuke of the Empaths (60, the Pacifist): campaign/acttwo.js. laterFateEdictsVersion goes up when
 // more are added, so games set up before get them (courtdeck.js giveMissedSetupCards)
-const laterFateEdicts = { 3: { 14: [60], 17: [65], 18: [85], 19: [70], 24: [15] } };
-const laterFateEdictsVersion = 1;
+// Advocate's Demand (45, the Advocate's Act II): campaign/fatedeals.js. It stays for Act III while the
+// Advocate is in play; a failed Act II scraps it (courtdeck.js actTwoResolutions)
+const laterFateEdicts = { 2: { 4: [45] }, 3: { 4: [45], 14: [60], 17: [65], 18: [85], 19: [70], 24: [15] } };
+const laterFateEdictsVersion = 2;
 
 // Fates the bots aren't dealt yet. None since bots negotiate in Summits (the Magnate, negotiation.js)
 const botsNotDealt = [];
@@ -325,6 +327,7 @@ function nextFateEdict() {
     if (number == 15) { showJudgeSetsAgenda(); return; }
     if (number == 20) { showGainMonopolies(); return; }
     if (number == 85) { showCaptiveRelease(); return; }
+    if (number == 45) { showAdvocatesDemand(); return; }
     if (number == 55) { showImperialFoundries(); return; }
     if (number == 60) { showRebukeOfTheEmpaths(); return; }
     if (number == 65) { showReachRejectsOverlord(); return; }

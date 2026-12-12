@@ -79,6 +79,8 @@ function showSummitView(back) {
 
 function getDealHolding(player, key, other = null) {
     if (key.startsWith("league:")) { return getLeague(player)[key.slice(7)] || 0; }
+    // A Guild card, lore card, Golem or Forgive, from the Fates' cards (fatedeals.js)
+    if (isFateDealKey(key)) { return getFateDealHolding(player, key, other); }
     // The other side's Favors it holds, to hand back
     if (key == "favorBack") { return other == null ? 0 : ((getCampaignPlayer(player).favors || {})[other.number]) || 0; }
     if (dealCounters.includes(key)) { return player[key + "Value"]; }
@@ -98,6 +100,7 @@ function getDealMost(player, key, other = null) {
 
 function getDealLabel(key, count) {
     if (key.startsWith("league:")) { return getDealLabel(key.slice(7), count) + " (Merchant League)"; }
+    if (isFateDealKey(key)) { return getFateDealLabel(key); }
     if (dealCounters.includes(key)) { return count + " " + (key == "captives" ? "Captive" + (count == 1 ? "" : "s") : key == "trophies" ? "Troph" + (count == 1 ? "y" : "ies") : preludeResourceNames[key] + (count > 1 && key != "fuel" ? "s" : "")); }
     if (key == "promise") { return "Promise " + count + " Favor" + (count == 1 ? "" : "s"); }
     if (key == "favorBack") { return "Return " + count + " Favor" + (count == 1 ? "" : "s") + " (an agent back to its owner)"; }
@@ -160,11 +163,12 @@ function showDealBuilder() {
             + group("Cede Control", cede == "" ? "" : "<div class=\"dealsteps\">" + cede + "</div>")
             + group("Delegate Authority", delegate)
             + group("Invite to Empire", invite)
+            + getFateDealGroups(deal, key, owner, other)
             + (notPossible.length > 0 ? "<div class=\"small text-secondary mt-1\">Not possible: " + notPossible.join(", ") + ".</div>" : "");
     };
     const humans = getHumanNegotiators();
     const who = humans.length > 1 ? "<div class=\"brseg mb-2\">" + humans.map(other => "<button type=\"button\" class=\"btn " + (other === human ? "btn-dark" : "btn-outline-secondary") + "\" onclick=\"setDealHuman(" + other.number + ")\">Player " + other.number + "<small>offering</small></button>").join("") + "</div>" : "";
-    setCampaignWindow("Deal with Player " + bot.number, who + getDealSummaryHtml(deal) + getMonopolyConsentNote(deal)
+    setCampaignWindow("Deal with Player " + bot.number, who + getDealSummaryHtml(deal) + getMonopolyConsentNote(deal) + getAdvocateConsentNote(deal)
         + "<div class=\"dealside\"><div class=\"turnlabel\">You give</div>" + side("give", human, bot) + "</div>"
         + "<div class=\"dealside\"><div class=\"turnlabel\">You want from Player " + bot.number + "</div>" + side("want", bot, human) + "</div>"
         + "<button type=\"button\" class=\"btn btn-primary w-100\" onclick=\"offerDeal()\">Offer to Player " + bot.number + "</button>"
@@ -210,6 +214,7 @@ function getDealPartValue(bot, key, count, getting, other = null) {
     // What count of this is worth to the bot, getting it or giving it. other: the Rival in the deal
     const v = dealValues;
     const way = getting ? "get" : "give";
+    if (isFateDealKey(key)) { return getFateDealValue(bot, key, getting, other); }
     if (key == "promise" && getting) { return count * getFavorWorth(bot, other); }
     // Merchant League's resources are frozen: worth a resource to whoever gets one, little to the Magnate
     if (key.startsWith("league:")) { return getting ? getDealPartValue(bot, key.slice(7), count, true) : count * magnateValues.league; }
@@ -234,13 +239,15 @@ function getDealReasons(deal) {
     Object.entries(deal.give).filter(([, count]) => count > 0).forEach(([key, count]) => {
         const value = getDealPartValue(bot, key, count, true, human);
         net += value;
+        if (isFateDealKey(key)) { reasons.push(getFateDealReason(bot, key, true, human)); }
         if (preludeResources.includes(key)) {
             const need = getResourceNeed(bot, key);
             reasons.push(need == 2 ? "It's chasing " + capitalise(preludeAmbitions[key] || "warlord") + ": " + getDealLabel(key, count) + " helps it." : need == 0 ? getDealLabel(key, count) + " is worth little to it." : getDealLabel(key, count) + " would be useful.");
         }
     });
     Object.entries(deal.want).filter(([, count]) => count > 0).forEach(([key, count]) => {
-        net -= getDealPartValue(bot, key, count, false);
+        net -= getDealPartValue(bot, key, count, false, human);
+        if (isFateDealKey(key)) { reasons.push(getFateDealReason(bot, key, false, human)); }
         if (preludeResources.includes(key)) {
             const need = getResourceNeed(bot, key);
             reasons.push(need == 2 ? "It's chasing " + capitalise(preludeAmbitions[key] || "warlord") + " and would give up " + getDealLabel(key, count) + " it needs." : need == 0 ? "It isn't chasing anything " + preludeResourceNames[key] + " counts for, so " + getDealLabel(key, count) + " is worth little to it." : "Giving " + getDealLabel(key, count) + " costs it a little.");
@@ -316,6 +323,14 @@ function offerDeal() {
     const gap = weighed.required - weighed.net;
     const list = items => "<ul class=\"small mb-0 mt-1\">" + items.map(item => "<li>" + item + "</li>").join("") + "</ul>";
     const reply = (kind, verdict, reasons) => "<div class=\"reply " + kind + "\"><div class=\"verdict\">" + verdict + "</div>" + list(reasons) + "</div>";
+    // A bot Advocate not in the deal may refuse its consent to Transfer Guild Support (fatedeals.js)
+    const consent = getAdvocateConsent(deal);
+    if (consent != null && consent.blocked != null) {
+        setCampaignWindow("Deal with Player " + deal.bot.number, getDealSummaryHtml(deal) + reply("no", "No consent", [consent.blocked])
+            + "<div class=\"negobtns\"><button type=\"button\" class=\"btn btn-outline-secondary\" onclick=\"showDealBuilder()\">Change my offer<small>Back to the deal</small></button>"
+            + "<button type=\"button\" class=\"btn btn-outline-secondary\" onclick=\"closeDeal()\">No deal<small>Back to the Summit</small></button></div>", deal.bot);
+        return;
+    }
     if (gap <= 0) {
         setCampaignWindow("Deal with Player " + deal.bot.number, getDealSummaryHtml(deal) + reply("yes", "Player " + deal.bot.number + " accepts", weighed.reasons)
             + "<button type=\"button\" class=\"btn btn-primary w-100\" onclick=\"acceptDeal(false)\">Make the deal</button>"
@@ -375,6 +390,9 @@ function applyDeal(deal) {
             const favors = getCampaignPlayer(from).favors;
             favors[to.number] = Math.max((favors[to.number] || 0) - count, 0);
             table.push("Player " + from.number + " returns " + count + " of Player " + to.number + "'s agents from its Fate card to Player " + to.number + "'s supply.");
+        } else if (isFateDealKey(key)) {
+            // Transfer Guild Support, Transfer Lore, Transfer Golem, Forgive (fatedeals.js)
+            table.push(applyFateDealPart(from, to, key));
         } else {
             // Cede Control on the app's board, where there's a piece it can be (cedeOnBoard)
             const name = key == "ship" ? "ships" : key == "starport" ? "starports" : preludeResourceNames[key.replace(/^cities/, "").toLowerCase()].toLowerCase() + " cities";
@@ -459,7 +477,9 @@ function getBotOffer(bot) {
         const favorAsk = getDealMost(rival, "promise") > 0 && getFavorWorth(bot, rival) > dealValues.promise.get ? ["promise"] : [];
         const least = isPowerLeader(rival) ? 2 : 1;
         // Not a resource whose Monopoly a third player holds (Monopoly Consent, monopolies.js)
-        preludeResources.filter(resource => (getResourceNeed(bot, resource) >= least || magnate) && rival[resource + "Value"] > 0 && getResourceNeed(rival, resource) < 2 && !needsMonopolyConsent(resource, rival, bot)).concat(favorAsk).forEach(ask => {
+        // And what the Fates' cards in play let it ask for: a Guild card, a lore card, to be Forgiven (fatedeals.js)
+        preludeResources.filter(resource => (getResourceNeed(bot, resource) >= least || magnate) && rival[resource + "Value"] > 0 && getResourceNeed(rival, resource) < 2 && !needsMonopolyConsent(resource, rival, bot)).concat(favorAsk, getFateDealAsks(bot, rival)).forEach(ask => {
+            const forgive = ask.startsWith("forgive:");
             // Merchant League's frozen resources first: they're only good for trading
             const byNeed = (a, b) => getResourceNeed(rival, b.replace("league:", "")) - getResourceNeed(rival, a.replace("league:", ""));
             const league = preludeResources.filter(resource => resource != ask && (getLeague(bot)[resource] || 0) > 0 && !needsMonopolyConsent(resource, bot, rival)).map(resource => "league:" + resource).sort(byNeed);
@@ -468,13 +488,16 @@ function getBotOffer(bot) {
             const favorsHeld = ((getCampaignPlayer(bot).favors || {})[rival.number]) || 0;
             // A Favor for a Favor is no deal: for one of theirs, it gives a resource it can spare
             const spare = league.concat(favorsHeld > 0 && ask != "promise" ? ["favorBack"] : [], spareOwn)[0];
-            if (spare == null && (ask == "promise" || getDealMost(bot, "promise") == 0)) { return; }
-            const give = spare != null ? { [spare]: 1 } : { promise: 1 };
+            if (!forgive && spare == null && (ask == "promise" || getDealMost(bot, "promise") == 0)) { return; }
+            // Being Forgiven gives them a Favor already
+            const give = forgive ? {} : spare != null ? { [spare]: 1 } : { promise: 1 };
             // From its own side: it gets the resource it asks for, and gives the rest
             const own = getDealReasons({ bot: bot, human: rival, give: { [ask]: 1 }, want: give, giveDelegate: null, wantDelegate: null, invite: null });
             if (own.net < own.required) { return; }
             let reasons;
-            if (ask == "promise") {
+            if (isFateDealKey(ask)) {
+                reasons = [getFateAskReason(bot, rival, ask)];
+            } else if (ask == "promise") {
                 const use = getFavorOptions(bot, rival)[0];
                 reasons = ["A Favor from " + (rival.isHuman ? "you" : "Player " + rival.number) + " lets it force " + (rival.isHuman ? "you" : "them") + " in a later Summit: " + use.why + "."];
             } else {
@@ -484,7 +507,8 @@ function getBotOffer(bot) {
                     : magnate ? "Close Deals with Rivals: each resource or Favor you give it advances its objective by 2, and " + holds + "."
                     : capitalise(preludeAmbitions[ask] || "warlord") + " could still be declared, and " + holds + "."];
             }
-            reasons.push(spare == null ? "It has nothing to spare, so it offers a Favor: one of its agents on your Fate card."
+            if (forgive) { reasons.push((rival.isHuman ? "You take" : "Player " + rival.number + " takes") + " the agent on its Outrage slot as a Favor."); }
+            else reasons.push(spare == null ? "It has nothing to spare, so it offers a Favor: one of its agents on your Fate card."
                 : spare == "favorBack" ? "It holds " + favorsHeld + " of " + (rival.isHuman ? "your" : "Player " + rival.number + "'s") + " Favors, and gives one back: an agent back in " + (rival.isHuman ? "your" : "their") + " supply."
                 : spare.startsWith("league:") ? "The " + preludeResourceNames[spare.slice(7)] + " is frozen on Merchant League: it can only give it away in a Summit."
                 : "It isn't chasing anything " + preludeResourceNames[spare] + " counts for, so it can spare one.");
@@ -560,7 +584,7 @@ function settleBotDeal(bot, offer) {
         return;
     }
     roundEvent.offerResults.push("Player " + bot.number + " offered Player " + rival.number + " " + gives + " for " + asks + ": <b>Player " + rival.number + " refused</b>"
-        + (offer.ask != "promise" && getResourceNeed(rival, offer.ask) > 0 ? " (it needs it)." : "."));
+        + (preludeResources.includes(offer.ask) && getResourceNeed(rival, offer.ask) > 0 ? " (it needs it)." : "."));
 }
 
 function getDealChip(key, count) {
