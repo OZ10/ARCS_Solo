@@ -428,7 +428,10 @@ function getLoreDeck() {
 
 function afterMarketAdded(number) {
     // The card that refilled the Court (market.js addToMarket)
-    if (typeof campaign == "undefined" || campaign == null || campaign.librariansPending == null) { return; }
+    if (typeof campaign == "undefined" || campaign == null) { return; }
+    // A Vassal's Court token stays for the refill (Feudal Courts, fiefs.js)
+    if (typeof moveCourtTokenTo == "function") { moveCourtTokenTo(number); }
+    if (campaign.librariansPending == null) { return; }
     const pending = campaign.librariansPending;
     campaign.librariansPending = null;
     const player = pending.turn == getLibrariansTurn() ? getPlayer(pending.player) : null;

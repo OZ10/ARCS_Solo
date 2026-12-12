@@ -23,7 +23,13 @@ function getRivalAgents(entry, player) {
 
 function canSecureEntry(entry, player) {
     const own = getMarketAgents(entry, player);
-    return own > 0 && own > Math.max(...getRivalAgents(entry, player)) && !isParanoidBlocked(entry, player) && !isMarketCardClosed(entry);
+    return own > 0 && own > Math.max(...getRivalAgents(entry, player)) && !isParanoidBlocked(entry, player) && !isMarketCardClosed(entry) && !isCardBlockedFor(entry, player);
+}
+
+function isCardBlockedFor(entry, player) {
+    // A card this player can't influence or secure: a campaign's Court token, for Lords and Vassals
+    // of its Fief only (Feudal Courts, campaign/fiefs.js)
+    return typeof isCourtTokenBlocked == "function" && isCourtTokenBlocked(entry, player);
 }
 
 function isMarketCardClosed(entry) {
@@ -232,7 +238,7 @@ function getCardsToInfluence(player) {
     if (getUnplayedCards(player.cards).length == 0 || hasNoAgents(player)) { return []; }
     const empty = entry => getRivalAgents(entry, player).every(agents => agents == 0) && getMarketAgents(entry, player) == 0;
     const scores = new Map(courtMarket.map(entry => [entry, getInfluenceScore(player, entry)]));
-    return courtMarket.filter(entry => getInfluenceNeed(player, entry) > 0 && !isMarketCardClosed(entry)
+    return courtMarket.filter(entry => getInfluenceNeed(player, entry) > 0 && !isMarketCardClosed(entry) && !isCardBlockedFor(entry, player)
         && (scores.get(entry) > 0 || getInfluenceBlockValue(player, entry) > 0 || (empty(entry) && getInfluenceWinChance(player, entry) > 0)))
         .sort((a, b) => scores.get(b) - scores.get(a));
 }
@@ -387,6 +393,11 @@ function openCourt(playerNumber) {
 function changeMarketAgents(number, playerNumber, change) {
     const entry = courtMarket.find(card => card.number == number);
     const before = entry.agents[playerNumber] || 0;
+    if (change > 0 && isCardBlockedFor(entry, getPlayer(playerNumber))) {
+        showMessageToast("Player " + playerNumber, "Only the Lord and Vassals of this card's Fief may influence it (Feudal Courts).");
+        return;
+    }
+    const wasEmpty = Object.values(entry.agents).every(count => count == 0);
     // No more than its 10 agents (#226)
     if (change > 0 && getAgentsLeft(getPlayer(playerNumber)) === 0) {
         showMessageToast("Player " + playerNumber, "Has no agents left: all 10 are on Court cards, Outrage, or held by Rivals.");
@@ -398,6 +409,8 @@ function changeMarketAgents(number, playerNumber, change) {
     if (entry.agents[playerNumber] != before) { countHumanInfluence(getPlayer(playerNumber), number, change); }
     // A bot's agent on its turn ticks off its next Influence step, or puts it back (#224)
     if (entry.agents[playerNumber] != before) { countBotCourtStep(getPlayer(playerNumber), "influence", change); }
+    // A campaign's Court token, placed with an agent on an empty card (Feudal Courts, campaign/fiefs.js)
+    if (change > 0 && entry.agents[playerNumber] != before && typeof afterCourtInfluence == "function") { afterCourtInfluence(entry, getPlayer(playerNumber), wasEmpty); }
     SaveAllSettings();
     showCourtWindow();
     refreshTurnSummary();
@@ -619,7 +632,8 @@ function getRansackOptions(player, defender) {
     // Ransacking the Court: any card with any of the defender's agents (rulebook p.16), the one
     // the player wants most first
     // getMarketCardValue counts the leader's agents and a card they could secure (#200)
-    return courtMarket.filter(entry => getMarketAgents(entry, defender) > 0)
+    // In a campaign, a card with a Court token only after destroying a city in its Fief (campaign/fiefs.js)
+    return courtMarket.filter(entry => getMarketAgents(entry, defender) > 0 && !(typeof isRansackBlocked == "function" && isRansackBlocked(entry, player)))
         .sort((a, b) => getMarketCardValue(player, b) - getMarketCardValue(player, a));
 }
 
@@ -627,6 +641,9 @@ function ransackMarketCard(player, number) {
     // Like securing it, except the Rival agents are taken as Trophies. Returns the card
     const entry = courtMarket.find(card => card.number == number);
     const card = getCourtCard(number);
+    // A campaign's Armistice attached: the agents move to other cards instead (campaign/commonwealth.js)
+    const armisticeLine = typeof beforeArmisticeSecure == "function" ? beforeArmisticeSecure(entry, player) : null;
+    if (armisticeLine != null) { showMessageToast("Armistice", armisticeLine); }
     recordCapturedAgents(entry, player, "agentsTrophy");
     adjustCounter(player, "trophies", getRivalAgents(entry, player).reduce((total, agents) => total + agents, 0));
     takeAttachedCards(player, entry);
@@ -661,6 +678,12 @@ function secureMarketCard(number) {
     }
     // A campaign's Librarians: the card that refills the Court may get a lore card (campaign/fatedeals.js)
     if (typeof noteLibrariansSecure == "function") { noteLibrariansSecure(player); }
+    // A campaign's Court token: a Lord returns it and the Vassals' agents (Feudal Courts, campaign/fiefs.js)
+    const tokenLine = typeof beforeCourtTokenSecure == "function" ? beforeCourtTokenSecure(entry, player) : null;
+    if (tokenLine != null) { showMessageToast("Feudal Courts", tokenLine); }
+    // A campaign's Armistice attached: the agents move to other cards instead (campaign/commonwealth.js)
+    const armisticeLine = typeof beforeArmisticeSecure == "function" ? beforeArmisticeSecure(entry, player) : null;
+    if (armisticeLine != null) { showMessageToast("Armistice", armisticeLine); }
     const captured = getRivalAgents(entry, player).reduce((total, agents) => total + agents, 0);
     recordCapturedAgents(entry, player, "agentsCaptive");
     // Guild cards attached to it come too (#176)

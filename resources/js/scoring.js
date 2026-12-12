@@ -347,6 +347,8 @@ function updateScoringPreview() {
     document.querySelectorAll("#scoringList .scorerow").forEach(row => row.classList.remove("winner"));
 
     const results = getScoringResults();
+    // A campaign's Commonwealth Ambition, explained under its ambition (campaign/commonwealth.js)
+    if (typeof showCommonwealthScoringNote == "function") { showCommonwealthScoringNote(results); }
     results.forEach(result => {
         const id = result.ambition + "_" + result.player.number;
         // The points include any city bonus, which is shown underneath, with any Leader's note

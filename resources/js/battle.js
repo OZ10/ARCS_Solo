@@ -1409,7 +1409,9 @@ function applyBattleResults() {
     // Feudal Law in a campaign Fief (campaign/fiefs.js), with the Leaders' lines. Empathy for All (the
     // Pacifist, Act III) after the hits and before the raid (campaign/acttwo.js)
     const leaderLines = applyLeaderBattleResults(losses).concat(typeof applyFeudalLaw == "function" ? applyFeudalLaw() : [])
-        .concat(typeof applyEmpathyForAll == "function" ? applyEmpathyForAll() : []);
+        .concat(typeof applyEmpathyForAll == "function" ? applyEmpathyForAll() : [])
+        // A Commonwealth Member who harms a Free city is Disgraced (campaign/commonwealth.js)
+        .concat(typeof applyCommonwealthDisgrace == "function" ? applyCommonwealthDisgrace() : []);
 
     // What it stole moves across. Sworn Guardians is buried instead, so it leaves the game
     const stolenList = document.getElementById("battleStolenItems");

@@ -100,7 +100,7 @@ registerCampaignHook("agentsCaptured", (player, byRival) => {
 function getChaosOpenCards(player) {
     // The other Court cards it could place an agent on
     if (hasNoAgents(player)) { return []; }
-    return courtMarket.filter(entry => entry.number != commandChaosNumber && !isMarketCardClosed(entry));
+    return courtMarket.filter(entry => entry.number != commandChaosNumber && !isMarketCardClosed(entry) && !isCardBlockedFor(entry, player));
 }
 
 function getChaosInfluenceCards(player) {

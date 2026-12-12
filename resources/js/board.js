@@ -548,6 +548,8 @@ function isCatapultStop(id, playerNumber, withImperial = false) {
 function canHarmIn(id, attackerNumber, defenderNumber) {
     // Players can't harm Rivals in the Twisted Passage (Crises still can)
     if (id == twistedPassageId && typeof attackerNumber == "number" && typeof defenderNumber == "number") { return false; }
+    // A campaign's Armistice: Members can't harm each other or Free buildings (campaign/commonwealth.js)
+    if (typeof isArmisticeBlocked == "function" && isArmisticeBlocked(attackerNumber, defenderNumber)) { return false; }
     // The Truce Law: a Regent can't harm or tax a Rival Regent where there are Imperial ships
     return !(hasImperialShips(id) && isRegentNumber(attackerNumber) && isRegentNumber(defenderNumber));
 }
@@ -561,7 +563,7 @@ function canCatapultFrom(from, playerNumber) {
     // Catapult Overdrive: the Gate Wraith Catapults with Rival starports it controls too (campaign/gatewraith.js)
     // Slipstream Drive: from its Flagship, in its prelude (campaign/flagships.js)
     // A Free starport it controls too (campaign rulebook p.15)
-    const base = getBuildings(from, playerNumber, "starport").length > 0 || (typeof playerNumber == "number" && getBuildings(from, freeOwner, "starport").length > 0 && getControllerFor(from, playerNumber) == playerNumber)
+    const base = getBuildings(from, playerNumber, "starport").length > 0 || (typeof playerNumber == "number" && getBuildings(from, freeOwner, "starport").length > 0 && canUseFreeIn(from, playerNumber))
         || (typeof canOverdriveFrom == "function" && canOverdriveFrom(from, playerNumber))
         || (typeof isSlipstreamFrom == "function" && isSlipstreamFrom(from, playerNumber))
         // A Seeker Golem: a Catapult from any one system (campaign/fatebots.js)
@@ -572,7 +574,8 @@ function canCatapultFrom(from, playerNumber) {
 
 function isBuiltDamaged(id, playerNumber, kind) {
     // A piece built in a system a Rival controls is damaged (rulebook p.12). Lore can change that
-    const base = isControlledByOther(id, playerNumber);
+    // A Commonwealth Member building at a Free building builds fresh pieces (campaign/commonwealth.js)
+    const base = isControlledByOther(id, playerNumber) && !(typeof isMemberFreeSystem == "function" && isMemberFreeSystem(id, playerNumber) && getBuildings(id, freeOwner).length > 0);
     return typeof getLoreBuildDamaged == "function" ? getLoreBuildDamaged(id, playerNumber, kind, base) : base;
 }
 
@@ -712,19 +715,27 @@ function getBuildableSystems(playerNumber) {
     // they go on its Flagship board (campaign rulebook p.22); Gate Ports and Cloud Cities still can (p.25)
     const player = typeof playerNumber == "number" ? getPlayer(playerNumber) : null;
     const flagship = player != null && typeof hasFlagship == "function" && hasFlagship(player);
-    return getSystemIds().filter(id => (isPlanet(id) ? !flagship && getEmptySlotCount(id) > 0 : getGateBuildKinds(id, playerNumber).length > 0) && hasLoyalPiece(id, playerNumber));
+    // A Commonwealth Member builds at Free buildings the Empire doesn't control too (campaign/commonwealth.js)
+    const memberFree = id => typeof isMemberFreeSystem == "function" && isMemberFreeSystem(id, playerNumber) && getBuildings(id, freeOwner).length > 0;
+    return getSystemIds().filter(id => (isPlanet(id) ? !flagship && getEmptySlotCount(id) > 0 : getGateBuildKinds(id, playerNumber).length > 0) && (hasLoyalPiece(id, playerNumber) || memberFree(id)));
 }
 
 // The Free States (campaign rulebook p.15): a player may build ships at Free starports it controls and
-// Catapult from them, and repair Free cities and starports it controls
+// Catapult from them, and repair Free cities and starports it controls. A Commonwealth Member uses
+// Free buildings the Empire doesn't control as if Loyal (campaign/commonwealth.js)
+
+function canUseFreeIn(id, playerNumber) {
+    if (typeof playerNumber != "number") { return false; }
+    return getControllerFor(id, playerNumber) == playerNumber || (typeof isMemberFreeSystem == "function" && isMemberFreeSystem(id, playerNumber));
+}
 
 function getControlledFreeStarports(playerNumber) {
-    return getSystemIds().filter(id => getBuildings(id, freeOwner, "starport").length > 0 && getControllerFor(id, playerNumber) == playerNumber);
+    return getSystemIds().filter(id => getBuildings(id, freeOwner, "starport").length > 0 && canUseFreeIn(id, playerNumber));
 }
 
 function getFreeRepairOptions(playerNumber) {
     // Damaged Free buildings in systems it controls: [{ system, kind }], one of each kind per system
-    return getSystemIds().filter(id => getControllerFor(id, playerNumber) == playerNumber)
+    return getSystemIds().filter(id => canUseFreeIn(id, playerNumber))
         .flatMap(id => [...new Set(getBuildings(id, freeOwner).filter(building => building.damaged).map(building => building.kind))].map(kind => ({ system: id, kind: kind })));
 }
 
@@ -746,7 +757,9 @@ function getTaxableCities(playerNumber) {
     // A campaign Lord taxes any city in its Fiefs (campaign/fiefs.js)
     const withFiefs = typeof addFiefCities == "function" ? addFiefCities(playerNumber, withLeaders) : withLeaders;
     // A Flagship's Control Array in a gate: any city in its cluster (campaign/flagships.js)
-    const withControl = typeof addControlArrayCities == "function" ? addControlArrayCities(playerNumber, withFiefs) : withFiefs;
+    // A Commonwealth Member taxes Free cities the Empire doesn't control (campaign/commonwealth.js)
+    const withMembers = typeof addCommonwealthCities == "function" ? addCommonwealthCities(playerNumber, withFiefs) : withFiefs;
+    const withControl = typeof addControlArrayCities == "function" ? addControlArrayCities(playerNumber, withMembers) : withMembers;
     // The Steward's Imperial Authority: any city the Empire controls (campaign/fatebots.js)
     const withAuthority = typeof addImperialAuthorityCities == "function" ? addImperialAuthorityCities(playerNumber, withControl) : withControl;
     // The Redeemer's and the Guardian's Ire: not its own cities on those planets unless it controls them (campaign/fatebots.js)

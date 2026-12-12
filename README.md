@@ -420,6 +420,10 @@ Event cards are shuffled into the action deck. When one is played, the app rolls
 
 In the Court, while someone holds Guild Investigators, a Court card with no agents has a list to **attach** a Guild card from the discard pile (Recover). The attached card shows under it, goes with it when it's secured, and makes it worth more to the bots. The Imperial Council's row has an **In Session / Decided** switch, for when it changes on the table without the app.
 
+**Feudal Courts (the Warden, Act III):** when a Lord or Vassal places an agent on an empty Court card, the app offers the Fief's **Court token** (a bot places it itself). Only that Fief's Lord and Vassals can then influence or secure the card: the Court's buttons and the bots follow this, and a Ransack can take it only after destroying a city in that Fief. A Lord who secures it returns the token and the Vassals' agents; a Vassal's token moves to the card that refills the Court. **Lords Gain Power** (Edict 80) gives each Lord 3 Power, then lets them influence or secure the card with their Court token.
+
+**The Commonwealth (the Founder, Acts II and III):** the Founder's panel has a **Commonwealth** button listing the Members. A Member who harms a Free city in a battle is Disgraced. Members tax Free cities, build at and repair Free buildings, and build ships at and Catapult from Free starports wherever the Empire isn't in control, and what they build is fresh. When the Founder declares an ambition they may place the **Commonwealth Ambition marker** on it: the Members then score it together, and the scoring window explains the split. **Call for Armistice** (Edicts 25 and 26) attaches an Armistice to a Court card; while it's there, Members can't harm each other or Free buildings. Whoever secures that card places all its agents on other Court cards (a human player chooses where in a window; a bot chooses itself), and the Armistice goes back under the Edict.
+
 </details>
 
 <details><summary><b>How the bots play</b></summary>

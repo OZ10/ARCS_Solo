@@ -37,9 +37,12 @@ const laterFates = {
     2: { act2: { start: startByCount(12, 14, 16), setup: "Gain Founder of the Commonwealth (13) and the Commonwealth Ambition marker. Add Commonwealth Ambition (14) and Call for Armistice (15), with 2 Armistices (16-17) under it. Give a Member title (18-21) to each player, you too. Add Commonwealth Membership (22).",
             text: "<b>Distribute Power Fairly:</b> when the Commonwealth wins its ambition, 2 for each Member. <b>Protect Freedom:</b> at the end of a chapter, 1 for each Free city the Empire doesn't control.",
             auto: [{ reason: "Free cities the Empire doesn't control (Protect Freedom)", amount: () => boardObjectiveCounts.freeCitiesOutsideEmpire() }],
-            ask: [{ text: "If the Commonwealth won its ambition this chapter: how many Members?", per: 2 }] },
+            // Distribute Power Fairly is moved when the Commonwealth wins (campaign/commonwealth.js)
+        },
         act3: { setup: "Scrap Call for Armistice and add Mass Call for Armistice (26). Gain Freedom Fighters (27).",
-            grand: "Secure Freedom for All", conditions: ["The Commonwealth won its ambition, and 3 Free cities aren't controlled by the Empire or a non-Member.", "The Commonwealth won its ambition, and 7 such Free cities."] } },
+            grand: "Secure Freedom for All", conditions: ["The Commonwealth won its ambition, and 3 Free cities aren't controlled by the Empire or a non-Member.", "The Commonwealth won its ambition, and 7 such Free cities."],
+            // Counted from the Commonwealth's win and the board (campaign/commonwealth.js)
+            count: player => countSecureFreedom() } },
     3: { act2: { start: startAll(12), setup: "Put the 5 Monopoly cards (13-17) in the supply, each holding its resource's supply. Add Gain Monopolies (18), Monopoly Consent (19) and War Profiteering (20). Put the War Profiteer marker on Warlord.",
             text: "<b>Corner the Market:</b> 1 each time you gain a Monopoly from the supply. <b>...And Hold It:</b> at the end of a chapter, 1 for each Monopoly you have.",
             // The app tracks the Monopolies (campaign/monopolies.js): Corner the Market is counted in Gain Monopolies
@@ -301,4 +304,6 @@ function resetChapterCounts() {
     campaign.flockMarkers = 0;
     // Blight Hunger: after scoring, its pieces return
     campaign.blightHunger = 0;
+    // Secure Freedom for All: the Commonwealth's win is for this chapter (commonwealth.js)
+    campaign.commonwealthWon = false;
 }

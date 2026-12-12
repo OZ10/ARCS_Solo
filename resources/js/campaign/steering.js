@@ -43,7 +43,7 @@ const fateSteers = {
         notes: ["<b>Won't battle the Free States</b>: each Free city the Empire doesn't control advances its objective (Protect Freedom).",
             "<b>Wants the Commonwealth to win its ambition</b>: 2 for each Member."],
         avoidTargets: ["free"],
-        table: "<b>Founder of the Commonwealth:</b> when it declares an ambition, it may place the Commonwealth marker instead (Commonwealth Ambition). Members share it. <span class=\"text-secondary\">The app counts the Free cities from its board, and asks about Members at the end of the chapter.</span>" } },
+        table: "<b>Founder of the Commonwealth:</b> when it declares an ambition the Members together would win, it places the Commonwealth marker there. <b>Membership</b>, the Commonwealth Ambition's scoring and <b>Call for Armistice</b> (Edict 25) are carried out by the app; Members who are bots don't battle the Free States. <span class=\"text-secondary\">The app counts the Free cities and the Members.</span>" } },
     // The Magnate (Act II): Monopolies
     3: { 2: {
         name: "Magnate",
@@ -193,7 +193,7 @@ const actThreeSteers = {
     2: { ...fateSteers[2][2],
         notes: ["<b>Won't battle the Free States</b>: Free cities count for both grand ambitions (Secure Freedom for All).",
             "<b>Wants the Commonwealth to win its ambition.</b>"],
-        table: "<b>Freedom Fighters:</b> Incite Revolt (instead of a Battle) in a system with a fresh Free city. <b>Mass Call for Armistice:</b> follow the card." },
+        table: "<b>Freedom Fighters:</b> Incite Revolt (instead of a Battle) in a system with a fresh Free city. <b>Mass Call for Armistice</b> (Edict 26): the Member with the least Power, then the Founder, may attach an Armistice; a bot does when a Rival Member threatens its pieces or the Free cities. <span class=\"text-secondary\">The app carries it out, and counts both grand ambitions.</span>" },
     3: { ...fateSteers[3][2],
         notes: ["<b>Hoards the two resources it holds most</b>, to keep at least 2 Monopolies (Escape the Reach, 1 and 2).", "It trades the rest more readily in Summits."],
         keep: player => Object.fromEntries(preludeResources.filter(resource => player[resource + "Value"] > 0)
@@ -259,7 +259,7 @@ const actThreeSteers = {
         table: "<b>Ceasefires:</b> a Ceasefire token in each cluster, on the app's board. To battle in a cluster at Peace, a player spends 1 Weapon and flips it to War: bots only plan battles there with a Weapon, and the app flips it after the battle." },
     16: { ...fateSteers[16][2],
         notes: ["<b>Moves to clusters with no Seat</b>, Claims Fiefs and builds cities, as in Act II (Return to the Old Ways)."],
-        table: "<b>Feudal Courts</b> and <b>Lords Gain Power:</b> follow the cards." },
+        table: "<b>Feudal Courts:</b> when it influences an empty card, it places the Court token of its own Fief there (or one where it's a Vassal), so only that Fief's Lord and Vassals can contest it. <b>Lords Gain Power</b> (Edict 80): each Lord gains 3 Power, and a bot Lord secures the card with its Court token when it can, or else influences it if it wants it. <span class=\"text-secondary\">The app carries out both.</span>" },
     // "C" Fates: a final objective
     17: { name: "Overlord",
         notes: ["<b>Keeps resources of the types it's Outraged on</b> (Rule by Fear Alone).",
@@ -417,7 +417,9 @@ function avoidsBattle(player) {
 function getSteerAvoidTargets(player) {
     // The Free States or the Blight it won't battle (targets.js)
     const steer = getSteer(player);
-    return steer == null ? [] : (steer.avoidTargets || []);
+    const own = steer == null ? [] : (steer.avoidTargets || []);
+    // A Commonwealth Member keeps its Membership: no battles with the Free States (commonwealth.js)
+    return typeof isCommonwealthMember == "function" && isCommonwealthMember(player.number) && !own.includes("free") ? own.concat("free") : own;
 }
 
 function getMostHeldResource(player) {

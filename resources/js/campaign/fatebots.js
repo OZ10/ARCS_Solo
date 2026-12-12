@@ -91,8 +91,10 @@ const fateSetupOutrage = { 19: ["relics"], 20: ["fuel", "materials"] };
 // more are added, so games set up before get them (courtdeck.js giveMissedSetupCards)
 // Advocate's Demand (45, the Advocate's Act II): campaign/fatedeals.js. It stays for Act III while the
 // Advocate is in play; a failed Act II scraps it (courtdeck.js actTwoResolutions)
-const laterFateEdicts = { 2: { 4: [45] }, 3: { 4: [45], 14: [60], 17: [65], 18: [85], 19: [70], 24: [15] } };
-const laterFateEdictsVersion = 2;
+// Lords Gain Power (80, the Warden's Act III): campaign/fiefs.js
+// Call for Armistice (25) and Mass Call for Armistice (26), the Founder's: campaign/commonwealth.js
+const laterFateEdicts = { 2: { 2: [25], 4: [45] }, 3: { 2: [26], 4: [45], 14: [60], 16: [80], 17: [65], 18: [85], 19: [70], 24: [15] } };
+const laterFateEdictsVersion = 4;
 
 // Fates the bots aren't dealt yet. None since bots negotiate in Summits (the Magnate, negotiation.js)
 const botsNotDealt = [];
@@ -327,6 +329,8 @@ function nextFateEdict() {
     if (number == 15) { showJudgeSetsAgenda(); return; }
     if (number == 20) { showGainMonopolies(); return; }
     if (number == 85) { showCaptiveRelease(); return; }
+    if (number == 80) { showLordsGainPower(); return; }
+    if (number == 25 || number == 26) { showCallForArmistice(number); return; }
     if (number == 45) { showAdvocatesDemand(); return; }
     if (number == 55) { showImperialFoundries(); return; }
     if (number == 60) { showRebukeOfTheEmpaths(); return; }

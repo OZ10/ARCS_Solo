@@ -453,7 +453,7 @@ function showCampaignPanel(player) {
             + "<button type=\"button\" onclick=\"stepCampaign('trust', " + player.number + ", 1, '" + resource + "')\" aria-label=\"One more " + resource + "\"><i class=\"bi bi-plus\"></i></button></span>").join("")
         + "</div></div>" : "";
     // Its Fiefs as a Lord, or where it's a Vassal (fiefs.js)
-    holder.innerHTML = chips + objective + getFatePanelHtml(player) + (typeof getFiefPanelHtml == "function" ? getFiefPanelHtml(player) : "") + (typeof getRumorPanelHtml == "function" ? getRumorPanelHtml(player) : "") + favors + trust;
+    holder.innerHTML = chips + objective + getFatePanelHtml(player) + (typeof getFiefPanelHtml == "function" ? getFiefPanelHtml(player) : "") + (typeof getRumorPanelHtml == "function" ? getRumorPanelHtml(player) : "") + (typeof getCommonwealthPanelHtml == "function" ? getCommonwealthPanelHtml(player) : "") + favors + trust;
 }
 
 function stepCampaign(kind, playerNumber, change, extra) {
