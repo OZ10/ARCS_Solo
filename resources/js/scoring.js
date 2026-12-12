@@ -384,8 +384,10 @@ function confirmScoring() {
     players.forEach(player => { powerBefore[player.number] = player.powerValue; });
 
     // A campaign's objectives can advance for ambitions won (campaignhooks.js)
-    runCampaignHook("ambitionsScored", getScoringResults());
-    getScoringResults().filter(result => !result.player.isNeutral).forEach(result => {
+    // Worked out once: a hook may change what a later count would give (the Commonwealth marker goes back)
+    const results = getScoringResults();
+    runCampaignHook("ambitionsScored", results);
+    results.filter(result => !result.player.isNeutral).forEach(result => {
         setPlayerPower(result.player, result.player.powerValue + result.points);
         if (result.points > 0) {
             summary.push("Player " + result.player.number + " +" + result.points + " (" + result.ambition
