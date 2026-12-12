@@ -927,8 +927,8 @@ function renderHumanMove() {
         // The system it's moving from shows in its place, greyed out, so no gap is left there
         const here = id => "<button type=\"button\" class=\"btn btn-sm btn-outline-secondary text-start movechip " + getSystemBarClass(id) + "\" disabled>" + getSystemShortName(id) + "<small class=\"d-block opacity-75\">you're here</small></button>";
         // A Free starport it controls Catapults too (campaign rulebook p.15)
-        const freePort = getBuildings(humanMove.from, number, "starport").length == 0 && getBuildings(humanMove.from, freeOwner, "starport").length > 0 && getControllerFor(humanMove.from, number) == number;
-        const catapultWhy = humanMove.slipstream ? " has your Flagship: Slipstream Drive Catapult, your Flagship alone or other ships" : freePort ? " has a Free starport you control: Catapult"
+        const freePort = getBuildings(humanMove.from, number, "starport").length == 0 && getBuildings(humanMove.from, freeOwner, "starport").length > 0 && canUseFreeIn(humanMove.from, number);
+        const catapultWhy = humanMove.slipstream ? " has your Flagship: Slipstream Drive Catapult, your Flagship alone or other ships" : freePort ? (getControllerFor(humanMove.from, number) == number ? " has a Free starport you control: Catapult" : " has a Free starport you may use as a Commonwealth Member: Catapult")
             : isGate(humanMove.from) ? ": Catapult (Shaper, Ancient)" : " has your starport: Catapult";
         html += "<div class=\"small text-secondary mb-1\">To" + (catapult ? " <span class=\"text-body\">(" + getSystemShortName(humanMove.from) + catapultWhy + ")</span>" : "") + "</div>"
             + getMoveChipRows(destinations.concat(humanMove.from), id => id == humanMove.from ? here(id) : getMoveChip(id, getMoveSystemNote(id, number), id == humanMove.to, "chooseMoveTo('" + id + "')"));

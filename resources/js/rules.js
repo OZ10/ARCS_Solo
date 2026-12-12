@@ -422,6 +422,9 @@ function scoreAmbition(counts, markers, ambition) {
     // - An outright first place also scores the city bonus (see cityBonus), once per ambition
     // - The 2 player neutral (neutralPlayer) places like anyone else, but its points aren't added
     // Several markers on one ambition are scored together
+    // A campaign's Commonwealth Ambition scores the Members together (campaign/commonwealth.js)
+    const commonwealth = typeof scoreCommonwealthAmbition == "function" ? scoreCommonwealthAmbition(counts, markers, ambition) : null;
+    if (commonwealth != null) { return commonwealth; }
     const firstPlacePoints = markers.reduce((sum, marker) => sum + marker[0], 0);
     const secondPlacePoints = markers.reduce((sum, marker) => sum + marker[1], 0);
 
