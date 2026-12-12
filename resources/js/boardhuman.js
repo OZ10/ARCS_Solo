@@ -388,10 +388,11 @@ function getRuthlessBuilding(system, owner, kind) {
 function getRuthlessNote(player, system, owner, kind, again) {
     const building = getRuthlessBuilding(system, owner, kind);
     if (building == null) { return ""; }
-    if (!building.damaged) { return again + ": hit it, so it's damaged. (Overseer, once a turn)"; }
+    const notes = getHarmNotes(player, system, [{ owner: owner, kind: kind }]).replace(/<[^>]+>/g, "");
+    if (!building.damaged) { return again + ": hit it, so it's damaged. (Overseer, once a turn)" + (notes ? " " + notes : ""); }
     const types = kind == "city" ? getCityTypes(system).map(resource => preludeResourceNames[resource]).join(" and ") : "";
     const rival = typeof owner == "number" && owner != player.number;
-    return "<span class=\"text-danger\">It's damaged: the hit destroys it.</span> " + again + (kind == "city" ? "; you Provoke " + types + " Outrage" + (rival ? " and Ransack the Court" : "") : "") + ". (Overseer, once a turn)";
+    return "<span class=\"text-danger\">It's damaged: the hit destroys it.</span> " + again + (kind == "city" ? "; you Provoke " + types + " Outrage" + (rival ? " and Ransack the Court" : "") : "") + ". (Overseer, once a turn)" + (notes ? " " + notes : "");
 }
 
 function applyRuthlessHit(player, system, owner, kind) {
@@ -399,15 +400,16 @@ function applyRuthlessHit(player, system, owner, kind) {
     player.ruthlessUsed = true;
     const building = getRuthlessBuilding(system, owner, kind);
     if (building == null) { return ""; }
-    if (!building.damaged) { building.damaged = true; syncPanelFromBoard(getPlayer(owner) || player); return "hit: the " + kind + " is damaged"; }
+    const laws = () => afterHarm(player, system, [{ owner: owner, kind: kind }]).map(line => " " + line).join("");
+    if (!building.damaged) { building.damaged = true; syncPanelFromBoard(getPlayer(owner) || player); return "hit: the " + kind + " is damaged" + laws(); }
     getSystem(system).buildings.splice(getSystem(system).buildings.indexOf(building), 1);
     if (typeof owner == "number") { syncPanelFromBoard(getPlayer(owner)); }
-    if (kind != "city") { return "hit: the " + kind + " is destroyed"; }
+    if (kind != "city") { return "hit: the " + kind + " is destroyed" + laws(); }
     // A city destroyed: Outrage of its type, and a Rival's Ransacks the Court
     getCityTypes(system).concat(isPlanet(system) ? [getPlanetResource(system)] : []).filter((resource, index, all) => all.indexOf(resource) == index).forEach(resource => provokeOutrage(player, resource));
     const rival = typeof owner == "number" && owner != player.number ? getPlayer(owner) : null;
     if (rival != null && isMarketKnown() && getRansackOptions(player, rival).length > 0) { queueLeaderWindow(() => showRuthlessRansack(player, rival)); }
-    return "hit: the city is destroyed, you Provoke Outrage" + (rival != null ? " and Ransack the Court" : "");
+    return "hit: the city is destroyed, you Provoke Outrage" + (rival != null ? " and Ransack the Court" : "") + laws();
 }
 
 function showRuthlessRansack(player, rival) {

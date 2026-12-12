@@ -572,6 +572,17 @@ function canCatapultFrom(from, playerNumber) {
     return typeof getLeaderCatapult == "function" ? getLeaderCatapult(from, playerNumber, base) : base;
 }
 
+function afterHarm(player, system, harmed) {
+    // A player harmed pieces outside a battle (Ruthless, Fire Rifles, Martyr). harmed: [{ owner, kind }].
+    // In a campaign, the laws on harm apply (campaign/commonwealth.js). Returns lines to show
+    return typeof applyHarmLaws == "function" ? applyHarmLaws(player, system, harmed) : [];
+}
+
+function getHarmNotes(player, system, harmed) {
+    // Before the harm: what those laws will do, as HTML notes
+    return typeof getHarmLawNotes == "function" ? getHarmLawNotes(player, system, harmed) : "";
+}
+
 function isBuiltDamaged(id, playerNumber, kind) {
     // A piece built in a system a Rival controls is damaged (rulebook p.12). Lore can change that
     // A Commonwealth Member building at a Free building builds fresh pieces (campaign/commonwealth.js)
