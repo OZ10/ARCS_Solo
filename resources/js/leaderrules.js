@@ -755,6 +755,7 @@ function applyLoreBoardStep(player, where) {
         removeShips(where.system, n, 1);
         const rival = getPlayer(where.rival);
         removeShips(where.system, where.rival, 1, getShips(where.system, where.rival).fresh == 0);
+        afterHarm(player, where.system, [{ owner: where.rival, kind: "ship" }]).forEach(line => showMessageToast("Player " + n, line));
         setPlayerResource(player, "trophies", (player.trophiesValue || 0) + 1);
         rival.shipsTrophy = (rival.shipsTrophy || 0) + 1;
         syncPanelFromBoard(rival);
@@ -771,15 +772,18 @@ function applyRiflesHits(player, where) {
     // then buildings likewise (the user agreed this order)
     const rival = getPlayer(where.rival);
     let trophies = 0;
+    const harmed = [];
     for (let hit = 0; hit < (where.hits || 0); hit++) {
         const ships = getShips(where.at, where.rival);
         const fresh = getBuildings(where.at, where.rival).find(building => !building.damaged);
         const damaged = getBuildings(where.at, where.rival).find(building => building.damaged);
-        if (ships.damaged > 0) { removeShips(where.at, where.rival, 1, true); trophies++; rival.shipsTrophy = (rival.shipsTrophy || 0) + 1; }
-        else if (ships.fresh > 0) { removeShips(where.at, where.rival, 1); addShips(where.at, where.rival, 1, true); }
-        else if (fresh != null) { fresh.damaged = true; }
-        else if (damaged != null) { removeBuilding(where.at, where.rival, damaged.kind); trophies++; }
+        if (ships.damaged > 0) { removeShips(where.at, where.rival, 1, true); trophies++; rival.shipsTrophy = (rival.shipsTrophy || 0) + 1; harmed.push({ owner: where.rival, kind: "ship" }); }
+        else if (ships.fresh > 0) { removeShips(where.at, where.rival, 1); addShips(where.at, where.rival, 1, true); harmed.push({ owner: where.rival, kind: "ship" }); }
+        else if (fresh != null) { fresh.damaged = true; harmed.push({ owner: where.rival, kind: fresh.kind }); }
+        else if (damaged != null) { removeBuilding(where.at, where.rival, damaged.kind); trophies++; harmed.push({ owner: where.rival, kind: damaged.kind }); }
     }
+    // In a campaign, the laws on harm (Empathy for All)
+    if (harmed.length > 0) { afterHarm(player, where.at, harmed).forEach(line => showMessageToast("Player " + player.number, line)); }
     if (trophies > 0) { setPlayerResource(player, "trophies", (player.trophiesValue || 0) + trophies); }
     syncPanelFromBoard(rival);
 }
@@ -793,6 +797,8 @@ function showRiflesWindow(index) {
     const render = () => showLeaderWindow(player, "Fire Rifles", "<p class=\"mb-2\">Roll " + where.dice + " skirmish " + (where.dice == 1 ? "die" : "dice") + ". How many hits?</p>"
         + "<div class=\"d-flex justify-content-center mb-2\">" + getMoveStepper(riflesHits, "stepRiflesHits(-1, " + index + ")", "stepRiflesHits(1, " + index + ")") + "</div>"
         + "<p class=\"small text-muted\">Hits go on Player " + where.rival + "'s ships in " + getSystemName(where.at) + ": damaged ones are destroyed first, then fresh ones are damaged. It takes destroyed ships as Trophies.</p>"
+        // In a campaign, what the laws on harm will do (Empathy for All)
+        + getHarmNotes(player, where.at, [{ owner: where.rival, kind: "ship" }])
         + "<div class=\"d-flex gap-2\"><button type=\"button\" class=\"btn btn-secondary flex-fill\" onclick=\"closeLeaderWindow()\">Cancel</button>"
         + "<button type=\"button\" class=\"btn btn-primary flex-fill\" id=\"riflesApply\" onclick=\"confirmRifles(" + index + ")\">Apply to the board</button></div>");
     riflesRender = render;

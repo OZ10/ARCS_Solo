@@ -308,6 +308,8 @@ function applyHumanCrisisChoices() {
     });
     // The Fate Vox cards' (fatevox.js): Golem Worship's cities, Blight Purge's counts
     applyFateVoxCrisisChoices();
+    // Librarians' Crisis: the human holder's Court card (campaign/fatedeals.js)
+    if (typeof applyHumanLibrariansCrisis == "function") { applyHumanLibrariansCrisis(); }
     players.forEach(syncPanelFromBoard);
     return true;
 }

@@ -708,6 +708,18 @@ function getFavorOptions(bot, rival) {
                 why: "one of its agents replaces theirs on " + getCourtCard(entry.number).name + (leads ? ", giving it the most there" : "") });
         });
     }
+    // Transfer Guild Support (Guild Negotiations): the Advocate forces a Guild card of a new suit, for its
+    // raid cost; not a protected one, and the Advocate needs no one's consent
+    const held = (getCampaignPlayer(bot).favors || {})[rival.number] || 0;
+    if (typeof isGuildNegotiationsInPlay == "function" && isGuildNegotiationsInPlay() && hasFate(bot, 4)) {
+        const suits = getPlayerGuildCards(bot).map(card => card.resource);
+        getPlayerGuildCards(rival).filter(card => card != null && card.type == "guild" && !card.protected && card.resource != null && !suits.includes(card.resource) && Math.max(card.keys || 0, 1) <= held)
+            .forEach(card => options.push({ kind: "guild", card: card.number, cost: Math.max(card.keys || 0, 1), value: getGuildCardWorth(bot, card.number, true), why: "a Guild suit it hasn't got (Guild Negotiations)" }));
+    }
+    // Transfer Golem (Knowledge Set Free): the Caretaker forces a Golem, for its slot's raid cost (asked)
+    if (typeof isKnowledgeSetFreeInPlay == "function" && isKnowledgeSetFreeInPlay() && hasFate(bot, 5)) {
+        getGolems(rival).forEach((golem, index) => options.push({ kind: "golem", golem: golem.type || "i" + index, value: getFateDealValue(bot, "golem:" + (golem.type || "i" + index), true, rival), why: "it's the Caretaker, and Golems serve it (Knowledge Set Free)" }));
+    }
     return options.sort((a, b) => b.value - a.value);
 }
 
@@ -723,7 +735,7 @@ function getFavorCallIns(bot) {
         const resources = options.filter(option => option.kind == "resource").map(option => option.resource).sort((a, b) => rival[b + "Value"] - rival[a + "Value"]);
         if (best != null) {
             callIns.push({ bot: bot.number, rival: rival.number, ...best, resource: best.kind == "resource" ? resources[0] : best.resource, resources: resources, tried: [],
-                fallback: options.find(option => option.kind != "resource") || null, leader: rival === leader });
+                fallback: options.find(option => option.kind != "resource" && option.kind != "golem") || null, leader: rival === leader });
         }
     });
     return callIns.sort((a, b) => Number(b.leader) - Number(a.leader) || b.value - a.value);
@@ -743,7 +755,7 @@ function nextFavorCallIn() {
         then();
         return;
     }
-    if (callIn.kind == "resource") { askCallInKeys(callIn); return; }
+    if (callIn.kind == "resource" || callIn.kind == "golem") { askCallInKeys(callIn); return; }
     applyCallInOption(callIn, callIn);
     nextFavorCallIn();
 }
@@ -751,6 +763,8 @@ function nextFavorCallIn() {
 function askCallInKeys(callIn) {
     const bot = getPlayer(callIn.bot), rival = getPlayer(callIn.rival);
     const held = getCampaignPlayer(bot).favors[rival.number] || 0;
+    // A Golem: the raid cost of the slot it's in (Knowledge Set Free)
+    if (callIn.kind == "golem") { askCallInGolemKeys(callIn, bot, rival, held); return; }
     const name = preludeResourceNames[callIn.resource];
     const whose = rival.isHuman ? "your" : "Player " + rival.number + "'s";
     roundEvent.callIn = callIn;
@@ -770,6 +784,18 @@ function answerCallInKeys(keys) {
     const callIn = roundEvent.callIn;
     const bot = getPlayer(callIn.bot);
     const held = getCampaignPlayer(bot).favors[callIn.rival] || 0;
+    if (callIn.kind == "golem") {
+        if (keys <= held) { applyCallInGolem(callIn, keys); nextFavorCallIn(); return; }
+        // Too costly: a resource it's chasing instead, if any, then the rest as for a resource
+        callIn.kind = "resource";
+        callIn.tried = [];
+        callIn.note = "The Golem would cost " + keys + " Favors and it holds " + held + ".";
+        if ((callIn.resources || []).length > 0) { callIn.resource = callIn.resources[0]; askCallInKeys(callIn); return; }
+        if (callIn.fallback != null && callIn.fallback.kind != "golem") { applyCallInOption(callIn, callIn.fallback, callIn.note + " Instead: "); }
+        else { roundEvent.callInResults.push("Player " + bot.number + " wanted Player " + callIn.rival + "'s Golem, but it would cost " + keys + " Favors and it holds " + held + ": nothing forced. It keeps the Favors."); }
+        nextFavorCallIn();
+        return;
+    }
     if (keys <= held) {
         applyCallIn(callIn, callIn.resource, keys);
         nextFavorCallIn();
@@ -798,9 +824,14 @@ function applyCallInOption(callIn, option, prefix = "") {
     if (option.kind == "captives" || option.kind == "trophies") { applyCallIn(callIn, option.kind, 1, prefix); return; }
     const bot = getPlayer(callIn.bot), rival = getPlayer(callIn.rival);
     const favors = getCampaignPlayer(bot).favors;
-    favors[rival.number] = Math.max((favors[rival.number] || 0) - 1, 0);
+    const cost = option.kind == "guild" ? option.cost : 1;
+    favors[rival.number] = Math.max((favors[rival.number] || 0) - cost, 0);
     let what = "", table = "";
-    if (option.kind == "invite") {
+    if (option.kind == "guild") {
+        applyFateDealPart(rival, bot, "guild:" + option.card);
+        what = "Transfer Guild Support: Player " + rival.number + " gives it " + getCourtCard(option.card).name + " (its raid cost, " + cost + ")";
+        table = "move " + getCourtCard(option.card).name + " to Player " + bot.number;
+    } else if (option.kind == "invite") {
         applyTitle(bot.number, "regent");
         what = "Invite to Empire: Player " + rival.number + " (First Regent) makes it a Regent";
         table = "flip Player " + bot.number + "'s title to Regent";
@@ -817,8 +848,8 @@ function applyCallInOption(callIn, option, prefix = "") {
     }
     players.forEach(showCampaignPanel);
     SaveAllSettings();
-    roundEvent.callInResults.push(prefix + "Player " + bot.number + " <b>calls in 1 of Player " + rival.number + "'s Favors</b>: " + what + " (" + option.why + ")."
-        + "<small class=\"d-block text-secondary\">On the table: " + table + ", and Player " + rival.number + " takes back 1 agent from Player " + bot.number + "'s Fate card. The app has moved them.</small>");
+    roundEvent.callInResults.push(prefix + "Player " + bot.number + " <b>calls in " + cost + " of Player " + rival.number + "'s Favor" + (cost == 1 ? "" : "s") + "</b>: " + what + " (" + option.why + ")."
+        + "<small class=\"d-block text-secondary\">On the table: " + table + ", and Player " + rival.number + " takes back " + cost + " agent" + (cost == 1 ? "" : "s") + " from Player " + bot.number + "'s Fate card. The app has moved them.</small>");
 }
 
 function cedeOnBoard(from, to, kind, system = null) {
@@ -1058,4 +1089,164 @@ function closeExport() {
     const back = exportChoice.back;
     exportChoice = null;
     showSummitView(back);
+}
+// A bot forcing a Golem (Knowledge Set Free): the app can't see the slot it's in, so it asks the keys
+
+function askCallInGolemKeys(callIn, bot, rival, held) {
+    const name = getFateDealLabel("golem:" + callIn.golem);
+    const whose = rival.isHuman ? "your" : "Player " + rival.number + "'s";
+    roundEvent.callIn = callIn;
+    setRoundEventStep("callIns");
+    setOrShowCampaignWindow("Player " + bot.number + " calls in " + whose + " Favors",
+        "<p class=\"small mb-2\">Player " + bot.number + " called the Summit and holds <b>" + held + " of " + whose + " Favors</b> (agents on its Fate card). In its Call to Order it returns them to force a Negotiation action that targets it.</p>"
+        + "<div class=\"reply why\"><div class=\"verdict\">It forces " + (rival.isHuman ? "you" : "Player " + rival.number) + " to give it " + name + "</div><ul class=\"small mb-0 mt-1\"><li>" + capitalise(callIn.why) + ".</li></ul></div>"
+        + "<div class=\"turnsection\"><div class=\"turnlabel\">Transfer Golem costs its raid cost</div><p class=\"small mb-1\">How many keys does the slot with " + whose + " " + name.replace(/^the /, "") + " show? It returns that many Favors, if it holds them.</p>"
+        + "<div class=\"numberanswers\">" + [1, 2, 3].map(keys => "<button type=\"button\" class=\"numberanswer\" onclick=\"answerCallInKeys(" + keys + ")\">" + keys + "</button>").join("") + "</div></div>", bot);
+}
+
+function applyCallInGolem(callIn, keys) {
+    const bot = getPlayer(callIn.bot), rival = getPlayer(callIn.rival);
+    const favors = getCampaignPlayer(bot).favors;
+    favors[rival.number] = Math.max((favors[rival.number] || 0) - keys, 0);
+    const line = applyFateDealPart(rival, bot, "golem:" + callIn.golem);
+    players.forEach(showCampaignPanel);
+    SaveAllSettings();
+    roundEvent.callInResults.push("Player " + bot.number + " <b>calls in " + keys + " of Player " + rival.number + "'s Favors</b>: " + line
+        + "<small class=\"d-block text-secondary\">On the table: move it, and Player " + rival.number + " takes back " + keys + " agent" + (keys == 1 ? "" : "s") + " from Player " + bot.number + "'s Fate card. The app has moved them.</small>");
+}
+
+// Return Favors for a human player who called the Summit (mock-up M3; rulebook p.16): give a Rival's
+// Favors back to force their Negotiation actions, with the caller as the target. 1 Favor each; a
+// resource, a Guild card (Guild Negotiations) or a Golem (Knowledge Set Free) costs its raid cost.
+// Lore can't be forced. The keys of a resource's or Golem's slot are asked, as the app can't see them
+
+let returnFavors = null;
+
+function hasFavorsToReturn(player) {
+    return Object.values(getCampaignPlayer(player).favors || {}).some(count => count > 0);
+}
+
+function getForceOptions(caller, rival) {
+    // [{ group, key, title, sub, cost (null: the slot's keys), off }]
+    const options = [];
+    const add = (group, key, title, sub, cost, off = false) => options.push({ group, key, title, sub, cost, off });
+    preludeResources.filter(resource => rival[resource + "Value"] > 0).forEach(resource => {
+        const blocked = typeof needsMonopolyConsent == "function" && needsMonopolyConsent(resource, rival, caller);
+        add("Transfer Asset", "res:" + resource, "1 " + preludeResourceNames[resource], blocked ? "needs the Monopoly holder's consent: make it a deal" : "a resource costs its raid keys", null, blocked);
+    });
+    if (rival.captivesValue > 0) { add("Transfer Asset", "count:captives", "1 Captive", "", 1); }
+    if (rival.trophiesValue > 0) { add("Transfer Asset", "count:trophies", "1 Trophy", "", 1); }
+    Object.entries(getCampaignPlayer(rival).favors || {}).filter(([number, count]) => count > 0 && Number(number) != rival.number).forEach(([number]) => {
+        add("Transfer Asset", "favor:" + number, Number(number) == caller.number ? "1 of your own agents back" : "1 of Player " + number + "'s Favors they hold", Number(number) == caller.number ? "it goes back to your supply" : "", 1);
+    });
+    if (typeof isGuildNegotiationsInPlay == "function" && isGuildNegotiationsInPlay()) {
+        const advocate = getAdvocate();
+        const consent = advocate != null && advocate !== caller && advocate !== rival;
+        const advocateFavors = consent ? (getCampaignPlayer(caller).favors || {})[advocate.number] || 0 : 0;
+        getPlayerGuildCards(rival).filter(card => card != null && card.type == "guild").forEach(card => {
+            if (card.protected) { add("Transfer Guild Support (Guild Negotiations)", "guild:" + card.number, card.name, "protected: can't be forced", 0, true); return; }
+            add("Transfer Guild Support (Guild Negotiations)", "guild:" + card.number, card.name, "its raid cost" + (consent ? (advocateFavors > 0 ? "; and 1 of Player " + advocate.number + "'s Favors to force the Advocate's consent" : "; needs Player " + advocate.number + "'s consent (the Advocate): you hold none of their Favors") : ""),
+                Math.max(card.keys || 0, 1), consent && advocateFavors == 0);
+        });
+    }
+    if (typeof isKnowledgeSetFreeInPlay == "function" && isKnowledgeSetFreeInPlay()) {
+        getGolems(rival).forEach((golem, index) => add("Transfer Golem (Knowledge Set Free)", "golem:" + (golem.type || "i" + index), (golem.awake ? "Awake " : "Sleeping ") + getGolemName(golem) + " Golem", "its slot's raid keys", null));
+    }
+    // Cede Control: a building of theirs with none of their ships there, not their last; or a ship
+    ["city", "starport"].forEach(kind => {
+        const pieces = getBoardBuildings(rival.number, kind);
+        if (pieces.length <= 1) { return; }
+        pieces.filter(piece => getShips(piece.system, rival.number).fresh + getShips(piece.system, rival.number).damaged == 0)
+            .forEach(piece => add("Other Negotiation actions", "cede:" + kind + ":" + piece.system, "Cede Control: their " + kind + " at " + getSystemShortName(piece.system), "it becomes yours", 1));
+    });
+    if (getBoardShips(rival.number) > 1) { add("Other Negotiation actions", "cede:ship", "Cede Control: 1 of their ships", "where you have pieces, if possible", 1); }
+    const agentsLeft = getAgentsLeft(caller);
+    if (isMarketKnown() && (agentsLeft == null || agentsLeft > 0)) {
+        courtMarket.filter(entry => (entry.agents || {})[rival.number] > 0 && entry.number != councilNumber && getCourtCard(entry.number) != null)
+            .forEach(entry => add("Other Negotiation actions", "delegate:" + entry.number, "Delegate Authority: " + getCourtCard(entry.number).name, "1 of your agents replaces theirs", 1));
+    }
+    if (!isRegent(caller) && isFirstRegent(rival)) { add("Other Negotiation actions", "invite", "Invite to Empire", "you become a Regent", 1); }
+    return options;
+}
+
+function showReturnFavors(rivalNumber = null, key = null, keys = null) {
+    const caller = roundEvent.player;
+    const favors = getCampaignPlayer(caller).favors || {};
+    const rivals = players.filter(other => other !== caller && !other.isNeutral && campaign.players[other.number] != null);
+    const first = rivals.find(other => (favors[other.number] || 0) > 0);
+    returnFavors = { rival: rivalNumber != null ? rivalNumber : (returnFavors != null && (favors[returnFavors.rival] || 0) > 0 ? returnFavors.rival : (first != null ? first.number : null)), key: key, keys: keys };
+    const rival = returnFavors.rival != null ? getPlayer(returnFavors.rival) : null;
+    const held = rival != null ? favors[rival.number] || 0 : 0;
+    const options = rival != null ? getForceOptions(caller, rival) : [];
+    const picked = options.find(option => option.key == key) || null;
+    const cost = picked == null ? null : picked.cost != null ? picked.cost : keys;
+    const button = option => {
+        const on = option.key == key;
+        const badge = option.off ? "&mdash;" : option.cost != null ? option.cost + " Favor" + (option.cost == 1 ? "" : "s") : on && keys != null ? keys + " Favor" + (keys == 1 ? "" : "s") : "keys";
+        return "<button type=\"button\" class=\"btn btn-sm " + (on ? "btn-secondary" : "btn-outline-secondary") + " text-start d-flex align-items-center gap-2\"" + (option.off ? " disabled" : "") + " onclick=\"showReturnFavors(" + rival.number + ", '" + option.key + "')\"><span class=\"flex-grow-1\">" + option.title
+            + (option.sub ? "<small class=\"d-block opacity-75\">" + option.sub + "</small>" : "") + "</span><span class=\"badge " + (on ? "bg-light text-dark" : "bg-secondary") + "\">" + badge + "</span></button>";
+    };
+    const groups = [...new Set(options.map(option => option.group))];
+    const lore = typeof isKnowledgeSetFreeInPlay == "function" && isKnowledgeSetFreeInPlay() ? "<div class=\"small text-secondary mt-1\">Transfer Lore can't be forced.</div>" : "";
+    // The keys of the slot, for a resource or a Golem
+    const askKeys = picked != null && picked.cost == null ? "<div class=\"turnsection mt-2\"><div class=\"turnlabel\">How many keys does its slot show?</div><div class=\"numberanswers\">"
+        + [1, 2, 3].map(count => "<button type=\"button\" class=\"numberanswer\"" + (count == keys ? " style=\"background:#6c757d;color:#fff\"" : "") + " id=\"forceKeys_" + count + "\" onclick=\"showReturnFavors(" + rival.number + ", '" + key + "', " + count + ")\">" + count + "</button>").join("") + "</div></div>" : "";
+    const can = picked != null && !picked.off && cost != null && cost <= held;
+    setCampaignWindow("Summit: Return Favors", "<p class=\"mb-1\">Give a Rival's Favors back to force their Negotiation actions, with you as the target. No consent needed.</p>"
+        + "<div class=\"brseg mb-1\">" + rivals.map(other => "<button type=\"button\" class=\"btn " + (other === rival ? "btn-secondary" : "btn-outline-secondary") + "\" id=\"forceRival_" + other.number + "\"" + ((favors[other.number] || 0) > 0 ? "" : " disabled")
+            + " onclick=\"showReturnFavors(" + other.number + ")\">Player " + other.number + "<small>" + ((favors[other.number] || 0) > 0 ? "you hold " + favors[other.number] + " Favor" + (favors[other.number] == 1 ? "" : "s") : "you hold none") + "</small></button>").join("") + "</div>"
+        + (rival == null ? "<p class=\"small text-secondary\">You hold no Rival's Favors.</p>"
+            : groups.map(group => "<div class=\"turnsection mt-2\"><div class=\"turnlabel\">" + group + "</div><div class=\"d-grid gap-1\">" + options.filter(option => option.group == group).map(button).join("") + "</div>" + (group == "Transfer Golem (Knowledge Set Free)" ? lore : "") + "</div>").join("")
+                + (options.length == 0 ? "<p class=\"small text-secondary mt-2\">Player " + rival.number + " has nothing your Favors can force.</p>" : "")
+                + (groups.includes("Transfer Golem (Knowledge Set Free)") ? "" : lore))
+        + askKeys
+        + ((roundEvent.forcedLines || []).length > 0 ? "<div class=\"turnsection mt-2\"><div class=\"turnlabel\">Forced so far</div>" + roundEvent.forcedLines.map(line => getTickStep(line)).join("") + "</div>" : "")
+        + "<div class=\"small mt-2\">" + (cost != null && rival != null ? "Returning <b>" + cost + " of " + held + "</b> Favors" + (cost > held ? " <span class=\"text-danger\">(you hold too few)</span>" : "") : "") + "</div>"
+        + "<div class=\"d-flex gap-2 mt-2\"><button type=\"button\" class=\"btn btn-outline-secondary flex-fill\" onclick=\"returnFavors = null; showSummit()\">Back to the Summit</button>"
+        + "<button type=\"button\" class=\"btn btn-primary flex-fill\" id=\"forceIt\"" + (can ? "" : " disabled") + " onclick=\"applyReturnFavors()\">Force it</button></div>", caller);
+}
+
+function applyReturnFavors() {
+    const caller = roundEvent.player;
+    const rival = getPlayer(returnFavors.rival);
+    const option = getForceOptions(caller, rival).find(item => item.key == returnFavors.key);
+    const cost = option == null ? null : option.cost != null ? option.cost : returnFavors.keys;
+    const favors = getCampaignPlayer(caller).favors;
+    if (option == null || option.off || cost == null || cost > (favors[rival.number] || 0)) { return; }
+    favors[rival.number] -= cost;
+    const [kind, a, b] = option.key.split(":");
+    let line = "";
+    if (kind == "res" || kind == "count") {
+        adjustCounter(rival, a, -1);
+        adjustCounter(caller, a, 1);
+        line = "Player " + rival.number + " gives Player " + caller.number + " " + getDealLabel(a, 1) + " (Transfer Asset).";
+    } else if (kind == "favor") {
+        const theirs = getCampaignPlayer(rival).favors;
+        theirs[a] = Math.max((theirs[a] || 0) - 1, 0);
+        if (Number(a) != caller.number) { favors[a] = (favors[a] || 0) + 1; }
+        line = Number(a) == caller.number ? "Player " + rival.number + " gives back 1 of Player " + caller.number + "'s agents from their Fate card (Transfer Asset)." : "Player " + rival.number + " gives Player " + caller.number + " 1 of Player " + a + "'s Favors (Transfer Asset).";
+    } else if (kind == "guild" || kind == "golem") {
+        // Forcing the Advocate's consent: 1 of their Favors too
+        const advocate = kind == "guild" ? getAdvocate() : null;
+        if (advocate != null && advocate !== caller && advocate !== rival) { favors[advocate.number] = Math.max((favors[advocate.number] || 0) - 1, 0); }
+        line = applyFateDealPart(rival, caller, option.key) + (advocate != null && advocate !== caller && advocate !== rival ? " Player " + caller.number + " returns 1 of Player " + advocate.number + "'s Favors to force the Advocate's consent." : "");
+    } else if (kind == "cede") {
+        const at = cedeOnBoard(rival, caller, a, b || null);
+        line = at == null ? "Cede Control: nothing could change hands." : "Cede Control: Player " + rival.number + "'s " + a + " at " + getSystemName(at) + " becomes Player " + caller.number + "'s.";
+    } else if (kind == "delegate") {
+        const entry = courtMarket.find(card => card.number == Number(a));
+        entry.agents[rival.number] = Math.max((entry.agents[rival.number] || 0) - 1, 0);
+        entry.agents[caller.number] = (entry.agents[caller.number] || 0) + 1;
+        line = "Delegate Authority: 1 of Player " + caller.number + "'s agents replaces Player " + rival.number + "'s on " + getCourtCard(entry.number).name + ".";
+    } else if (kind == "invite") {
+        applyTitle(caller.number, "regent");
+        line = "Invite to Empire: Player " + rival.number + " (First Regent) makes Player " + caller.number + " a Regent.";
+    }
+    line = "Player " + caller.number + " <b>returns " + cost + " of Player " + rival.number + "'s Favor" + (cost == 1 ? "" : "s") + "</b>: " + line
+        + "<small class=\"d-block text-secondary\">On the table: do the same, and Player " + rival.number + " takes back " + cost + " agent" + (cost == 1 ? "" : "s") + " from Player " + caller.number + "'s Fate card. The app has changed the panels.</small>";
+    roundEvent.forcedLines = (roundEvent.forcedLines || []).concat(line);
+    players.forEach(player => { if (typeof player.number == "number") { syncPanelFromBoard(player); } });
+    players.forEach(showCampaignPanel);
+    SaveAllSettings();
+    showReturnFavors(rival.number);
 }

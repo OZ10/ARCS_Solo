@@ -166,8 +166,9 @@ function showSummit() {
     setCampaignWindow("Summit: Player " + player.number + " calls it to order",
         "<div class=\"turnsection\"><div class=\"turnlabel\">Call to Order</div>"
         // Short, with the Favors you hold (the user, 2026-11-28)
-        + "<p class=\"small mb-1\"><b>Return Favors</b> to force a Rival's Negotiation actions, targeting you: 1 Favor each, a resource costs its raid keys. A bot does what you force it to.</p>"
         + "<p class=\"small mb-2\">" + getHeldFavorsText(state) + "</p>"
+        // Return Favors (mock-up M3, negotiation.js): force a Rival's Negotiation actions, targeting you
+        + (hasFavorsToReturn(player) ? button("Return Favors", "Give a Rival's Favors back to force their Negotiation actions, with you as the target: 1 Favor each, a resource, Guild card or Golem its raid cost.", "showReturnFavors()") : "")
         + actions + (actions == "" ? "<p class=\"small text-secondary\">Nothing else to do in the Call to Order.</p>" : "")
         + "<p class=\"small mb-0\">Player " + player.number + " is " + (getCampaignPlayer(player).title == "regent" ? "a Regent" : "an Outlaw") + (isFirstRegent(player) ? " and the First Regent" : "") + ". The Council is " + (isCouncilDecided() ? "Decided" : "In Session") + ".</p></div>"
         // Deals with the bots (negotiation.js)
@@ -183,7 +184,7 @@ function getHeldFavorsText(state) {
 }
 
 function endSummit() {
-    roundEvent.summitNote = "Player " + roundEvent.player.number + " called a Summit.";
+    roundEvent.summitNote = "Player " + roundEvent.player.number + " called a Summit." + (roundEvent.forcedLines || []).map(line => "<br>" + line).join("");
     afterSummit();
 }
 
@@ -724,6 +725,8 @@ function startCrises() {
         }
         // The Court's other Crises the app can carry out: on its board, and the bots' choices (campaign/campvox.js, #269)
         campaign.blightCrisis.court = applyCourtCrises(dice);
+        // Librarians' Crisis: a bot holder attaches it now; a human player chooses below (campaign/fatedeals.js)
+        if (typeof applyBotLibrariansCrisis == "function") { campaign.blightCrisis.librarians = applyBotLibrariansCrisis(); }
         players.forEach(syncPanelFromBoard);
         SaveAllSettings();
     }
@@ -756,8 +759,10 @@ function startCrises() {
         + (campaign.blightCrisis.hunger != null ? doneStep("Blight Hunger", campaign.blightCrisis.hunger) : "") + "</div>"
         // The Fate cards players hold with a Crisis, by name (#269). Merchant League's the app does
         + "<div class=\"turnsection\"><div class=\"turnlabel\">2 &middot; Fate Crises, in turn order</div>"
-        + (fateCards.length > 0 ? fateCards.map(item => item.card.number == 203 ? doneStep(item.card.name + " (Player " + item.player.number + ")", "The app discards all resources on it when you press Done.")
-            : step(item.card.name + " (Player " + item.player.number + ")", fillDice(item.card.crisis))).join("") : "<p class=\"small mb-0\">None of the Fate cards held has a Crisis.</p>") + "</div>"
+        + (typeof getLibrariansBotCrisisHtml == "function" ? getLibrariansBotCrisisHtml(doneStep) : "")
+        + (fateCards.length > 0 ? fateCards.map(item => item.card.number == librariansNumber ? getLibrariansCrisisHtml(item.player)
+            : item.card.number == 203 ? doneStep(item.card.name + " (Player " + item.player.number + ")", "The app discards all resources on it when you press Done.")
+            : step(item.card.name + " (Player " + item.player.number + ")", fillDice(item.card.crisis))).join("") : (campaign.blightCrisis.librarians != null ? "" : "<p class=\"small mb-0\">None of the Fate cards held has a Crisis.</p>")) + "</div>"
         + "<div class=\"turnsection\"><div class=\"turnlabel\">3 &middot; Court Crises, left to right</div>"
         + (vox.length > 0 ? vox.map(card => getCourtCrisisHtml({ ...card, crisis: fillDice(card.crisis) }, campaign.blightCrisis.court || {}, step, doneStep)).join("") : "<p class=\"small mb-0\">No Vox cards in the Court (that the app knows of).</p>")
         // The Gate Wraith's Passage Storms, on the app's board (campaign/gatewraith.js)

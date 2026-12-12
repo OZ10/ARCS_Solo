@@ -449,3 +449,41 @@ function resumeArmisticePlace() {
     bootstrap.Modal.getOrCreateInstance(document.getElementById("courtModal")).hide();
     whenWindowsClosed(() => setTimeout(showArmisticePlace, 0));
 }
+
+// The campaign's laws on harm outside a battle (mock-up M2; board.js afterHarm): Empathy for All (the
+// Pacifist's Law, acttwo.js) and the Commonwealth's Disgrace for harming a Free city. In battles,
+// battle.js applies them
+
+function getEmpathyResource(player, system) {
+    // The planet's resource when Empathy for All applies to this player there, or null
+    if (typeof isActThreeFateInPlay != "function" || !isActThreeFateInPlay(14) || player == null || player.isNeutral || !isPlanet(system)) { return null; }
+    const resource = getPlanetResource(system);
+    return resource != null && player[resource + "Value"] > 0 ? resource : null;
+}
+
+function harmsFreeCity(player, harmed) {
+    return isCommonwealthInPlay() && isCommonwealthMember(player.number) && harmed.some(item => item.owner == freeOwner && item.kind == "city");
+}
+
+function applyHarmLaws(player, system, harmed) {
+    if (typeof campaign == "undefined" || campaign == null || player == null || harmed.length == 0) { return []; }
+    const lines = [];
+    const resource = getEmpathyResource(player, system);
+    if (resource != null) {
+        provokeOutrage(player, resource);
+        lines.push("Empathy for All: Player " + player.number + " harmed pieces at a " + preludeResourceNames[resource] + " planet while holding " + preludeResourceNames[resource] + ", and Provokes " + preludeResourceNames[resource] + " Outrage.");
+    }
+    if (harmsFreeCity(player, harmed)) {
+        disgraceMember(player.number, "harmed a Free city in round " + roundNumber + " (at " + getSystemShortName(system) + ")");
+        lines.push("Commonwealth: Player " + player.number + " harmed a Free city and is Disgraced: scrap their Member title.");
+    }
+    return lines;
+}
+
+function getHarmLawNotes(player, system, harmed) {
+    if (typeof campaign == "undefined" || campaign == null || player == null) { return ""; }
+    const resource = getEmpathyResource(player, system);
+    const name = resource != null ? preludeResourceNames[resource] : "";
+    return (resource != null ? "<div class=\"empirenote mb-2 small\"><b>Empathy for All:</b> this is a " + name + " planet and you have " + name + ". If this harms anything, you Provoke " + name + " Outrage. The app marks it when you apply.</div>" : "")
+        + (harmsFreeCity(player, harmed) ? "<div class=\"empirenote mb-2 small\"><b>Commonwealth:</b> a hit on a Free city Disgraces you: you lose your Member title.</div>" : "");
+}

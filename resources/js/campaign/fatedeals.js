@@ -645,3 +645,74 @@ function getFateAskReason(bot, rival, ask) {
     if (kind == "lore") { return "It's the Caretaker: a lore card from " + you + " advances its objective (Knowledge Set Free)."; }
     return "It wants its " + preludeResourceNames[value] + " Outrage cleared: Forgiving it gives " + you + " a Favor of its (Reconcile with the Outraged).";
 }
+
+// Librarians' Crisis (mock-up M1): "The player holding this card must attach it to a card in the
+// Court." Whoever secures that card takes it (market.js takeAttachedCards). A bot attaches it where it
+// has the most agents, the card it's likeliest to secure; a human player chooses in the Crises window
+
+function getLibrariansHolder() {
+    return players.find(player => (player.guildCards || []).includes(librariansNumber)) || null;
+}
+
+function getLibrariansCrisisTargets() {
+    return courtMarket.filter(entry => entry.number != councilNumber && !isMarketCardClosed(entry));
+}
+
+function getBotLibrariansCard(player) {
+    const targets = getLibrariansCrisisTargets();
+    return targets.slice().sort((a, b) => getMarketAgents(b, player) - getMarketAgents(a, player) || getMarketCardValue(player, b) - getMarketCardValue(player, a))[0] || null;
+}
+
+function attachLibrarians(player, entry) {
+    player.guildCards = player.guildCards.filter(number => number != librariansNumber);
+    entry.attached = (entry.attached || []).concat([librariansNumber]);
+    SaveAllSettings();
+}
+
+function applyBotLibrariansCrisis() {
+    // Once, when the Crises start: { player, card } for a bot holder, otherwise null
+    const holder = getLibrariansHolder();
+    if (holder == null || holder.isHuman) { return null; }
+    const entry = getBotLibrariansCard(holder);
+    if (entry == null) { return null; }
+    attachLibrarians(holder, entry);
+    return { player: holder.number, card: entry.number };
+}
+
+function getLibrariansBotCrisisHtml(doneStep) {
+    const done = campaign.blightCrisis != null ? campaign.blightCrisis.librarians : null;
+    if (done == null) { return ""; }
+    const player = getPlayer(done.player);
+    return doneStep("Librarians (Player " + player.number + ", a bot)", "Player " + player.number + " attaches Librarians to " + getCourtCard(done.card).name
+        + ": it has the most agents there, so it's the card it's likeliest to secure. Do the same on the table.");
+}
+
+function getLibrariansCrisisHtml(player) {
+    // A human holder: one of the Court cards, its own likeliest first
+    const targets = getLibrariansCrisisTargets();
+    if (targets.length == 0) { return "<p class=\"small mb-1\">Librarians (Player " + player.number + "): there's no Court card to attach it to.</p>"; }
+    const suggested = getBotLibrariansCard(player);
+    const note = entry => {
+        const mine = getMarketAgents(entry, player);
+        const rivals = players.filter(other => other !== player && getMarketAgents(entry, other) > 0);
+        if (mine > 0) { return "you have " + mine + " agent" + (mine == 1 ? "" : "s") + " here"; }
+        if (rivals.length > 0) { return rivals.map(other => "Player " + other.number + " has " + getMarketAgents(entry, other)).join(", ") + " agents"; }
+        return "no agents";
+    };
+    return tagPlayerNames("<div class=\"border rounded p-2 mb-2\" style=\"background:#fff8ec\" data-librarians=\"" + player.number + "\"><div class=\"small mb-1\"><b>Librarians</b> (Player " + player.number + "): <i>The player holding this card must attach it to a card in the Court.</i> Choose the card:</div>"
+        + "<div class=\"d-grid gap-1\" style=\"grid-template-columns:1fr 1fr\">" + targets.map(entry => "<input type=\"radio\" class=\"btn-check\" name=\"librariansCrisis\" id=\"librariansCrisis_" + entry.number + "\" value=\"" + entry.number + "\"" + (entry === suggested ? " checked" : "") + ">"
+            + "<label class=\"btn btn-sm btn-outline-secondary text-start\" for=\"librariansCrisis_" + entry.number + "\">" + getCourtCard(entry.number).name + "<small class=\"d-block opacity-75\">" + note(entry) + "</small></label>").join("") + "</div>"
+        + "<div class=\"small text-secondary mt-1\">Whoever secures that card takes Librarians with it.</div></div>");
+}
+
+function applyHumanLibrariansCrisis() {
+    // At Done in the Crises window (campvox.js applyHumanCrisisChoices)
+    const container = document.querySelector("#campaignBody [data-librarians]");
+    const chosen = document.querySelector("#campaignBody input[name=librariansCrisis]:checked");
+    if (container == null || chosen == null) { return; }
+    const player = getPlayer(Number(container.dataset.librarians));
+    const entry = courtMarket.find(item => item.number == Number(chosen.value));
+    if (player == null || entry == null || !(player.guildCards || []).includes(librariansNumber)) { return; }
+    attachLibrarians(player, entry);
+    showMessageToast("Librarians", "Player " + player.number + " attaches Librarians to " + getCourtCard(entry.number).name + ". Do the same on the table.");
+}
