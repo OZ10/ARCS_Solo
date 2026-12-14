@@ -1324,7 +1324,9 @@ function canPreludeDeclare(player) {
 
 function botMayDeclare(player, ambition) {
     // Not one its Fate never declares, or the Doctrine or an Act III Lore rules out (campaign)
-    return !isDeclareBlocked(player, null, ambition) && runCampaignHook("cannotDeclare", player, ambition) !== true;
+    // Nor one its Fate doesn't care to win (#298)
+    return !isDeclareBlocked(player, null, ambition) && runCampaignHook("cannotDeclare", player, ambition) !== true
+        && runCampaignHook("ambitionStance", player, ambition) != "never";
 }
 
 function declarePreludeAmbition(player, ambition) {

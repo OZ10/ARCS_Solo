@@ -326,7 +326,8 @@ const actOneSteers = {
             : "<b>Wants to be First Regent</b>: the Imperial Council is worth more to it. Only as First Regent do the ambitions it wins count.",
             "<b>Stays a Regent.</b>"],
         plan: player => isFirstRegent(player) ? {} : { influence: { add: 0.25 } } },
-    2: { name: "Founder", drive: player => !isRegent(player),
+    // Keen as a Regent too: Parade Fleets makes it an Outlaw when it declares (#298)
+    2: { name: "Founder", drive: player => !isRegent(player) || (player.guildCards || []).includes(207),
         notes: player => isRegent(player)
             ? ["<b>Wants to be an Outlaw</b>: Parade Fleets lets it leave the Empire when it declares an ambition."]
             : [driveNote + ": as an Outlaw, each one it wins advances its objective by 3 (Inspire Confidence in the Cause).",
@@ -390,6 +391,72 @@ function getDrivePrefer(player) {
     return ambitionsNow.map(ambition => ({ ambition: ambition, place: getAmbitionPlacePoints(player, ambition, ambitionResources[ambition](player)) }))
         .filter(item => item.place > 0).sort((a, b) => b.place - a.place).map(item => item.ambition);
 }
+
+// #298: how much each Fate cares about ambitions in Act II and III (resources/cards/BR_fate_focus.md).
+// "keen" declares more readily, "low" only when likely first and chases only those, "contest" the
+// same but chases it whoever declared it, "never" doesn't declare or chase it. Act I uses drive.
+// Each steer's ambitions(player, ambition) says; without one an "A" or "B" Fate is "low", a "C" Fate
+// "never". A bot that needs Power plays its ambitions as the base game
+const fateAmbitionStances = {
+    2: { 2: () => "normal", 3: () => "normal" },
+    6: { 2: player => typeof getPeoplesHeroTypes == "function" && getPeoplesHeroTypes(player).length > 0 ? "keen" : "low" },
+    8: { 2: (player, ambition) => getIdeal(ambition) != null ? "keen" : "low", 3: (player, ambition) => getIdeal(ambition) != null ? "keen" : "low" },
+    10: { 2: player => leadsDeclaredAmbition(player) ? "low" : "keen" },
+    13: { 2: player => boardObjectiveCounts.blightWithShips(player) > 0 ? "keen" : "low" },
+    14: { 2: (player, ambition) => ambition == "empath" ? "normal" : "low" },
+    18: { 3: player => Math.min(player.captivesValue || 0, getBunkerCount(player.number)) > 0 ? "keen" : "never" },
+    19: { 3: player => leadsDeclaredAmbition(player) ? "never" : "keen" },
+    20: { 3: (player, ambition) => ["tyrant", "tycoon", "edenguard"].includes(ambition) ? "contest" : "never" },
+    21: { 3: (player, ambition) => ["empath", "blightkin"].includes(ambition) ? "contest" : "never" },
+    22: { 3: () => getPassageGates().length > 0 ? "keen" : "never" },
+    23: { 3: () => "normal" },
+    24: { 3: () => "normal" }
+};
+
+function leadsDeclaredAmbition(player) {
+    // It's likely to win an ambition already declared (the Hegemon and the Redeemer want just one)
+    return declaredAmbitions.some(ambition => ambitionResources[ambition] != null && getAmbitionOutlook(player, ambition).likely == 2);
+}
+
+function isCFate(player) {
+    return getFateNumber(player) >= 17;
+}
+
+function needsPower(player) {
+    // Acts I and II: no (Power halves at each Intermission, and a C Fate only needs 1). Act III: a
+    // C Fate close to losing the 1 Power it needs to win, counting what Reach Rejects Overlord will
+    // take; an A or B Fate further behind the leader than the next first place would make up
+    if (campaign.act != 3) { return false; }
+    const power = player.powerValue || 0;
+    if (isCFate(player)) {
+        const loss = hasFate(player, 17) ? (overlordOutrageLoss[Math.min((player.outraged || []).length, 5)] || 0) : 0;
+        return power - loss <= 2;
+    }
+    const leader = Math.max(...players.filter(other => other !== player).map(other => other.powerValue || 0));
+    const markers = getNextMarkerValues();
+    return leader - power > (markers != null ? markers[0] : 0);
+}
+
+function getAmbitionStance(player, ambition) {
+    if (campaign == null || player.isHuman || campaign.act == 1) { return undefined; }
+    const state = getCampaignPlayer(player);
+    if (state == null || state.fate == null || needsPower(player)) { return undefined; }
+    const own = (fateAmbitionStances[state.fate] || {})[campaign.act];
+    const stance = own != null ? own(player, ambition) : (isCFate(player) ? "never" : "low");
+    return stance == "normal" ? undefined : stance;
+}
+
+registerCampaignHook("ambitionStance", (player, ambition) => getAmbitionStance(player, ambition));
+
+registerCampaignHook("skipChase", (player, ambition) => {
+    // It doesn't chase one it doesn't care to win, nor (low) one it isn't likely to win; it always
+    // chases one it denies its Rivals, or contests
+    if (isDenying(player, ambition)) { return undefined; }
+    const stance = getAmbitionStance(player, ambition);
+    if (stance == "never") { return true; }
+    if (stance == "low" && ambitionResources[ambition] != null && getAmbitionOutlook(player, ambition).likely < 2) { return true; }
+    return undefined;
+});
 
 function getSteer(player) {
     // Its steer for this Act, or null. Act I's cards and powers are in fatebots.js
@@ -586,10 +653,12 @@ registerCampaignHook("sortAmbitions", (player, standing) => {
     // An ambition it wants declared first, while it holds any of what it counts
     // One it can't declare goes last
     const steer = getSteer(player);
-    if (steer == null || (steer.prefer == null && steer.drive == null && getCannotDeclare(steer).length == 0)) { return undefined; }
+    const unwanted = standing.map(([ambition]) => ambition).filter(ambition => getAmbitionStance(player, ambition) == "never");
+    if (steer == null || (steer.prefer == null && steer.drive == null && getCannotDeclare(steer).length == 0 && unwanted.length == 0)) { return undefined; }
     // Its Fate's own, then (driven) the ambitions it would place in
     const prefer = getSteerField(steer, "prefer", player, []).concat(steer.drive != null ? getDrivePrefer(player) : []);
-    const never = getCannotDeclare(steer).filter(ambition => !prefer.includes(ambition));
+    // and one it doesn't care to win (#298)
+    const never = getCannotDeclare(steer).concat(unwanted).filter(ambition => !prefer.includes(ambition));
     // In the order it prefers them, not by how many it holds
     const first = standing.filter(([ambition, count]) => prefer.includes(ambition) && count > 0)
         .sort((a, b) => prefer.indexOf(a[0]) - prefer.indexOf(b[0]));
