@@ -400,6 +400,8 @@ function chaseAmbition(player, possibleActions, unplayedCards) {
         const ambition = declaredAmbitions[index].toUpperCase();
 
         if (player.ambitionsEvaluated.includes(ambition)) { continue; }
+        // In a campaign, one its Fate doesn't care to win (#298, campaignhooks.js): its Fate's plan instead
+        if (runCampaignHook("skipChase", player, declaredAmbitions[index]) === true) { continue; }
 
         // Ask the first question for this ambition the player has a card for
         const questionNumber = getNextQuestionNumber(ambition, 0, possibleActions, player);
@@ -797,6 +799,11 @@ function declareAmbition(player, playedCard) {
     // Out of ships: it declares Warlord to get them back from Rivals' Trophies (#129)
     const forShips = ambition == "warlord" && player.outOfShips === true;
 
+    // In a campaign, how much its Fate cares about this ambition (#298, campaignhooks.js): "keen",
+    // "low" or "contest" (only when likely first), "never"; undefined plays it as the base game
+    const stance = runCampaignHook("ambitionStance", player, ambition);
+    if (stance == "never" && !forShips) { return; }
+
     // A bot with none of the ambition's resources doesn't declare it. This
     // includes the 1 cards, which have no ambition
     const resources = instead != null ? instead.resources : ((ambitionResources[ambition] == null) ? 0 : ambitionResources[ambition](player));
@@ -806,9 +813,10 @@ function declareAmbition(player, playedCard) {
     // likely to come second, sometimes. A campaign Fate that pays for winning ambitions makes it
     // keener (campaignhooks.js). Hard always follows the model; the others slip and take whims
     const outlook = instead != null ? { likely: instead.wins ? 2 : 0 } : getAmbitionOutlook(player, ambition);
-    const keener = (runCampaignHook("declareBonus", player, ambition) || 0) > 0;
+    const keener = stance == "keen" || (runCampaignHook("declareBonus", player, ambition) || 0) > 0;
     const good = outlook.likely == 2 || (keener && outlook.likely >= 1);
-    if (forShips || shouldDeclare(player, ambition, outlook, good)) {
+    const lowOnly = (stance == "low" || stance == "contest") && outlook.likely != 2;
+    if (forShips || (!lowOnly && shouldDeclare(player, ambition, outlook, good))) {
         showMessageToast("Player " + player.number, getAmbitionDeclaredMessage(ambition));
         playedCard.declared = placesZeroMarker(player, ambition);
 
@@ -999,7 +1007,8 @@ function getDeclareKeepCards(player) {
     // ambition it's likely to win, while a marker is left
     if (declaredAmbitions.length >= 3 || !canDeclareAmbition(player)) { return []; }
     return ["tycoon", "tyrant", "warlord", "keeper", "empath"]
-        .filter(ambition => holdsAmbitionCard(player, ambition) && getAmbitionOutlook(player, ambition).likely == 2)
+        .filter(ambition => holdsAmbitionCard(player, ambition) && getAmbitionOutlook(player, ambition).likely == 2
+            && runCampaignHook("ambitionStance", player, ambition) != "never")
         .map(ambition => getHighestCard(getBotCards(player).filter(card => card.ambition == ambition)))
         .filter(card => card != null);
 }
