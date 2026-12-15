@@ -282,7 +282,7 @@ function undoBoardAction(index) {
         else { setBuildingDamaged(action.system, number, action.kind, true); }
     } else if (action.action == "tax") {
         if (action.gained !== false) { setPlayerResource(player, action.resource, Math.max(player[action.resource + "Value"] - 1, 0)); }
-        if (action.captured) { setPlayerResource(player, "captives", Math.max(player.captivesValue - 1, 0)); }
+        if (action.captured) { setPlayerResource(player, "captives", Math.max(player.captivesValue - 1, 0)); noteTaxedAgent(action.owner, -1); }
     }
     player.boardActions = getBoardActions(player).filter((other, at) => at != index);
     syncPanelFromBoard(player);
@@ -594,7 +594,7 @@ function humanTax(index) {
     // None left in the supply: only the Captive (#210)
     const gained = getResourceSupply(option.resource) > 0;
     if (gained) { setPlayerResource(player, option.resource, player[option.resource + "Value"] + 1); }
-    if (captured) { setPlayerResource(player, "captives", (player.captivesValue || 0) + 1); }
+    if (captured) { setPlayerResource(player, "captives", (player.captivesValue || 0) + 1); noteTaxedAgent(option.owner, 1); }
     // A Leader's extra resource for a Copy or Pivot Tax, and Shaper (Mythic) may change the planet (leaderrules.js)
     applyLeaderTaxBonus(player);
     offerMythic(player, option.system);

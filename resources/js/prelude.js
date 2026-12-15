@@ -628,11 +628,17 @@ function getPreludeOffers(player) {
         // Its own ships first; Rogue Admirals' are Imperial ships, which join its battles (#297)
         const shipCard = guild.find(card => card.placesShips && card.number != 8) || guild.find(card => card.placesImperial);
         const controlled = getControlledSystems(player.number).sort((a, b) => getShips(b, player.number).fresh - getShips(a, player.number).fresh)[0];
-        if (holds(8)) {
-            discard(getCourtCard(8), "place 1 ship in each gate", { decided: true, why: "It's keen to battle: more ships across the map.", where: { kind: "gateShips" } });
-        } else if (shipCard != null && controlled != null) {
+        // No more ships than its supply has, and kept for later with fewer than 2 (#303)
+        const supply = getShipSupply(player);
+        const gates = holds(8) ? chooseGateShips(player) : [];
+        const count = shipCard != null ? getGuildShipCount(player, shipCard) : 0;
+        if (gates.length >= 2) {
+            const all = gates.length == getSystemIds().filter(isGate).length;
+            discard(getCourtCard(8), all ? "place 1 ship in each gate" : "place 1 ship in each of " + gates.length + " gates: " + gates.map(getSystemName).join(", ") + " (it only has " + supply + " ships left)",
+                { decided: true, why: "It's keen to battle: more ships across the map.", where: { kind: "gateShips", gates: gates } });
+        } else if (shipCard != null && controlled != null && count >= 2) {
             const imperial = !!shipCard.placesImperial;
-            discard(shipCard, "place 3 " + (imperial ? "Imperial " : "") + "ships at " + getSystemName(controlled), { decided: true, why: "It's keen to battle: 3 more ships where it's strongest.", where: { kind: "placeShips", system: controlled, count: 3, imperial: imperial || undefined } });
+            discard(shipCard, "place " + count + " " + (imperial ? "Imperial " : "") + "ships at " + getSystemName(controlled) + (count < 3 ? " (all it has left)" : ""), { decided: true, why: "It's keen to battle: " + count + " more ships where it's strongest.", where: { kind: "placeShips", system: controlled, count: count, imperial: imperial || undefined } });
         }
     }
 

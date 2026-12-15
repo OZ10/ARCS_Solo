@@ -59,7 +59,8 @@ function getActionButtonHint(action, card) {
     switch (action) {
         case "LEAD": return pips != null ? actions(pips) : "its actions";
         case "DECLARE": return "Lead + ambition";
-        case "SURPASS": return (pips != null ? actions(pips) : "its actions") + ", initiative";
+        // Not the initiative when a higher card was played first, or it's been seized (#300)
+        case "SURPASS": return (pips != null ? actions(pips) : "its actions") + (card == null || (isHighestPlayed(card) && !hasInitiativeBeenClaimedThisTurn) ? ", initiative" : "");
         case "COPY": return "1 action, face down";
         case "PIVOT": return "1 own action";
         case "EVENT": return "like the lead card";

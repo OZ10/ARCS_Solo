@@ -298,6 +298,7 @@ function getOfferRows(offers, weaponStep = null) {
 // suit's colour (face down when it Copies or seizes, so its hand stays hidden, #236), then the actions
 // it gets and an ambition declared. A Surpass and a seize, which change who leads, stand out
 const suitColours = { Administration: "#5f7a8a", Aggression: "#8a2323", Construction: "#c07a1e", Mobilisation: "#2f8fb0" };
+// A Surpass that doesn't take the initiative (a higher card was played first, or it was seized) is a plain word (#300)
 const playVerbs = { LEAD: "LED", DECLARE: "LED", SURPASS: "SURPASSED!", PIVOT: "PIVOTED", COPY: "COPIED" };
 
 function getPlayCardChip(card) {
@@ -323,7 +324,8 @@ function getBotPlayCardHtml(player) {
         : getPlayCardChip(main)
             + (human && main.cardAction == "COPY" ? "<span class=\"small text-secondary ms-1\"><i class=\"bi bi-eye-slash\"></i> face down</span>" : "")
             + (seized ? down(1) : "");
-    const words = [verb(playVerbs[main.cardAction] || String(main.cardAction || "played").toUpperCase(), main.cardAction == "SURPASS")].concat(seized ? [verb("SEIZED", true)] : []);
+    const takesInitiative = main.cardAction == "SURPASS" && isHighestPlayed(main) && (!hasInitiativeBeenClaimedThisTurn || player.hasInitiative);
+    const words = [verb(main.cardAction == "SURPASS" && !takesInitiative ? "SURPASSED" : playVerbs[main.cardAction] || String(main.cardAction || "played").toUpperCase(), takesInitiative)].concat(seized ? [verb("SEIZED", true)] : []);
     // The actions it gets: its own card's, or the lead card's for a Copy
     const line = (icon, html, hot) => "<div class=\"stepline" + (hot ? " playhot" : "") + "\"><span class=\"stepicon\"><i class=\"bi " + icon + "\"></i></span><span>" + html + "</span></div>";
     const lines = [];
@@ -340,7 +342,7 @@ function getBotPlayCardHtml(player) {
         lines.push(line("bi-list-check", "<b>" + play.count + " action" + (play.count == 1 ? "" : "s") + "</b> &middot; " + list + whose));
     }
     if (seized) { lines.push(line("bi-lightning-charge-fill", "<b>Seized the initiative</b> with a second card face down: " + (human ? "you lead" : "it leads") + " next turn", true)); }
-    else if (main.cardAction == "SURPASS") { lines.push(line("bi-lightning-charge-fill", "<b>Takes the initiative</b>, unless someone plays higher or seizes it", true)); }
+    else if (takesInitiative) { lines.push(line("bi-lightning-charge-fill", "<b>Takes the initiative</b>, unless someone plays higher or seizes it", true)); }
     return "<div class=\"playrow\">" + words.join("") + card + "</div>" + lines.join("");
 }
 
