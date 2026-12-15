@@ -417,13 +417,16 @@ function applyRuthlessHit(player, system, owner, kind) {
 
 function showRuthlessRansack(player, rival) {
     showLeaderWindow(player, "Ransack the Court", "<p class=\"mb-2\">You destroyed Player " + rival.number + "'s city (Overseer, Ruthless): take a Court card with their agents on it. Their agents there become your Trophies.</p><div class=\"d-grid gap-2\">"
-        + getRansackOptions(player, rival).map(entry => "<button type=\"button\" class=\"btn btn-outline-secondary text-start\" onclick=\"confirmRuthlessRansack(" + player.number + ", " + entry.number + ")\">" + getCourtCard(entry.number).name + "</button>").join("") + "</div>");
+        + getRansackOptions(player, rival).map(entry => "<button type=\"button\" class=\"btn btn-outline-secondary text-start\" onclick=\"confirmRuthlessRansack(" + player.number + ", " + entry.number + ", " + rival.number + ")\">" + getCourtCard(entry.number).name + "</button>").join("") + "</div>");
 }
 
-function confirmRuthlessRansack(playerNumber, number) {
+function confirmRuthlessRansack(playerNumber, number, rivalNumber) {
     const card = ransackMarketCard(getPlayer(playerNumber), number);
     closeLeaderWindow();
-    showMessageToast("Player " + playerNumber, "Ransacked " + (card != null ? card.name : "the Court") + ". Add its replacement to the market.");
+    // That the Court has been ransacked (#302), then what a Vox card does
+    const player = getPlayer(playerNumber), ransack = lastRansack;
+    queueLeaderWindow(() => showRansacked(player, rivalNumber, ransack));
+    if (card != null && card.type == "vox") { queueLeaderWindow(() => showVoxForPlayer(player, card)); }
 }
 
 function getHumanRepairOptions(player) {

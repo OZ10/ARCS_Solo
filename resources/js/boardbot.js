@@ -1607,6 +1607,8 @@ function completeBotStep(index) {
     if (player == null || player.isHuman) { return; }
     const step = (player.turnPlan || [])[index];
     if (step == null) { return; }
+    // An Influence: its agent goes on the card (#301, market.js)
+    completeInfluence(player, step);
     applyBotStep(player, step);
     syncPanelFromBoard(player);
     SaveAllSettings();
@@ -1645,6 +1647,7 @@ function completeBotPreludeOffer(index) {
     if (player == null || player.isHuman) { return; }
     const offer = getBotPreludeSpent(player)[index];
     if (offer == null) { return; }
+    completeInfluence(player, offer);
     applyBotStep(player, offer);
     syncPanelFromBoard(player);
     SaveAllSettings();

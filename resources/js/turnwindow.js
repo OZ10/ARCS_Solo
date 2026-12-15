@@ -269,8 +269,8 @@ function getOfferRows(offers, weaponStep = null) {
     const isPrelude = offers === getBotPreludeSpent(player), isGuild = !player.isHuman && offers === getBotGuildSpent(player);
     // A bot's prelude Battle opens before its card's actions (#231)
     // A Build on the board: Completed builds it, so no Build button too (the user)
-    const tool = offer => turnActionTools[offer.action] != null && !(offer.action == "build" && (isPrelude || isGuild) && canCompleteBotStep(offer)) ? getToolButton(turnActionTools[offer.action], offer.action == "battle" && !offer.converts && isPrelude && !player.isHuman) : "";
-    const complete = (offer, index) => (isPrelude || isGuild) && canCompleteBotStep(offer)
+    const tool = offer => turnActionTools[offer.action] != null && !(offer.action == "build" && (isPrelude || isGuild) && canCompleteBotStep(offer)) && !((isPrelude || isGuild) && canCompleteInfluence(player, offer)) ? getToolButton(turnActionTools[offer.action], offer.action == "battle" && !offer.converts && isPrelude && !player.isHuman) : "";
+    const complete = (offer, index) => (isPrelude || isGuild) && (canCompleteBotStep(offer) || canCompleteInfluence(player, offer))
         ? (offer.applied ? "<span class=\"small text-secondary\">Done</span>" : "<button type=\"button\" class=\"btn btn-outline-primary btn-sm turnact\" id=\"" + (isGuild ? "completeGuild" : "completeOffer") + index + "\" onclick=\"" + (isGuild ? "completeBotGuildOffer" : "completeBotPreludeOffer") + "(" + index + ")\"><i class=\"bi bi-check-lg\"></i> Completed</button>") : "";
     // A tick only once it's done (#243): with a Completed button, when it's tapped; with an action still
     // to carry out at the table (a Build, a Battle), never, so its number shows instead
@@ -363,8 +363,9 @@ function getCardHtml(player) {
 
 function getAlsoTools(player, planned) {
     // Anything else it could use: what its card allows but the plan doesn't list, and the rest
+    // The Court always, to check its cards and agents (#301, the user)
     // In a campaign, not a Battle its Fate rules out (campaignhooks.js)
-    const possible = { battle: canBotTakeAction(player, "battle") && runCampaignHook("avoidsAction", player, "battle") !== true, build: canBotTakeAction(player, "build"), court: canBotTakeAction(player, "influence") || canBotTakeAction(player, "secure") };
+    const possible = { battle: canBotTakeAction(player, "battle") && runCampaignHook("avoidsAction", player, "battle") !== true, build: canBotTakeAction(player, "build"), court: true };
     return Object.keys(possible).filter(name => possible[name] && !planned.includes(name)).concat("draw");
 }
 
@@ -465,7 +466,11 @@ function renderTurn(player) {
     const plan = getTurnPlan(player).map(step => ({ ...step, ...getSplitPlanStep(step, player) }));
     const prelude = (player.prelude != null && player.prelude.spent != null) ? player.prelude.spent : [];
     const guild = (player.guildActions != null && player.guildActions.spent != null) ? player.guildActions.spent : [];
-    const planned = plan.map(step => turnActionTools[step.action]).filter(name => name != null);
+    // An Influence has its own Completed (#301), so the Court is under Also unless a step needs it
+    const planned = plan.filter(step => !canCompleteInfluence(player, step)).map(step => turnActionTools[step.action]).filter(name => name != null);
+
+    // Its prelude's or Guild actions' Court button
+    if (prelude.concat(guild).some(offer => turnActionTools[offer.action] == "court" && !canCompleteInfluence(player, offer))) { planned.push("court"); }
 
     // The window. A tool is offered once, against the first step that needs it
     const offered = [];
@@ -473,12 +478,13 @@ function renderTurn(player) {
     // it is now, and are carried out before its card's actions (#262)
     const planRows = plan.map((step, index) => {
         // A Build Completed can do needs no Build button (below), so it doesn't use up the one offered
-        const name = step.action == "build" && canCompleteBotStep(step) ? null : turnActionTools[step.action];
+        // Nor does an Influence, whose agent Completed places (#301)
+        const name = (step.action == "build" && canCompleteBotStep(step)) || canCompleteInfluence(player, step) ? null : turnActionTools[step.action];
         let button = (name != null && !offered.includes(name)) ? getToolButton(name) : "";
         if (name != null) { offered.push(name); }
         // Completed: the step goes on the board now, so the next one counts from it (#201)
         const marker = step.applied ? "<i class=\"bi bi-check-lg\"></i>" : guild.length + index + 1;
-        if (canCompleteBotStep(step)) {
+        if (canCompleteBotStep(step) || canCompleteInfluence(player, step)) {
             // A Build on the board: Completed builds it, so no Build button too (the user: fewer taps)
             if (step.action == "build") { button = ""; }
             button = step.applied ? "<span class=\"small text-secondary\">Done</span>"

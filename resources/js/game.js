@@ -386,6 +386,9 @@ function dealCards() {
 
     let playerNumber = 0;
     do {
+        // None left to deal: in a campaign, teaching the Faith scraps action cards before its Faithful
+        // cards join the deck, so it can have fewer than 6 each. Whoever is left gets a shorter hand
+        if (currentactioncards.length == 0) { break; }
         let num = Math.floor(Math.random() * currentactioncards.length);
 
         if (playerNumber > players.length - 1) {

@@ -494,6 +494,26 @@ function getPreludeCourtCard(offer) {
     return match != null ? match.number : null;
 }
 
+function canCompleteInfluence(player, step) {
+    // A bot's Influence step the turn window can do itself (#301): its card is in the Court, open to
+    // it, and it has an agent left. Otherwise the Court window, as before
+    if (player == null || player.isHuman || step.action != "influence" || step.skip) { return false; }
+    if (step.applied) { return true; }
+    const entry = courtMarket.find(item => item.number == step.card);
+    return entry != null && !isCardBlockedFor(entry, player) && getAgentsLeft(player) !== 0;
+}
+
+function completeInfluence(player, step) {
+    // Completed: its agent goes on the card, as if added in the Court window
+    if (step.applied || !canCompleteInfluence(player, step)) { return; }
+    const entry = courtMarket.find(item => item.number == step.card);
+    const wasEmpty = Object.values(entry.agents).every(count => count == 0);
+    entry.agents[player.number] = (entry.agents[player.number] || 0) + 1;
+    logManualChange({ type: "marketAgents", number: entry.number, player: player.number, amount: 1 });
+    step.applied = true;
+    if (typeof afterCourtInfluence == "function") { afterCourtInfluence(entry, player, wasEmpty); }
+}
+
 function countBotCourtStep(player, action, change) {
     // On a bot's turn, an agent placed (or a card secured) in the Court window is its next Influence
     // (or Secure) step done; an agent taken off puts the last one back (#224)
@@ -643,6 +663,32 @@ function getRansackOptions(player, defender) {
         .sort((a, b) => getMarketCardValue(player, b) - getMarketCardValue(player, a));
 }
 
+// What the last Ransack took: { card, own, taken: [{ number, count }], attached }
+let lastRansack = null;
+
+function showRansacked(player, rivalNumber, ransack) {
+    // The Court has been ransacked: who, which card, and what to do at the table (#302, the user's
+    // mock-up). For human players too, so everyone sees it
+    if (ransack == null) { return; }
+    const card = ransack.card;
+    const you = isYou(player);
+    const agents = count => count + " agent" + (count == 1 ? "" : "s");
+    const step = (icon, html) => getTickStep(getStepLine("<i class=\"bi " + icon + "\"></i>", html));
+    const attached = ransack.attached || [];
+    showLeaderWindow(player, "The Court", "<div class=\"ransackhead mb-3\"><i class=\"bi bi-bank2\"></i><b>THE COURT HAS BEEN RANSACKED!</b></div>"
+        + "<p class=\"text-center mb-1\">" + (you ? "You" : "Player " + player.number) + " destroyed Player " + rivalNumber + "'s city, and " + (you ? "take" : "takes") + "</p>"
+        + "<div class=\"ransackcard" + (card.resource != null ? " card-" + card.resource : "") + "\">" + (card.resource != null ? getGameIcon(card.resource) + " " : "") + card.name + "</div>"
+        + "<div class=\"turnsection mt-3\"><div class=\"turnlabel\">On the table</div>"
+        + step("bi-box-arrow-in-down", card.type == "vox" ? "<b>Take the Vox card</b>: what it does comes next" : "<b>" + (you ? "Take the card" : "Give the card</b> to Player " + player.number + "<b>") + "</b>")
+        + (attached.length > 0 ? step("bi-paperclip", "<b>Also take</b> " + attached.join(", ")) : "")
+        + ransack.taken.map(item => step("bi-trophy-fill", "<b>" + agents(item.count) + "</b> from Player " + item.number + " " + (item.count == 1 ? "becomes " : "become ") + (you ? "your" : "its") + " <b>" + (item.count == 1 ? "Trophy" : "Trophies") + "</b>")).join("")
+        + (ransack.own > 0 ? step("bi-person-fill", "<b>" + agents(ransack.own) + "</b> of " + (you ? "yours" : "its own") + " " + (ransack.own == 1 ? "goes" : "go") + " back to " + (you ? "your" : "its") + " supply") : "")
+        + step("bi-plus-square", "<b>Draw a new card</b> for the Court, and add it in the Court window") + "</div>"
+        + "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" id=\"ransackOk\" onclick=\"closeLeaderWindow()\">OK</button>");
+    const head = document.querySelector("#guildBody .ransackhead");
+    if (head != null && canAnimateTurn()) { head.animate([{ transform: "scale(0.6)", opacity: 0 }, { transform: "scale(1.06)", opacity: 1, offset: 0.7 }, { transform: "scale(1)", opacity: 1 }], { duration: 700, easing: "ease-out" }); }
+}
+
 function ransackMarketCard(player, number) {
     // Like securing it, except the Rival agents are taken as Trophies. Returns the card
     const entry = courtMarket.find(card => card.number == number);
@@ -650,9 +696,11 @@ function ransackMarketCard(player, number) {
     // A campaign's Armistice attached: the agents move to other cards instead (campaign/commonwealth.js)
     const armisticeLine = typeof beforeArmisticeSecure == "function" ? beforeArmisticeSecure(entry, player) : null;
     if (armisticeLine != null) { showMessageToast("Armistice", armisticeLine); }
+    // For the pop-up (#302): whose agents it took, and how many of its own go home
+    lastRansack = { card: card, own: getMarketAgents(entry, player), taken: players.filter(other => other !== player && getMarketAgents(entry, other) > 0).map(other => ({ number: other.number, count: getMarketAgents(entry, other) })) };
     recordCapturedAgents(entry, player, "agentsTrophy");
     adjustCounter(player, "trophies", getRivalAgents(entry, player).reduce((total, agents) => total + agents, 0));
-    takeAttachedCards(player, entry);
+    lastRansack.attached = takeAttachedCards(player, entry);
     removeFromMarket(number);
     if (card.type == "guild") {
         player.guildCards.push(number);
