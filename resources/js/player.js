@@ -28,6 +28,8 @@ class player {
     agentsTrophy = 0;
     // Its ships held as Rivals' Trophies, from the Battle window, until Warlord is scored (#160)
     shipsTrophy = 0;
+    // Its starports held as Rivals' Trophies, until Warlord is scored
+    starportsTrophy = 0;
     citiesFuelValue = 0;
     citiesMaterialsValue = 0;
     citiesWeaponsValue = 0;

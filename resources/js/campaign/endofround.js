@@ -1099,20 +1099,24 @@ function enforcePolicy() {
         // pieces if it can; a human one chooses in a window (below)
         if (!firstRegent.isHuman) {
             const where = chooseRequisitionSystem(firstRegent);
-            if (where != null) {
+            // As many as the Empire has left (#303)
+            const count = Math.min(2, getImperialSupply());
+            if (where != null && count > 0) {
                 const imperial = getImperial(where);
-                setImperial(where, imperial.fresh + 2, imperial.damaged);
-                notes.push("Player " + firstRegent.number + " places 2 fresh Imperial ships at " + getSystemName(where));
-            }
-            imperialShipsPlaced(2, "Requisition Ships");
+                setImperial(where, imperial.fresh + count, imperial.damaged);
+                notes.push("Player " + firstRegent.number + " places " + count + " fresh Imperial ship" + (count == 1 ? "" : "s") + " at " + getSystemName(where) + (count < 2 ? ", all that's left" : ""));
+                imperialShipsPlaced(count, "Requisition Ships");
+            } else if (count == 0) { notes.push("The Empire has no ships left to place"); }
         }
     }
     players.forEach(showCampaignPanel);
     // A human First Regent: what changed, to do on the table, then where the requisitioned ships go
     // (#290, mock-up F1). A bot's was listed before it enforced
     if (firstRegent.isHuman) {
-        const requisition = campaign.policy == "escalation" && getRequisitionPlaces(firstRegent).length > 0;
-        if (requisition) { line(getGameIcon("imperial"), "<b>2 fresh Imperial ships</b>: you choose where next"); }
+        const left = Math.min(2, getImperialSupply());
+        const requisition = campaign.policy == "escalation" && left > 0 && getRequisitionPlaces(firstRegent).length > 0;
+        if (requisition) { line(getGameIcon("imperial"), "<b>" + left + " fresh Imperial ship" + (left == 1 ? "" : "s") + "</b>: you choose where next"); }
+        else if (campaign.policy == "escalation" && left == 0) { line(getGameIcon("imperial"), "The Empire has no ships left to place"); }
         const enforced = { lines: lines, requisition: requisition };
         if (roundEvent != null) { roundEvent.enforced = enforced; }
         showEnforced(enforced);
@@ -1151,16 +1155,18 @@ function showRequisition(player) {
     const option = id => "<button type=\"button\" class=\"btn btn-outline-secondary text-start " + getSystemBarClass(id) + "\" id=\"requisition_" + id + "\" onclick=\"placeRequisition('" + id + "')\">" + getSystemName(id)
         + "<small class=\"d-block text-secondary\">" + tagPlayerNames(getPiecesText(id) || "Empty") + "</small></button>";
     // "Edict:" so it's clear what the window is for (the user, #290)
-    showCampaignWindow("Edict: Requisition Ships", "<p class=\"mb-2\">Place <b>2 fresh Imperial ships</b> in " + (empire ? "an Empire-controlled system" : "one of your starports (there are no Empire-controlled systems)") + ". Where do they go?</p>"
+    const left = Math.min(2, getImperialSupply());
+    showCampaignWindow("Edict: Requisition Ships", "<p class=\"mb-2\">Place <b>" + left + " fresh Imperial ship" + (left == 1 ? "</b> (the last one)" : "s</b>") + " in " + (empire ? "an Empire-controlled system" : "one of your starports (there are no Empire-controlled systems)") + ". Where do they go?</p>"
         + "<div class=\"d-grid gap-2\">" + places.map(option).join("") + "</div>", player, true);
 }
 
 function placeRequisition(id) {
     const imperial = getImperial(id);
-    setImperial(id, imperial.fresh + 2, imperial.damaged);
-    imperialShipsPlaced(2, "Requisition Ships");
+    const count = Math.min(2, getImperialSupply());
+    setImperial(id, imperial.fresh + count, imperial.damaged);
+    imperialShipsPlaced(count, "Requisition Ships");
     players.forEach(syncPanelFromBoard);
     SaveAllSettings();
-    showMessageToast(policyNames[campaign.policy], "Player " + campaign.firstRegent + " places 2 fresh Imperial ships at " + getSystemName(id));
+    showMessageToast(policyNames[campaign.policy], "Player " + campaign.firstRegent + " places " + count + " fresh Imperial ship" + (count == 1 ? "" : "s") + " at " + getSystemName(id));
     afterGovern();
 }

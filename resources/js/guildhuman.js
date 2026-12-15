@@ -84,6 +84,11 @@ function getHumanGuildBlock(player, kind) {
         if (getHighestInHand(player) == null) { return "no card in your hand"; }
         return getSpyRivals(player).length == 0 ? "no Rival has a card in hand" : null;
     }
+    if (kind == "recover") {
+        // The app knows every Guild card discarded (#304): none yet, or nowhere to attach it
+        if (getRecoverTop() == null) { return "no Guild card in the Court discard pile"; }
+        return isMarketKnown() && getRecoverTargets().length == 0 ? "no Court card without agents" : null;
+    }
     if (kind == "bargain") {
         if (!isMarketKnown()) { return "the Court isn't entered in the app"; }
         return getBargainChoices(player).length == 0 ? "no Court card a Rival could secure" : null;

@@ -54,8 +54,10 @@ function getFatePlaces(player, kind) {
             if (player.preparedThisTurn) { return []; }
             return getSystemIds().filter(id => controls(id) && has(id, ["hammer"])).map(id => place({ kind: "fate:break", system: id }, "Everyone Provokes " + preludeResourceNames[getPlanetResource(id)] + " Outrage; every building there is destroyed"));
         case "spawn":
+            if (!canPlaceBlight()) { return []; }
             return getSystemIds().filter(id => controls(id) && getBlight(id).fresh > 0).map(id => place({ kind: "fate:spawn", system: id }, "Damage a fresh Blight, place a damaged one"));
         case "seed": {
+            if (!canPlaceBlight()) { return []; }
             const cluster = player.fateSeedRoll || (player.fateSeedRoll = Math.floor(Math.random() * 6) + 1);
             return getSystemIds().filter(id => getCluster(id) == cluster && getBlight(id).fresh + getBlight(id).damaged == 0).map(id => place({ kind: "fate:seed", system: id, roll: cluster }, "Rolled " + cluster + ": no Blight here"));
         }

@@ -466,13 +466,13 @@ function choosePilgrimage(playerNumber, resource) {
 // Blight Purge (348)
 
 function getBlightTrophyCounts() {
-    return players.map(player => getCampaignPlayer(player).blightTrophies || 0);
+    return players.map(getBlightTrophies);
 }
 
 function getBlightStepsHtml(prefix) {
     // The steppers from the mock-up: each player's Blight Trophies, the last counts entered to start
     return "<span class=\"dealsteps\" data-blightsteps=\"" + prefix + "\">" + players.map(player => {
-        const value = getCampaignPlayer(player).blightTrophies || 0;
+        const value = getBlightTrophies(player);
         return "<span class=\"dealstep" + (value > 0 ? " on" : "") + "\"><small>" + getPlayerTag(player) + "</small>"
             + "<button class=\"btn resourcebutton resourceminus\" type=\"button\" id=\"" + prefix + "Minus_" + player.number + "\" onclick=\"stepBlightTrophies(this, -1)\" aria-label=\"One fewer\"><i class=\"bi bi-dash-lg\"></i></button>"
             + "<b data-blight=\"" + player.number + "\">" + value + "</b>"
@@ -671,7 +671,7 @@ registerCampaignHook("voxUsable", (player, card) => {
         case 341: return getBotGolemPick(player) != null;
         case 344: return getHighestFaithful(discardPile) != null;
         case 345: return getPilgrimageOptions(player).some(option => option.value > 0);
-        case 348: return (getCampaignPlayer(player).blightTrophies || 0) > 0;
+        case 348: return getBlightTrophies(player) > 0;
         case 360: return getFeastDayOptions(player).length > 0;
         default: return undefined;
     }
@@ -748,7 +748,7 @@ function applyBlightPanic(player, cluster) {
     ids.forEach(id => setBlight(id, getBlight(id).fresh, 0));
     if (count > 0) {
         adjustCounter(player, "trophies", count);
-        getCampaignPlayer(player).blightTrophies = (getCampaignPlayer(player).blightTrophies || 0) + count;
+        noteBlightTrophies(player, count);
     }
     players.forEach(syncPanelFromBoard);
     SaveAllSettings();

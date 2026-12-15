@@ -532,7 +532,7 @@ function canBuildFromBoard(player, intent) {
     if (intent == null) { return false; }
     if (intent.build == "ship") { return getBoardBuildings(player.number, "starport").length > 0; }
     const slots = getBoardSlotResources(player);
-    if (intent.build == "starport" || intent.resources == null) { return slots.length > 0; }
+    if (intent.build == "starport" || intent.resources == null) { return slots.length > 0 && hasBuildingLeft(player, intent.build); }
     return slots.some(resource => intent.resources.includes(resource));
 }
 
@@ -1083,7 +1083,7 @@ function chooseBoardBuild(player) {
         const gateWhy = system != null && isGate(system) ? " A gate city counts as every city type in its cluster (Gate Stations): " + getCityTypes(system).map(resource => preludeResourceNames[resource]).join(", ") + "." : "";
         if (system != null) { return { system: system, kind: "city", resource: choice.resource, reason: choice.reason + gateWhy }; }
     }
-    if (choice.build == "starport" || (choice.build != "ship" && buildable.length > 0)) {
+    if (getStarportSupply(player) > 0 && (choice.build == "starport" || (choice.build != "ship" && buildable.length > 0))) {
         // A gate only with Gate Ports
         const system = buildable.filter(id => isPlanet(id) || getGateBuildKinds(id, player.number).includes("starport"))
             .sort((a, b) => mine(b) - mine(a) || getShips(b, player.number).fresh - getShips(a, player.number).fresh)[0];
@@ -1096,10 +1096,12 @@ function chooseBoardBuild(player) {
     if (starport != null) { return { system: starport, kind: "ship", reason: choice.reason }; }
     // It wanted a ship but can't build one: a starport or city where there's room, rather than
     // nothing (#247)
-    const room = buildable.filter(id => isPlanet(id) || getGateBuildKinds(id, player.number).length > 0).sort((a, b) => mine(b) - mine(a))[0];
+    // Only a building it has left: 5 cities and 5 starports each
+    const kindAt = id => !isPlanet(id) ? getGateBuildKinds(id, player.number)[0]
+        : hasBuildingLeft(player, "city") && (!hasCityOfType(player, getPlanetResource(id)) || !hasBuildingLeft(player, "starport")) ? "city" : hasBuildingLeft(player, "starport") ? "starport" : null;
+    const room = buildable.filter(id => kindAt(id) != null).sort((a, b) => mine(b) - mine(a))[0];
     if (room != null) {
-        const kind = isPlanet(room) ? (getUncoveredCities(player) < maxCities && !hasCityOfType(player, getPlanetResource(room)) ? "city" : "starport") : getGateBuildKinds(room, player.number)[0];
-        return { system: room, kind: kind, resource: isPlanet(room) ? getPlanetResource(room) : null, reason: "Nothing better to build" };
+        return { system: room, kind: kindAt(room), resource: isPlanet(room) ? getPlanetResource(room) : null, reason: "Nothing better to build" };
     }
     return null;
 }
@@ -1236,7 +1238,10 @@ function placeBoardPlan(player, plan) {
                 const system = getBattleSystem(player, targetNumber);
                 if (system != null) { where = { system: system, battle: targetNumber }; }
             } else if (step.action == "battle" && getSpecialTargetSystem(player) != null) {
-                where = { system: getSpecialTargetSystem(player), battle: player.campaignTarget.kind };
+                // Where its ships (or the Imperial ships it commands) still are, after the Moves before it (#304)
+                const places = getBattlePlacesFor(player, { campaignDefender: player.campaignTarget.kind });
+                const system = places.includes(getSpecialTargetSystem(player)) ? getSpecialTargetSystem(player) : places[0];
+                if (system != null) { where = { system: system, battle: player.campaignTarget.kind }; }
             } else if (step.action == "tax") {
                 // "Tax a Rival's fuel city" for the Anarchist
                 const resource = (step.text.match(/Tax (?:its|a Rival's) (\w+) city/) || [])[1];
@@ -1280,19 +1285,25 @@ function placeBoardPlan(player, plan) {
     });
     // A Move out of the battle's system comes after the Battle, so all its ships roll dice first, then
     // it moves out with what's left (#215)
-    const battle = plan.find(step => step.action == "battle" && step.where != null && step.where.system != null);
-    if (battle != null) {
-        const before = plan.slice(0, plan.indexOf(battle));
-        const late = before.filter(step => step.action == "move" && step.where != null && step.where.from == battle.where.system);
-        if (late.length > 0) {
-            const rest = plan.filter(step => !late.includes(step));
-            rest.splice(rest.indexOf(battle) + 1, 0, ...late);
-            late.forEach(step => { step.text = step.text.replace(/\)$/, ", after the Battle)"); });
-            return fillIdleSteps(player, rest);
-        }
-    }
-    // Steps with nowhere on the board take another action its card allows (#235)
-    return fillIdleSteps(player, plan);
+    // Steps with nowhere on the board take another action its card allows (#235), which can be a Battle
+    // too, so its Moves out come after that one as well (#304)
+    return putBattlesFirst(fillIdleSteps(player, putBattlesFirst(plan)));
+}
+
+function putBattlesFirst(plan) {
+    // Each Move out of a battle's system goes after that Battle, unless it takes ships to another one
+    const isPlaced = step => step.action == "battle" && step.where != null && step.where.system != null && !step.applied;
+    let ordered = plan.slice();
+    plan.filter(isPlaced).forEach(battle => {
+        const others = ordered.filter(step => isPlaced(step) && step.where.system != battle.where.system).map(step => step.where.system);
+        const late = ordered.slice(0, ordered.indexOf(battle)).filter(step => step.action == "move" && !step.applied && step.where != null && step.where.from == battle.where.system && !others.includes(step.where.to));
+        if (late.length == 0) { return; }
+        const rest = ordered.filter(step => !late.includes(step));
+        rest.splice(rest.indexOf(battle) + 1, 0, ...late);
+        late.filter(step => !/, after the Battle\)$/.test(step.text)).forEach(step => { step.text = step.text.replace(/\)$/, ", after the Battle)"); });
+        ordered = rest;
+    });
+    return ordered;
 }
 
 // #235 (the user): never skip an action its card could still take. A step with nowhere on the board
@@ -1378,8 +1389,14 @@ function fillIdleSteps(player, plan) {
         // A battle it can win where its ships already are
         // (A Battle step whose target can't be reached battles another Rival it can, keeping its reason)
         if (actions.includes("battle") || (step.action == "battle" && !avoids("battle"))) {
-            const rival = players.find(other => other !== player && typeof other.number == "number" && canFightNow(player, other));
-            const system = rival != null ? getBattleSystem(player, rival.number) : null;
+            // After its prelude's Moves, and those that take ships to its plan's other battles (#304)
+            const { rival, system } = withBoardCopy(() => {
+                getBotPreludeSpent(player).filter(offer => offer.where != null && offer.where.from != null && !offer.applied).forEach(offer => applyBoardStep(player, offer.where));
+                const battles = plan.filter(other => other !== step && other.action == "battle" && other.where != null).map(other => other.where.system);
+                plan.filter(other => other.action == "move" && !other.applied && other.where != null && battles.includes(other.where.to)).forEach(other => applyBoardStep(player, other.where));
+                const found = players.find(other => other !== player && typeof other.number == "number" && canFightNow(player, other));
+                return { rival: found, system: found != null ? getBattleSystem(player, found.number) : null };
+            });
             // Its reason kept only when it's about this Rival: a reason naming another one it couldn't
             // reach now is just the Battle, with this Rival's reason in the turn window (#274, the user)
             if (system != null) {
@@ -1762,7 +1779,7 @@ function applyBattleToBoard(losses) {
     for (let lost = 0; lost < losses.defenderBuildings; lost++) {
         const left = getBuildings(system, defender).sort((a, b) => b.damaged - a.damaged);
         const building = left.find(item => kinds[lost] == null || item.kind == kinds[lost]) || left[0];
-        if (building != null) { removeBuilding(system, defender, building.kind); }
+        if (building != null && removeBuilding(system, defender, building.kind) && building.kind == "starport") { battle.defender.starportsTrophy = (battle.defender.starportsTrophy || 0) + 1; }
     }
     // The defender's fresh and damaged ships, and damaged buildings, as the window says: a human
     // player's window has them too now (#194)
@@ -1869,6 +1886,35 @@ function getShipSupply(player) {
     // And any on The Dead Live, till they come back on the Twisted Passage (campaign/gatewraith.js)
     const dead = typeof getDeadLiveShips == "function" ? getDeadLiveShips(player.number) : 0;
     return Math.max(shipsPerPlayer - getLeaderScrappedShips(player) - (player.scrappedShips || 0) - getBoardShips(player.number) - (player.shipsTrophy || 0) - dead, 0);
+}
+
+// Each player has 5 starports (rulebook p.3): on the map, on its Flagship, or held as Rivals' Trophies,
+// and the rest in its supply
+const starportsPerPlayer = 5;
+
+function getStarportSupply(player) {
+    const flagship = typeof getFlagshipPieces == "function" ? getFlagshipPieces(player).filter(piece => piece.kind == "starport").length : 0;
+    return Math.max(starportsPerPlayer - getBoardBuildings(player.number, "starport").length - flagship - (player.starportsTrophy || 0), 0);
+}
+
+function hasBuildingLeft(player, kind) {
+    // Whether it has one left to build
+    return kind == "starport" ? getStarportSupply(player) > 0 : getUncoveredCities(player) < maxCities;
+}
+
+const imperialShipCount = 15;
+
+function getImperialSupply() {
+    // The Empire's ships left to place (campaign rulebook p.4: 15): not on the map or held as Trophies (#303)
+    if (typeof campaign == "undefined" || campaign == null) { return 0; }
+    const onMap = getSystemIds().reduce((total, id) => total + getImperial(id).fresh + getImperial(id).damaged, 0);
+    const dead = board.deadLive != null && board.deadLive.card != null ? board.deadLive.card.imperial || 0 : 0;
+    return Math.max(imperialShipCount - onMap - (campaign.imperialTrophies || 0) - dead, 0);
+}
+
+function noteImperialTrophies(count) {
+    // Imperial ships taken as Trophies: out of the supply till Warlord returns them
+    if (count > 0 && typeof campaign != "undefined" && campaign != null) { campaign.imperialTrophies = (campaign.imperialTrophies || 0) + count; }
 }
 
 function getBoardYesReason(ambition, action) {

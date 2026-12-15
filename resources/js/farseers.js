@@ -119,6 +119,8 @@ function confirmFarseersPrelude() {
     player.guildCards = player.guildCards.filter(number => number != farseersCard);
     showGuildCardsRow(player);
     createCardButtonsForHumanPlayer();
+    // It discards itself: a campaign objective can advance for it (campaignhooks.js, #304)
+    runCampaignHook("guildPreludeUsed", player, farseersCard, true);
     SaveAllSettings();
     showMessageToast("Player " + player.number, "Farseers: drew " + draws.map(getCardLabel).join(", "));
     closeFarseersWindow();

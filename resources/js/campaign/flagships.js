@@ -127,7 +127,9 @@ function chooseBotFlagshipBuild(player) {
     const pick = flagshipBuildOrder.find(([slot, part]) => getFlagshipSlotState(player, slot, part).ok);
     if (pick == null) { return null; }
     const [slot, part] = pick;
-    const kind = getFlagshipFreshStarports(player) < 2 ? "starport" : "city";
+    // One it has left: 5 cities and 5 starports each
+    const kind = (getFlagshipFreshStarports(player) < 2 ? ["starport", "city"] : ["city", "starport"]).find(item => hasBuildingLeft(player, item));
+    if (kind == null) { return null; }
     const name = flagshipSlots.find(item => item.key == slot).name;
     return { system: getFlagshipSystem(player), kind: "flagshipPiece", slot: slot, part: part, build: kind, damaged: getFlagshipSlotState(player, slot, part).damaged,
         text: "a " + kind + " as its " + name + " " + (part == "armor" ? "Armor" : "Upgrade") };

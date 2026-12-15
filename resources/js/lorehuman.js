@@ -40,12 +40,12 @@ function getHumanLorePlaces(player, kind) {
                 .map(city => ({ where: { kind: "nurture", system: city.system, resource: city.resource }, label: getSystemName(city.system), sub: "Gain 1 " + preludeResourceNames[city.resource] }));
         case "annex":
             return getSystemIds().filter(id => getController(id) == n).flatMap(id => getBuildings(id).filter(building => building.owner != n && building.owner != freeOwner)
-                .filter(building => building.kind != "city" || getUncoveredCities(player) < maxCities)
+                .filter(building => hasBuildingLeft(player, building.kind))
                 .map(building => ({ where: { kind: "annex", system: id, owner: building.owner, building: building.kind }, label: getSystemName(id), sub: "Player " + building.owner + "'s " + building.kind + " becomes yours" })));
         case "prune": {
             const toCity = getBoardBuildings(n, "starport").filter(port => isPlanet(port.system) && getUncoveredCities(player) < maxCities)
                 .map(port => ({ where: { kind: "prune", system: port.system }, label: getSystemName(port.system), sub: "Your starport becomes a city" }));
-            const toPort = getBoardBuildings(n, "city").filter(city => isPlanet(city.system))
+            const toPort = getBoardBuildings(n, "city").filter(city => isPlanet(city.system) && getStarportSupply(player) > 0)
                 .map(city => ({ where: { kind: "pruneCity", system: city.system }, label: getSystemName(city.system), sub: "Your city becomes a starport" }));
             return toCity.concat(toPort);
         }

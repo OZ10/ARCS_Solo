@@ -73,15 +73,19 @@ function applyLoomsCrisis(dice) {
     // Repair all Blight in the rolled cluster; 1 damaged Blight at each planet of the rolled symbol without Blight
     const repaired = getSystemIds().filter(id => getCluster(id) == dice.cluster && hasBlight(id) && getBlight(id).damaged > 0);
     repaired.forEach(id => setBlight(id, getBlight(id).fresh + getBlight(id).damaged, 0));
-    const placed = getSystemIds().filter(id => isPlanet(id) && id.endsWith(diceSymbolLetters[dice.symbol]) && !hasBlight(id));
-    placed.forEach(id => setBlight(id, 0, 1));
+    const bare = getSystemIds().filter(id => isPlanet(id) && id.endsWith(diceSymbolLetters[dice.symbol]) && !hasBlight(id));
+    // With the supply empty, from the player with the most Blight Trophies (empire.js)
+    const givers = [];
+    const placed = bare.filter(id => placeDamagedBlight(id, givers));
+    const given = givers.length > 0 ? getBlightGiversText(givers) : "";
+    const nowhere = bare.length > 0 ? "No Blight is left to place" : "Every planet of the rolled symbol has Blight already";
     // As steps with the systems as chips (the user's mock-up); a save from before keeps its words
     const blight = "<i class=\"bi bi-virus\"></i>";
     const chips = ids => "<div class=\"stepchips\">" + ids.map(getStepChip).join("") + "</div>";
     return { html: (repaired.length > 0 ? getStepLine(blight, "<b>Flip to fresh</b>:") + chips(repaired) : getStepLine(blight, "No damaged Blight in cluster " + dice.cluster + " to repair"))
-        + (placed.length > 0 ? getStepLine(blight, "<b>Place 1 damaged Blight</b> at:") + chips(placed) : getStepLine(blight, "Every planet of the rolled symbol has Blight already")),
+        + (placed.length > 0 ? getStepLine(blight, "<b>Place 1 damaged Blight</b> at:") + chips(placed) : getStepLine(blight, nowhere)) + (given != "" ? getStepLine(blight, given) : ""),
         text: (repaired.length > 0 ? "Repaired the Blight at " + repaired.map(getSystemName).join(", ") + "." : "No damaged Blight in cluster " + dice.cluster + " to repair.")
-        + " " + (placed.length > 0 ? "Placed 1 damaged Blight at " + placed.map(getSystemName).join(", ") + "." : "Every planet of the rolled symbol has Blight already.") };
+        + " " + (placed.length > 0 ? "Placed 1 damaged Blight at " + placed.map(getSystemName).join(", ") + "." : nowhere + ".") + (given != "" ? " " + given : "") };
 }
 
 // Diplomatic Fiasco (103)

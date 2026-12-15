@@ -231,17 +231,16 @@ function addLaterActBlight(symbolIndex) {
     // D. in each cluster, damaged Blight on the rolled-symbol planet if it has none, otherwise on each
     // planet there with no Blight. Returns { gates, planets } where it went
     const noShips = id => Object.keys(getSystem(id).ships).length == 0 && !hasImperialShips(id);
-    const addDamaged = id => { const blight = getBlight(id); setBlight(id, blight.fresh, blight.damaged + 1); };
     const gates = getSystemIds().filter(id => isGate(id) && !hasBlight(id) && noShips(id));
-    gates.forEach(addDamaged);
+    const placedGates = gates.filter(id => placeDamagedBlight(id));
     const letter = planetSymbolLetters[symbolIndex];
     const planets = [];
     getClustersInPlay().forEach(cluster => {
         const rolled = cluster + letter;
         const targets = !hasBlight(rolled) ? [rolled] : planetLetters.map(other => cluster + other).filter(id => !hasBlight(id));
-        targets.forEach(id => { addDamaged(id); planets.push(id); });
+        targets.forEach(id => { if (placeDamagedBlight(id)) { planets.push(id); } });
     });
-    return { gates: gates, planets: planets };
+    return { gates: placedGates, planets: planets };
 }
 
 function applyFateSetupsToBoard(act) {

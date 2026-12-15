@@ -423,10 +423,12 @@ function confirmScoring() {
 
         // Cities held as Trophies go back on their owners' boards, which can cover slots again
         if (resource == "trophies") {
+            if (typeof campaign != "undefined" && campaign != null) { campaign.imperialTrophies = 0; if (typeof returnBlightTrophies == "function") { returnBlightTrophies(kept); } }
             players.forEach(player => {
                 player.citiesAsTrophies = 0;
                 // And ships to their owners' supplies (#160)
                 player.shipsTrophy = 0;
+                player.starportsTrophy = 0;
                 const overCapacity = getOverCapacityAdvice(player);
                 if (overCapacity != null) { returned.push("Player " + player.number + ": " + overCapacity); }
             });

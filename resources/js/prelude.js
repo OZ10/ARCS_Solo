@@ -362,6 +362,8 @@ function getPreludeOffers(player) {
         : (chasingWarlord ? "It's chasing Warlord" : null);
     const guild = getPlayerGuildCards(player);
     const holds = number => guild.some(card => card.number == number);
+    // In a campaign, its Fate can want a Guild card's Prelude used because it discards itself (#304)
+    const discardPays = runCampaignHook("discardPays", player) === true;
 
     // What's left to spend, as offers are added
     let available = {};
@@ -501,12 +503,15 @@ function getPreludeOffers(player) {
         // The board's useful Moves, one after another, never back the way it came: to its battle, a
         // city to defend or take, or a planet to build on. Decided, and exactly where (#197). One
         // Fuel for each the card can't cover, so a Copy or Pivot can move and still act (#203)
+        const battleAt = !play.actions.includes("battle") ? null : getSpecialTargetSystem(player) || (targetNumber != null ? getBattleSystem(player, targetNumber) : null);
         const moves = afterOffers(() => {
             const list = [];
             const movedFrom = offers.filter(offer => offer.where != null && offer.where.from != null).map(offer => offer.where.from);
             while (list.length < preludeMost.moves) {
                 const where = chooseBoardMove(player, targetNumber, getNewCityResource(player), movedFrom);
                 if (where == null) { break; }
+                // Not its ships out of the battle its card is about to fight (#304), unless it's vital
+                if (where.from == battleAt && !isVitalMove(where)) { break; }
                 list.push(where);
                 movedFrom.push(where.from);
                 applyBoardStep(player, where);
@@ -619,12 +624,12 @@ function getPreludeOffers(player) {
         const toDeclare = ["tycoon", "tyrant", "warlord", "keeper", "empath"].find(ambition => holdsAmbitionCard(player, ambition)
             && getAmbitionPlacePoints(player, ambition, ambitionResources[ambition](player)) == 2);
         // Only when it knows it's worth it: no guess left to the player (#197)
-        if (toDeclare != null) { discard(getCourtCard(16), "seize the initiative", { seize: true, decided: true, why: "Leading next turn suits its plans." }); }
+        if (toDeclare != null || discardPays) { discard(getCourtCard(16), "seize the initiative", { seize: true, decided: true, why: "Leading next turn suits its plans." }); }
     }
 
     // Ships: a ship in each gate, or 3 ships in the system it controls with most of its ships, when
     // keen to battle. Decided, and put on the board (#197). Only one of these a turn
-    if (keenToBattle) {
+    if (keenToBattle || discardPays) {
         // Its own ships first; Rogue Admirals' are Imperial ships, which join its battles (#297)
         const shipCard = guild.find(card => card.placesShips && card.number != 8) || guild.find(card => card.placesImperial);
         const controlled = getControlledSystems(player.number).sort((a, b) => getShips(b, player.number).fresh - getShips(a, player.number).fresh)[0];
@@ -632,11 +637,12 @@ function getPreludeOffers(player) {
         const supply = getShipSupply(player);
         const gates = holds(8) ? chooseGateShips(player) : [];
         const count = shipCard != null ? getGuildShipCount(player, shipCard) : 0;
-        if (gates.length >= 2) {
+        const fewest = discardPays ? 1 : 2;
+        if (gates.length >= fewest) {
             const all = gates.length == getSystemIds().filter(isGate).length;
-            discard(getCourtCard(8), all ? "place 1 ship in each gate" : "place 1 ship in each of " + gates.length + " gates: " + gates.map(getSystemName).join(", ") + " (it only has " + supply + " ships left)",
+            discard(getCourtCard(8), all ? "place 1 ship in each gate" : "place 1 ship in " + (gates.length == 1 ? "1 gate: " : "each of " + gates.length + " gates: ") + gates.map(getSystemName).join(", ") + " (it only has " + supply + " ships left)",
                 { decided: true, why: "It's keen to battle: more ships across the map.", where: { kind: "gateShips", gates: gates } });
-        } else if (shipCard != null && controlled != null && count >= 2) {
+        } else if (shipCard != null && controlled != null && count >= fewest) {
             const imperial = !!shipCard.placesImperial;
             discard(shipCard, "place " + count + " " + (imperial ? "Imperial " : "") + "ships at " + getSystemName(controlled) + (count < 3 ? " (all it has left)" : ""), { decided: true, why: "It's keen to battle: " + count + " more ships where it's strongest.", where: { kind: "placeShips", system: controlled, count: count, imperial: imperial || undefined } });
         }
@@ -646,7 +652,7 @@ function getPreludeOffers(player) {
     // Arms Interest fills them with Weapons when chasing Warlord, only from the supply (it can't steal)
     const interest = guild.find(card => isInterestCard(card) && (interestSteals(card) || getResourceSupply(card.resource) > 0));
     const interestAmbition = interest != null && interest.resource == "weapons" ? "warlord" : "tycoon";
-    if (interest != null && getEmptySlots(player) > 0 && isAmbitionInPlay(interestAmbition) && isChasingAmbition(player, interestAmbition)) {
+    if (interest != null && getEmptySlots(player) > 0 && (discardPays || (isAmbitionInPlay(interestAmbition) && isChasingAmbition(player, interestAmbition)))) {
         const emptySlots = getEmptySlots(player);
         const amount = interestSteals(interest) ? emptySlots : Math.min(emptySlots, getResourceSupply(interest.resource));
         discard(interest, "gain " + amount + " " + preludeResourceNames[interest.resource] + (amount == emptySlots ? ", filling its empty resource slots" : ", all the supply has"), { gains: { [interest.resource]: amount },
@@ -656,12 +662,14 @@ function getPreludeOffers(player) {
     // Elder Broker: a material, fuel and weapon, when it can spare the card's relic icon. Only those
     // left in the supply, and only with room for all of them, at least 2 (#273: it gained 3 with 2
     // empty slots, and a Fuel the supply didn't have)
-    const brokerGains = ["materials", "fuel", "weapons"].filter(resource => getResourceSupply(resource) > 0);
-    if (holds(23) && canSpareResource(player, "relics") && brokerGains.length >= 2 && getEmptySlots(player) >= brokerGains.length) {
+    const brokerSupply = ["materials", "fuel", "weapons"].filter(resource => getResourceSupply(resource) > 0);
+    // When the discard itself pays: as many as it has room for, the ones it needs first
+    const brokerGains = discardPays ? brokerSupply.slice().sort((a, b) => getResourceNeed(player, b) - getResourceNeed(player, a)).slice(0, getEmptySlots(player)) : brokerSupply;
+    if (holds(23) && brokerGains.length >= (discardPays ? 1 : 2) && getEmptySlots(player) >= brokerGains.length && (discardPays || canSpareResource(player, "relics"))) {
         const names = brokerGains.map(resource => "1 " + preludeResourceNames[resource]);
-        discard(getCourtCard(23), "gain " + names.slice(0, -1).join(", ") + " and " + names[names.length - 1], { gains: Object.fromEntries(brokerGains.map(resource => [resource, 1])),
+        discard(getCourtCard(23), "gain " + (names.length > 1 ? names.slice(0, -1).join(", ") + " and " : "") + names[names.length - 1], { gains: Object.fromEntries(brokerGains.map(resource => [resource, 1])),
             decided: true, why: "It can spare the card's Relic, and has " + getEmptySlots(player) + " empty resource slots"
-                + (brokerGains.length < 3 ? " (the supply has no " + ["materials", "fuel", "weapons"].filter(resource => !brokerGains.includes(resource)).map(resource => preludeResourceNames[resource]).join(" or ") + " left)" : "") + "." });
+                + (brokerSupply.length < 3 ? " (the supply has no " + ["materials", "fuel", "weapons"].filter(resource => !brokerSupply.includes(resource)).map(resource => preludeResourceNames[resource]).join(" or ") + " left)" : "") + "." });
     }
 
     // Relic Fence (kept): swap a spare resource for a relic, when chasing Keeper
@@ -678,7 +686,9 @@ function getPreludeOffers(player) {
     // Silver-Tongues: steal a Guild card or resource. Decided when a Rival holds a resource it's
     // chasing an ambition with
     if (holds(20)) {
-        const chased = preludeResources.filter(resource => getResourceNeed(player, resource) == 2);
+        // (Any resource when the discard itself pays, the ones it needs first)
+        const needed = preludeResources.filter(resource => getResourceNeed(player, resource) == 2);
+        const chased = discardPays && !players.some(other => other !== player && needed.some(resource => other[resource + "Value"] > 0)) ? preludeResources : needed;
         const target = players.filter(other => other !== player).flatMap(other => chased.map(resource => ({ other: other, resource: resource, count: other[resource + "Value"] })))
             // The leader first, unless another Rival holds clearly more (#200)
             .filter(option => option.count > 0).sort((a, b) => (b.count + (b.other === getLeader(player) ? 1.5 : 0)) - (a.count + (a.other === getLeader(player) ? 1.5 : 0)))[0];
@@ -702,7 +712,7 @@ function getPreludeOffers(player) {
     // Farseers: discards itself and any cards from its hand, and draws as many from the bottom
     // of the discard pile. Those cards are unknown, so it only swaps its low cards
     const bottom = getDiscardedCards();
-    if (holds(17) && bottom.length > 0 && wants(preludeChance.farseers)) {
+    if (holds(17) && bottom.length > 0 && (discardPays || wants(preludeChance.farseers))) {
         const discards = getUnplayedCards(player.cards).filter(card => card.number <= farseersLowCard).slice(0, bottom.length - 1).map(getCardFullName);
         const draws = discards.length + 1;
         discard(getCourtCard(17), "draw " + draws + " from the bottom of the discard pile", { label: ["Discard Farseers"].concat(discards).join(" and "), farseers: { discards: discards, draws: draws } });
@@ -713,7 +723,7 @@ function getPreludeOffers(player) {
     guild.filter(card => card.holdsSupply != null).forEach(card => {
         const rival = players.filter(other => other !== player && other[card.holdsSupply + "Value"] > 0)
             .sort((a, b) => b[card.holdsSupply + "Value"] - a[card.holdsSupply + "Value"])[0];
-        if (rival != null && getEmptySlots(player) > 0 && isAmbitionInPlay("tycoon") && isChasingAmbition(player, "tycoon") && wants(preludeChance.cartelSteal)) {
+        if (rival != null && getEmptySlots(player) > 0 && (discardPays || (isAmbitionInPlay("tycoon") && isChasingAmbition(player, "tycoon") && wants(preludeChance.cartelSteal)))) {
             // The app takes it off their panel too (applyPrelude)
             discard(card, "steal 1 " + preludeResourceNames[card.holdsSupply] + " from Player " + rival.number, { gains: { [card.holdsSupply]: 1 }, stealFrom: { player: rival.number, resource: card.holdsSupply, count: 1 } });
         }
@@ -1249,7 +1259,8 @@ function useGuildPrelude(number) {
     showGuildCardsRow(player);
     player.preludeSpent = getPreludeSpent(player).concat(use);
     // A campaign objective can advance for it (campaignhooks.js)
-    runCampaignHook("guildPreludeUsed", player, number, !use.kept);
+    // (A Union card discards itself too, when the round ends: #304, the user)
+    runCampaignHook("guildPreludeUsed", player, number, !use.kept || (use.union != null && !use.union.returns));
     if (use.gains != null) { showSlotAdvice(player, Object.keys(use.gains)); }
     SaveAllSettings();
     renderTurn(player);
@@ -1261,6 +1272,8 @@ function placeGuildShipsOnBoard(player, id, count, imperial) {
     // Its own ships, or Imperial ones (Rogue Admirals, #297), which count for the Admiral's objective
     if (count <= 0) { return; }
     if (!imperial) { addShips(id, player.number, count); return; }
+    // No more than the Empire has left (#303)
+    count = Math.min(count, getImperialSupply());
     const there = getImperial(id);
     setImperial(id, there.fresh + count, there.damaged);
     if (typeof imperialShipsPlaced == "function") { imperialShipsPlaced(count, getCourtCard(318).name); }
@@ -1271,8 +1284,8 @@ function getGuildShipSystems(player) {
 }
 
 function getGuildShipCount(player, card) {
-    // Imperial ships (Rogue Admirals, #297) don't come from its supply
-    return card.placesImperial ? 3 : Math.min(3, getShipSupply(player));
+    // Imperial ships (Rogue Admirals, #297) come from the Empire's supply, not its own
+    return Math.min(3, card.placesImperial ? getImperialSupply() : getShipSupply(player));
 }
 
 function showGuildShipsWindow(player, number) {
@@ -1281,7 +1294,7 @@ function showGuildShipsWindow(player, number) {
     const kind = card.placesImperial ? " Imperial ship" : " ship";
     const places = sortSystemsInMapOrder(getGuildShipSystems(player));
     showLeaderWindow(player, card.name, "<div class=\"small text-secondary mb-2\">" + card.name + " &middot; your prelude, discarding the card</div>"
-        + "<p class=\"mb-2\">Place " + count + kind + (count == 1 ? "" : "s") + " in a system you control:" + (count < 3 ? " <span class=\"text-secondary\">(only " + count + " left in your supply)</span>" : "") + "</p><div class=\"d-grid gap-2 mb-2\">"
+        + "<p class=\"mb-2\">Place " + count + kind + (count == 1 ? "" : "s") + " in a system you control:" + (count < 3 ? " <span class=\"text-secondary\">(only " + count + " left in " + (card.placesImperial ? "the" : "your") + " supply)</span>" : "") + "</p><div class=\"d-grid gap-2 mb-2\">"
         + places.map(id => getOptionButton(getSystemName(id), tagPlayerNames(getPiecesText(id)), "placeGuildShips(" + number + ", '" + id + "')", "guildShips_" + id, id)).join("") + "</div>"
         + "<button type=\"button\" class=\"btn btn-link w-100\" onclick=\"closeLeaderWindow()\">Don't</button>");
 }
@@ -1627,6 +1640,8 @@ function undoPrelude(index) {
         });
         if (spent.placed != null) { syncPanelFromBoard(player); }
         showGuildCardsRow(player);
+        // A campaign objective that advanced for it goes back (campaignhooks.js, #304)
+        runCampaignHook("guildPreludeUndone", player, spent.guild);
     }
     player.preludeSpent = getPreludeSpent(player).filter((other, at) => at != index);
     SaveAllSettings();

@@ -93,8 +93,10 @@ function getDealHolding(player, key, other = null) {
 function getDealMost(player, key, other = null) {
     // Not your last ship, starport or city (rulebook p.17)
     const held = getDealHolding(player, key, other);
+    if (key == "ship" && other != null) { return Math.max(Math.min(held - 1, getShipSupply(other)), 0); }
+    if (key == "starport" && other != null) { return Math.max(Math.min(held - 1, getStarportSupply(other)), 0); }
     if (key == "ship" || key == "starport") { return Math.max(held - 1, 0); }
-    if (cityCounters.includes(key)) { return Math.min(held, Math.max(getCityCount(player) - 1, 0)); }
+    if (cityCounters.includes(key)) { return Math.max(Math.min(held, getCityCount(player) - 1, other != null ? maxCities - getUncoveredCities(other) : held), 0); }
     return held;
 }
 
@@ -297,7 +299,7 @@ function findCounterOffer(deal, gap) {
     const { bot, human } = deal;
     // Not anything it's giving you in this deal (#177)
     const options = dealCounters.concat(["promise", "ship"]).filter(key => !((deal.want[key] || 0) > 0) && !((deal.want["league:" + key] || 0) > 0) && !needsMonopolyConsent(key, human, bot))
-        .map(key => ({ key: key, left: getDealMost(human, key) - (deal.give[key] || 0), value: getDealPartValue(bot, key, 1, true, human) }))
+        .map(key => ({ key: key, left: getDealMost(human, key, bot) - (deal.give[key] || 0), value: getDealPartValue(bot, key, 1, true, human) }))
         .filter(option => option.left > 0 && option.value > 0);
     // One item that covers it, the smallest
     const single = options.filter(option => option.value >= gap).sort((a, b) => a.value - b.value)[0];
@@ -858,7 +860,8 @@ function cedeOnBoard(from, to, kind, system = null) {
     // The system used, or null if there's none
     if (kind == "ship") {
         const at = system || getSystemsWithShips(from.number).sort((a, b) => Number(hasLoyalPiece(b, to.number)) - Number(hasLoyalPiece(a, to.number)))[0];
-        if (at == null || getBoardShips(from.number) <= 1) { return null; }
+        // The other player's ship replaces it, if they have one left (#303)
+        if (at == null || getBoardShips(from.number) <= 1 || getShipSupply(to) == 0) { return null; }
         const damaged = getShips(at, from.number).fresh == 0;
         removeShips(at, from.number, 1, damaged);
         addShips(at, to.number, 1, damaged);
@@ -867,7 +870,7 @@ function cedeOnBoard(from, to, kind, system = null) {
     }
     const resource = kind.startsWith("cities") ? kind.replace(/^cities/, "").toLowerCase() : null;
     const type = resource != null ? "city" : kind;
-    if (getBoardBuildings(from.number, type).length <= 1) { return null; }
+    if (getBoardBuildings(from.number, type).length <= 1 || !hasBuildingLeft(to, type)) { return null; }
     const building = getBoardBuildings(from.number, type).find(item => (system == null || item.system == system)
         && (resource == null || getCityTypes(item.system).includes(resource)) && getShips(item.system, from.number).fresh + getShips(item.system, from.number).damaged == 0);
     if (building == null) { return null; }
@@ -1155,11 +1158,12 @@ function getForceOptions(caller, rival) {
     // Cede Control: a building of theirs with none of their ships there, not their last; or a ship
     ["city", "starport"].forEach(kind => {
         const pieces = getBoardBuildings(rival.number, kind);
-        if (pieces.length <= 1) { return; }
+        // The caller's own piece replaces it, if they have one left
+        if (pieces.length <= 1 || !hasBuildingLeft(caller, kind)) { return; }
         pieces.filter(piece => getShips(piece.system, rival.number).fresh + getShips(piece.system, rival.number).damaged == 0)
             .forEach(piece => add("Other Negotiation actions", "cede:" + kind + ":" + piece.system, "Cede Control: their " + kind + " at " + getSystemShortName(piece.system), "it becomes yours", 1));
     });
-    if (getBoardShips(rival.number) > 1) { add("Other Negotiation actions", "cede:ship", "Cede Control: 1 of their ships", "where you have pieces, if possible", 1); }
+    if (getBoardShips(rival.number) > 1 && getShipSupply(caller) > 0) { add("Other Negotiation actions", "cede:ship", "Cede Control: 1 of their ships", "where you have pieces, if possible", 1); }
     const agentsLeft = getAgentsLeft(caller);
     if (isMarketKnown() && (agentsLeft == null || agentsLeft > 0)) {
         courtMarket.filter(entry => (entry.agents || {})[rival.number] > 0 && entry.number != councilNumber && getCourtCard(entry.number) != null)

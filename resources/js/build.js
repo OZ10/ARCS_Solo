@@ -21,7 +21,7 @@ function getStarportTarget() {
 }
 
 function wantsStarport(player) {
-    return (player.starportsValue || 0) < getStarportTarget();
+    return (player.starportsValue || 0) < getStarportTarget() && getStarportSupply(player) > 0;
 }
 
 function getStarportReason(player) {
@@ -46,7 +46,7 @@ function getBuildIntent(player) {
         return { build: "city", resources: wanted.length > 0 ? wanted : missing };
     }
     if (wantsStarport(player)) { return { build: "starport" }; }
-    if (player.shipsBoardValue < getShipTarget(player)) { return { build: (player.starportsValue || 0) > 0 ? "ship" : "starport" }; }
+    if (player.shipsBoardValue < getShipTarget(player)) { return { build: (player.starportsValue || 0) > 0 || getStarportSupply(player) == 0 ? "ship" : "starport" }; }
     if (citiesLeft && isNearCityBonus(player)) { return { build: "city", resources: null }; }
     return null;
 }
@@ -67,6 +67,7 @@ function getBuildChoice(player, slotResources) {
     // systems where it has a piece ([] if there are none). Returns { build, resource, reason }
     // with build "city", "starport", "ship" or "shipOrStarport" (the player decides)
     const citiesLeft = getUncoveredCities(player) < maxCities;
+    const starportsLeft = getStarportSupply(player) > 0;
 
     // A city on a resource it has no city on yet, so it can tax it. A resource for an
     // ambition it's chasing comes first, then one that could still be declared
@@ -91,7 +92,7 @@ function getBuildChoice(player, slotResources) {
 
     // Below its ratio of ships to buildings: a ship, or a starport to build them at if it has none (#125)
     if (player.shipsBoardValue < getShipTarget(player)) {
-        if ((player.starportsValue || 0) > 0 || slotResources.length == 0) { return { build: "ship", reason: getShipRatioReason(player) }; }
+        if ((player.starportsValue || 0) > 0 || slotResources.length == 0 || !starportsLeft) { return { build: "ship", reason: getShipRatioReason(player) }; }
         return { build: "starport", reason: "It wants more ships, and needs a starport to build them at." };
     }
 
@@ -113,9 +114,10 @@ function getBuildChoice(player, slotResources) {
             if (getEmptySlots(player) == 0 && cities < 3) {
                 return { build: "city", resource: resource, reason: "It has no empty resource slots, and another city opens one." };
             }
-            return { build: "starport", reason: "It already has a city there, so a starport lets it build ships here instead." };
+            if (starportsLeft) { return { build: "starport", reason: "It already has a city there, so a starport lets it build ships here instead." }; }
         }
-        return { build: "starport", reason: "All its cities are built." };
+        else if (starportsLeft) { return { build: "starport", reason: "All its cities are built." }; }
+        return { build: "ship", reason: citiesLeft ? "All its starports are built." : "All its cities and starports are built." };
     }
 
     return { build: "ship", reason: "There's nowhere it needs a building." };

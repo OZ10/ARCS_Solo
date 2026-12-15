@@ -236,7 +236,7 @@ function getFateBoardOffer(player, kind, can) {
         case "spawn": {
             // The Blight Speaker's Spawn: damage a fresh Blight it controls to place a damaged one there,
             // where its ships are (Blight in systems with its ships counts for its objective)
-            const systems = getSystemIds().filter(id => controls(id) && getBlight(id).fresh > 0);
+            const systems = canPlaceBlight() ? getSystemIds().filter(id => controls(id) && getBlight(id).fresh > 0) : [];
             const system = best(systems, id => fresh(id));
             return system == null ? null : { where: { kind: "fate:spawn", system: system }, text: "damage a fresh Blight at " + getSystemName(system) + " to place a damaged Blight there (Spawn)",
                 why: "Spread the Spores: each Blight placed advances its objective 1." };
@@ -245,7 +245,7 @@ function getFateBoardOffer(player, kind, can) {
             // The Naturalist's Seed: the app rolls the number die; a damaged Blight in a system with none in
             // that cluster, one it controls first
             const cluster = Math.floor(Math.random() * 6) + 1;
-            const systems = getSystemIds().filter(id => getCluster(id) == cluster && getBlight(id).fresh + getBlight(id).damaged == 0);
+            const systems = canPlaceBlight() ? getSystemIds().filter(id => getCluster(id) == cluster && getBlight(id).fresh + getBlight(id).damaged == 0) : [];
             const system = best(systems, id => (controls(id) ? 2 : 0) + fresh(id) / 10);
             return system == null ? null : { where: { kind: "fate:seed", system: system, roll: cluster }, text: "rolled " + cluster + ": place a damaged Blight at " + getSystemName(system) + " (Seed)",
                 why: "Live in the Garden: systems it controls with Blight count for it." };
@@ -312,7 +312,7 @@ function applyFateBoardStep(player, where) {
         case "fate:bunker": addToken(system, "bunker", n); captureForBunker(player, where.rival); break;
         case "fate:fragment": {
             removeToken(system, "hammerFragment");
-            addShips(system, n, 1);
+            if (getShipSupply(player) > 0) { addShips(system, n, 1); }
             player.hammerFragments = (player.hammerFragments || 0) + 1;
             advanceObjective(player, 1, "took a Hammer Fragment (Repair the Planet Hammer)");
             if (player.hammerFragments >= 6) { showMessageToast("Player " + n, "All 6 Hammer Fragments: it takes the Planet Hammer. Warn everyone, and flip Hammer Fragments."); }
@@ -331,11 +331,11 @@ function applyFateBoardStep(player, where) {
         }
         case "fate:spawn": {
             const blight = getBlight(system);
-            setBlight(system, blight.fresh - 1, blight.damaged + 2);
-            advanceObjective(player, 1, "placed Blight with Spore Ships (Spread the Spores)");
+            setBlight(system, blight.fresh - 1, blight.damaged + 1);
+            if (placeDamagedBlight(system)) { advanceObjective(player, 1, "placed Blight with Spore Ships (Spread the Spores)"); }
             break;
         }
-        case "fate:seed": { const blight = getBlight(system); setBlight(system, blight.fresh, blight.damaged + 1); break; }
+        case "fate:seed": placeDamagedBlight(system); break;
         case "fate:revolt": {
             players.filter(other => other !== player).forEach(other => { const ships = getShips(system, other.number); if (ships.damaged > 0) { setShips(system, other.number, ships.fresh, 0); noteDestroyedShips(other.number, { before: ships, after: { fresh: ships.fresh, damaged: 0 } }); syncPanelFromBoard(other); } });
             const imperial = { ...getImperial(system) }; setImperial(system, imperial.fresh, 0);

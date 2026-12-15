@@ -457,7 +457,8 @@ function getBotFoundries(holder) {
     // From the board (#259): one at each starport with its ship there. The Admiral, a Regent winning an
     // ambition, replaces all it can, as each Imperial ship placed advances its objective (Prove Yourself
     // as a New Admiral); otherwise it keeps at least 3 ships of its own
-    const eligible = getFoundrySystems(holder).length;
+    // No more than the Empire has left (#303)
+    const eligible = Math.min(getFoundrySystems(holder).length, getImperialSupply());
     if (campaign.act == 1 && hasFate(holder, 7) && isRegent(holder) && isWinningAnAmbition(holder)) { return eligible; }
     return Math.min(eligible, Math.max(holder.shipsBoardValue - 3, 0));
 }
@@ -472,7 +473,7 @@ function showFoundries(holder) {
         const row = id => { const ships = getShips(id, holder.number).fresh;
             return "<label class=\"setstep\"><input class=\"form-check-input\" type=\"checkbox\" id=\"foundry-" + id + "\" data-system=\"" + id + "\" checked onchange=\"updateFoundriesButton()\"><span>" + name(id)
                 + "<small>" + ships + " of your ship" + (ships == 1 ? "" : "s") + " there: 1 becomes a fresh Imperial ship</small></span></label>"; };
-        body = "<p class=\"mb-2\">You hold Imperial Officers: at each of your Loyal starports, you may replace 1 of your ships there with an Imperial ship." + (eligible.length > 0 ? " Tick where:" : "") + "</p>"
+        body = "<p class=\"mb-2\">You hold Imperial Officers: at each of your Loyal starports, you may replace 1 of your ships there with an Imperial ship." + (eligible.length > getImperialSupply() ? " The Empire has only <b>" + getImperialSupply() + "</b> left." : "") + (eligible.length > 0 ? " Tick where:" : "") + "</p>"
             + eligible.map(row).join("")
             + (empty.length > 0 ? "<p class=\"small text-secondary mb-0 mt-1\">Your starport" + (empty.length == 1 ? "" : "s") + " at " + empty.map(name).join(", ") + (empty.length == 1 ? " has" : " have") + " none of your ships there.</p>" : "");
     } else {
@@ -501,13 +502,14 @@ function updateFoundriesButton() {
     const button = document.getElementById("foundriesButton");
     if (button == null) { return; }
     const count = getTickedFoundries().length;
-    button.textContent = count == 0 ? "Replace none" : "Replace " + count + " ship" + (count == 1 ? "" : "s");
+    button.disabled = count > getImperialSupply();
+    button.textContent = button.disabled ? "Only " + getImperialSupply() + " Imperial ship" + (getImperialSupply() == 1 ? "" : "s") + " left" : count == 0 ? "Replace none" : "Replace " + count + " ship" + (count == 1 ? "" : "s");
 }
 
 function applyFoundries(playerNumber) {
     const holder = getPlayer(playerNumber);
     // On the board (#259): 1 of its ships at each starport becomes a fresh Imperial ship
-    const where = holder.isHuman ? getTickedFoundries() : getFoundrySystems(holder).slice(0, getBotFoundries(holder));
+    const where = holder.isHuman ? getTickedFoundries().slice(0, getImperialSupply()) : getFoundrySystems(holder).slice(0, getBotFoundries(holder));
     if (where.length > 0) {
         where.forEach(id => { removeShips(id, holder.number, 1); const imperial = getImperial(id); setImperial(id, imperial.fresh + 1, imperial.damaged); });
         syncPanelFromBoard(holder);
@@ -844,14 +846,16 @@ function getRecoverOffers(player, wants, can) {
     const targets = getRecoverTargets();
     // The market is known and has no card without agents: nothing to attach to
     if (isMarketKnown() && targets.length == 0) { return []; }
+    // Nothing discarded yet: nothing to Recover, and no objective for it (#304)
     const top = getRecoverTop();
+    if (top == null) { return []; }
     // The card it would most like to secure next: the Guild card goes with it
     const target = targets.slice().sort((a, b) => getMarketCardValue(player, b) - getMarketCardValue(player, a))[0];
     const idleMove = !overseers && getNextBoardMove(player) == null;
     const worth = overseers || idleMove;
     if (!worth && getDifficulty().decides) { return []; }
     const why = overseers ? "With Guild Overseers, each Recover advances its objective 2." : worth ? "Its Move has no use on the board this turn, and the Guild card goes with a Court card it can secure later." : null;
-    if (top != null && target != null) {
+    if (target != null) {
         return [{ label: "Recover instead of a Move (Guild Investigators)", text: "attach " + top.name + " (the top Guild card of the Court discard pile) to " + getCourtCard(target.number).name + ". The app attaches it",
             recover: true, recoverCard: top.number, recoverTo: target.number, decided: worth, why: why }];
     }
@@ -883,7 +887,8 @@ registerCampaignHook("applyOffer", (player, offer) => {
         }
         noteGolemSpent(player);
     }
-    if (offer.discards != null && getCourtCard(offer.discards) != null) { advanceAdvocate(player, 3, "Used the Prelude of " + getCourtCard(offer.discards).name + ", which discards itself"); }
+    const discarded = getSelfDiscard(offer);
+    if (discarded != null) { advanceAdvocate(player, 3, "Used the Prelude of " + discarded.name + ", which discards itself"); }
     return undefined;
 });
 
@@ -912,6 +917,13 @@ function applySpy(player, offer) {
 // card that discards itself, and 2 for each Recover. Guild Overseers: to use actions on Guild
 // cards, it must be first or second for a declared ambition
 
+function getSelfDiscard(offer) {
+    // The Guild card an offer's Prelude discards, or null. A Union card too: it's discarded when the
+    // round ends (#304, the user). The Prodigal One comes back
+    const number = offer.discards != null ? offer.discards : offer.union != null && !offer.union.returns ? offer.union.guild : null;
+    return number != null ? getCourtCard(number) || null : null;
+}
+
 function hasOverseers(player) {
     return hasFate(player, 4) && (player.guildCards || []).includes(205);
 }
@@ -938,9 +950,30 @@ registerCampaignHook("preludeOffers", (player, offers) => {
     // decision. Guild Overseers stops all of them unless it's placed for a declared ambition. The
     // Caretaker spends its Golems
     if (getOverseersBlock(player) != null) { offers = offers.filter(offer => !offer.guildCard); }
-    const marked = !hasOverseers(player) ? offers : offers.map(offer => offer.discards != null && getCourtCard(offer.discards) != null
+    const marked = !hasOverseers(player) ? offers : offers.map(offer => getSelfDiscard(offer) != null
         ? { ...offer, decided: true, why: "Its objective advances 3 for a Guild card's Prelude that discards itself." } : offer);
     return marked.concat(getGolemPreludeOffers(player), getFatePreludeOffers(player));
+});
+
+// Act I: 3 of its objective for each, so worth using for that alone while it isn't complete (#304)
+registerCampaignHook("discardPays", player => (campaign != null && campaign.act == 1 && hasOverseers(player) && getCampaignPlayer(player).objective > 0) ? true : undefined);
+
+registerCampaignHook("guildPreludeUndone", (player, number) => {
+    // Undo: what it advanced goes back, with its line in the chapter's list. Any Rival's too (the
+    // Admiral's, for Rogue Admirals' Imperial ships)
+    const card = getCourtCard(number);
+    const reasons = ["Used the Prelude of " + card.name + ", which discards itself"];
+    players.forEach(other => {
+        const state = getCampaignPlayer(other);
+        const at = state == null ? -1 : (state.objectiveLog || []).map(entry => (other === player && reasons.includes(entry.reason)) || entry.reason.includes("placed (" + card.name + ")")).lastIndexOf(true);
+        if (at < 0) { return; }
+        const entry = state.objectiveLog[at];
+        const back = entry.from - entry.to;
+        state.objective += back;
+        state.objectiveLog = state.objectiveLog.filter((item, index) => index != at).map((item, index) => index < at ? item : { ...item, from: item.from + back, to: item.to + back });
+        showCampaignPanel(other);
+    });
+    return undefined;
 });
 
 registerCampaignHook("guildPreludeUsed", (player, number, discarded) => {

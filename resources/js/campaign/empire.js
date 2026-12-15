@@ -247,6 +247,63 @@ registerCampaignHook("raidWants", (attacker, defender) => {
     return defender.campaignDefender == "free" ? [{ id: "free", name: "1 resource of the planet's type", keys: 1, need: 1 }] : [];
 });
 
+// The Blight's 24 tokens (campaign rulebook p.4). "If you must place Blight but the supply is empty,
+// take it from the player who has the most Blight Trophies" (p.11)
+const blightTokenCount = 24;
+
+function getBlightTrophies(player) {
+    // The Blight among its Trophies: never more than the Trophies it has
+    return Math.min(getCampaignPlayer(player).blightTrophies || 0, player.trophiesValue || 0);
+}
+
+function noteBlightTrophies(player, count) {
+    if (count > 0 && getCampaignPlayer(player) != null) { getCampaignPlayer(player).blightTrophies = (getCampaignPlayer(player).blightTrophies || 0) + count; }
+}
+
+function returnBlightTrophies(kept = {}) {
+    // Warlord scored, or the Intermission: back to the supply, less any kept (Vow of Survival)
+    players.forEach(player => {
+        const state = getCampaignPlayer(player);
+        if (state != null && state.blightTrophies != null) { state.blightTrophies = Math.min(state.blightTrophies, kept[player.number] || 0); }
+    });
+}
+
+function getBlightSupply() {
+    const onMap = getSystemIds().reduce((total, id) => total + getBlight(id).fresh + getBlight(id).damaged, 0);
+    const held = players.filter(player => getCampaignPlayer(player) != null).reduce((total, player) => total + getBlightTrophies(player), 0);
+    return Math.max(blightTokenCount - onMap - held, 0);
+}
+
+function getBlightGiver() {
+    // Who gives up a Trophy when the supply is empty: the most Blight Trophies, in turn order on a tie
+    return players.filter(player => getCampaignPlayer(player) != null && getBlightTrophies(player) > 0)
+        .sort((a, b) => getBlightTrophies(b) - getBlightTrophies(a) || getTurnOrderPosition(a) - getTurnOrderPosition(b))[0] || null;
+}
+
+function canPlaceBlight() {
+    return getBlightSupply() > 0 || getBlightGiver() != null;
+}
+
+function placeDamagedBlight(id, givers = null) {
+    // 1 damaged Blight in a system. False if there's none anywhere to place. givers: filled with the
+    // numbers of the players who gave up a Trophy, otherwise it's said here
+    if (getBlightSupply() == 0) {
+        const giver = getBlightGiver();
+        if (giver == null) { return false; }
+        getCampaignPlayer(giver).blightTrophies = getBlightTrophies(giver) - 1;
+        adjustCounter(giver, "trophies", -1);
+        if (givers != null) { givers.push(giver.number); } else { showMessageToast("The Blight", getBlightGiversText([giver.number])); }
+    }
+    const blight = getBlight(id);
+    setBlight(id, blight.fresh, blight.damaged + 1);
+    return true;
+}
+
+function getBlightGiversText(givers) {
+    // "The Blight supply is empty: 2 taken from Player 1's Trophies"
+    return "The Blight supply is empty: " + [...new Set(givers)].map(number => givers.filter(item => item == number).length + " taken from Player " + number + "'s Trophies").join(", ") + ".";
+}
+
 registerCampaignHook("applyBattle", losses => {
     const { attacker, defender } = battle;
     if (defender.campaignDefender == null) { return undefined; }
@@ -254,6 +311,7 @@ registerCampaignHook("applyBattle", losses => {
     adjustCounter(attacker, "shipsBoard", -losses.attackerShips);
     if (defender.campaignDefender == "empire") {
         adjustCounter(attacker, "trophies", losses.defenderShips);
+        noteImperialTrophies(losses.defenderShips);
         if (losses.defenderShips > 0) { lines.push(losses.defenderShips + " Imperial ship" + (losses.defenderShips == 1 ? "" : "s") + " destroyed, taken as Trophies"); }
         const firstRegent = campaign.firstRegent != null ? getPlayer(campaign.firstRegent) : null;
         if (losses.attackerShips > 0) {
@@ -273,6 +331,7 @@ registerCampaignHook("applyBattle", losses => {
         if (getRaidTakenItems().length > 0 || (stolenList != null && stolenList.querySelector("input:checked") != null)) { lines.push("Add the resource it stole on its panel"); }
     } else {
         adjustCounter(attacker, "trophies", losses.defenderShips);
+        noteBlightTrophies(attacker, losses.defenderShips);
         if (losses.defenderShips > 0) { lines.push(losses.defenderShips + " Blight destroyed, taken as Trophies"); }
         if (losses.attackerShips > 0) { lines.push(losses.attackerShips + " of its ships destroyed"); }
     }

@@ -306,7 +306,7 @@ function getHumanBuildOptions(player) {
     const shipsBuilt = getBoardActions(player).filter(action => action.action == "build" && action.kind == "ship" && action.at != "flagship").map(action => action.system);
     const options = [];
     // On a gate, only what Gate Ports or Gate Stations allow
-    getBuildableSystems(number).forEach(id => (isGate(id) ? getGateBuildKinds(id, number) : ["city", "starport"]).forEach(kind => options.push({ system: id, kind: kind, damaged: isBuiltDamaged(id, number, kind) })));
+    getBuildableSystems(number).forEach(id => (isGate(id) ? getGateBuildKinds(id, number) : ["city", "starport"]).filter(kind => hasBuildingLeft(player, kind)).forEach(kind => options.push({ system: id, kind: kind, damaged: isBuiltDamaged(id, number, kind) })));
     // Cloud Cities: a city outside the slots, for 1 resource of the planet's type (leaderrules.js)
     getCloudCitySystems(player).forEach(id => options.push({ system: id, kind: "city", cloud: true, damaged: isBuiltDamaged(id, number, "city") }));
     // Ships only while some are left in the supply. Empath's Bond: at any starport (leaderrules.js)
@@ -321,7 +321,7 @@ function getHumanBuildOptions(player) {
     // 1 ship a turn at it (2 with a Ship Crane)
     if (typeof hasFlagship == "function" && hasFlagship(player)) {
         const system = getFlagshipSystem(player);
-        getFlagshipBuildRows(player).filter(row => row.state.ok).forEach(row => ["city", "starport"].forEach(kind =>
+        getFlagshipBuildRows(player).filter(row => row.state.ok).forEach(row => ["city", "starport"].filter(kind => hasBuildingLeft(player, kind)).forEach(kind =>
             options.push({ system: system, kind: "flagshipPiece", slot: row.slot, part: row.part, build: kind, damaged: row.state.damaged })));
         const atFlagship = getBoardActions(player).filter(action => action.action == "build" && action.at == "flagship").length;
         if (system != null && atFlagship < getFlagshipShipLimit(player) && getShipSupply(player) > 0) {
@@ -368,6 +368,9 @@ function getHumanBuildHtml(player) {
     }
     if (frees.length > 0) { html += head("Free starports you control") + grid(frees); }
     if (others.length > 0) { html += (html != "" ? head("On the map") : "") + grid(others); }
+    // Why a kind isn't offered: 5 cities and 5 starports each
+    const none = [["city", "cities"], ["starport", "starports"]].filter(([kind]) => !hasBuildingLeft(player, kind)).map(([, name]) => name);
+    if (html != "" && none.length > 0) { html += "<div class=\"small text-secondary mt-2\" id=\"buildNoneLeft\">You have no " + none.join(" or ") + " left to build.</div>"; }
     return html;
 }
 

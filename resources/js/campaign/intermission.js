@@ -129,7 +129,7 @@ function getIntermissionStepHtml(item) {
 }
 
 function placeStrandedShips(playerNumber, id) {
-    addShips(id, playerNumber, 3);
+    addShips(id, playerNumber, Math.min(3, getShipSupply(getPlayer(playerNumber))));
     syncPanelFromBoard(getPlayer(playerNumber));
     SaveAllSettings();
     showIntermission();
@@ -160,7 +160,10 @@ function applyIntermission() {
             player.citiesAsTrophies = 0;
             // Ships held as Trophies go home too (#160)
             player.shipsTrophy = 0;
+            player.starportsTrophy = 0;
         });
+        returnBlightTrophies();
+        campaign.imperialTrophies = 0;
         trustResources.forEach(resource => { campaign.trust[resource] = 0; });
         if (players.length == 2) { neutralCounts = {}; }
         const council = getCouncilEntry();
