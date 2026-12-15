@@ -729,7 +729,7 @@ function getLoreActionOffers(player, wants, can) {
     // a city first (while it has cities left to place)
     if (declaredAmbitions.includes("tyrant") && hasLore(player, 26)) {
         const citiesLeft = getUncoveredCities(player) < maxCities;
-        const options = getSystemIds().filter(id => getController(id) == n).flatMap(id => getBuildings(id).filter(building => building.owner != n && (building.kind != "city" || citiesLeft)).map(building => ({ id: id, building: building })))
+        const options = getSystemIds().filter(id => getController(id) == n).flatMap(id => getBuildings(id).filter(building => building.owner != n && (building.kind == "city" ? citiesLeft : getStarportSupply(player) > 0)).map(building => ({ id: id, building: building })))
             .sort((a, b) => Number(b.building.kind == "city") - Number(a.building.kind == "city"));
         if (options.length > 0) {
             const option = options[0];
@@ -748,7 +748,7 @@ function isLoreBoardStep(where) {
 
 function applyLoreBoardStep(player, where) {
     const n = player.number;
-    if (where.kind == "summon") { addShips(where.system, n, 1); }
+    if (where.kind == "summon" && getShipSupply(player) > 0) { addShips(where.system, n, 1); }
     if (where.kind == "prune" && removeBuilding(where.system, n, "starport")) { placeBuilding(where.system, n, "city"); }
     if (where.kind == "guide") { moveShips(where.from, where.to, where.owner, where.fresh, where.damaged); }
     if (where.kind == "martyr") {
@@ -760,7 +760,7 @@ function applyLoreBoardStep(player, where) {
         rival.shipsTrophy = (rival.shipsTrophy || 0) + 1;
         syncPanelFromBoard(rival);
     }
-    if (where.kind == "annex" && removeBuilding(where.system, where.owner, where.building)) {
+    if (where.kind == "annex" && hasBuildingLeft(player, where.building) && removeBuilding(where.system, where.owner, where.building)) {
         placeBuilding(where.system, n, where.building);
         syncPanelFromBoard(getPlayer(where.owner));
     }
@@ -780,7 +780,12 @@ function applyRiflesHits(player, where) {
         if (ships.damaged > 0) { removeShips(where.at, where.rival, 1, true); trophies++; rival.shipsTrophy = (rival.shipsTrophy || 0) + 1; harmed.push({ owner: where.rival, kind: "ship" }); }
         else if (ships.fresh > 0) { removeShips(where.at, where.rival, 1); addShips(where.at, where.rival, 1, true); harmed.push({ owner: where.rival, kind: "ship" }); }
         else if (fresh != null) { fresh.damaged = true; harmed.push({ owner: where.rival, kind: fresh.kind }); }
-        else if (damaged != null) { removeBuilding(where.at, where.rival, damaged.kind); trophies++; harmed.push({ owner: where.rival, kind: damaged.kind }); }
+        else if (damaged != null) {
+            removeBuilding(where.at, where.rival, damaged.kind); trophies++;
+            // Held as a Trophy, like one destroyed in battle
+            const held = damaged.kind == "starport" ? "starportsTrophy" : "citiesAsTrophies";
+            rival[held] = (rival[held] || 0) + 1;
+            harmed.push({ owner: where.rival, kind: damaged.kind }); }
     }
     // In a campaign, the laws on harm (Empathy for All)
     if (harmed.length > 0) { afterHarm(player, where.at, harmed).forEach(line => showMessageToast("Player " + player.number, line)); }

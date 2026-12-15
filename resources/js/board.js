@@ -197,9 +197,10 @@ function applyIntermissionToBoard() {
         // A human player chooses a gate in the Intermission window (intermission.js)
         if (player.isHuman) { return; }
         const gate = getSystemIds().find(id => isGate(id) && !hasBlight(id)) || getSystemIds().find(isGate);
-        addShips(gate, player.number, 3);
-        lines.push("Player " + player.number + " has no ships or starports: 3 fresh ships at " + getSystemName(gate));
-        lastIntermissionSteps.push({ id: gate, changes: [{ kind: "place", owner: player.number, count: 3 }] });
+        const count = Math.min(3, getShipSupply(player));
+        addShips(gate, player.number, count);
+        lines.push("Player " + player.number + " has no ships or starports: " + count + " fresh ships at " + getSystemName(gate));
+        lastIntermissionSteps.push({ id: gate, changes: [{ kind: "place", owner: player.number, count: count }] });
     });
     return lines;
 }
@@ -412,11 +413,14 @@ function getGateBuildKinds(id, playerNumber) {
     if (!isGate(id) || typeof hasLore != "function") { return []; }
     const player = players.find(other => other.number == playerNumber);
     if (player == null) { return []; }
-    return [[8, "starport"], [11, "city"]].filter(([lore, kind]) => hasLore(player, lore) && getBuildings(id, playerNumber, kind).length == 0).map(([, kind]) => kind);
+    return [[8, "starport"], [11, "city"]].filter(([lore, kind]) => hasLore(player, lore) && getBuildings(id, playerNumber, kind).length == 0 && hasBuildingLeft(player, kind)).map(([, kind]) => kind);
 }
 
 function placeBuilding(id, playerNumber, kind, damaged = false, cloud = false) {
     // cloud: a city outside the building slots (Cloud Cities, leaderrules.js)
+    // No more than a player's 5 starports
+    const owner = kind == "starport" && typeof playerNumber == "number" ? players.find(player => player.number == playerNumber) : null;
+    if (owner != null && getStarportSupply(owner) == 0) { return false; }
     if (cloud) { if (typeof canBuildCloudCity != "function" || !canBuildCloudCity(id, playerNumber)) { return false; } }
     else if (isGate(id) ? !getGateBuildKinds(id, playerNumber).includes(kind) : getEmptySlotCount(id) <= 0) { return false; }
     getSystem(id).buildings.push(cloud ? { owner: playerNumber, kind: kind, damaged: damaged, cloud: true } : { owner: playerNumber, kind: kind, damaged: damaged });

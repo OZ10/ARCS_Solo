@@ -143,7 +143,9 @@ function addBoardPiece(id, playerNumber) {
     const kind = boardCheck.adding.kind;
     if (kind == "ship") { addShips(id, playerNumber, 1); }
     else if (kind == "flagship") { getFlagships(id).push({ owner: playerNumber, damaged: false }); }
-    else { placeBuilding(id, playerNumber, kind); }
+    else if (!placeBuilding(id, playerNumber, kind) && kind == "starport" && typeof playerNumber == "number" && getStarportSupply(getPlayer(playerNumber)) == 0) {
+        showMessageToast("Player " + playerNumber, "All 5 of its starports are in play already.");
+    }
     boardCheck.adding = null;
     boardChanged();
 }

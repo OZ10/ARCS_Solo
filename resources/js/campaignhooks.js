@@ -37,6 +37,9 @@
 //   battleBoxes()                 battle.js updateBattleCounts: fill the Battle window's campaign boxes
 //   battleResultsHtml(losses)     battle.js showBattleResults: more result lines, as html
 //   battleToBoard(system, losses) boardbot.js applyBattleToBoard: the campaign's pieces in the battle
+//   discardPays(player)           prelude.js getPreludeOffers: true means a bot uses any Guild card Prelude that
+//                                 discards itself, for its Fate (the Advocate)
+//   guildPreludeUndone(player, number) prelude.js undoPrelude: a human player took one back
 //   afterSecure(player, card)     market.js secureMarketCard: after a card is secured (the Conspirator)
 //   attachedStays(player, entry, number) market.js takeAttachedCards: true if an attached card stays
 //                                 in the Court and the campaign carries it out (Passage Storms)

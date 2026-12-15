@@ -1362,6 +1362,7 @@ function applyBattleResults() {
     // Imperial ships destroyed are the other side's Trophies too (#238)
     adjustCounter(attacker, "trophies", losses.defenderImperial || 0);
     adjustCounter(defender, "trophies", losses.attackerImperial || 0);
+    noteImperialTrophies((losses.defenderImperial || 0) + (losses.attackerImperial || 0));
 
     // Destroyed buildings are the attacker's Trophies (starports aren't otherwise counted). A city
     // leaves the map, but its slot stays open until the Trophies are returned. The attacker
