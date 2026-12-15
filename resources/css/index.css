@@ -3033,7 +3033,39 @@ button.stepchipbtn.chosen {
   border-radius: 0.4rem;
   padding: 0.1rem 0.35rem;
   margin-left: -0.35rem;
-}/* A bot's Move in its turn window (#277): From and To on their resource colour, grey for a gate */
+}
+/* The Court has been ransacked (#302): black and gold, and the card on its Guild's colour */
+.ransackhead {
+  background: #1d1d1d;
+  color: #f2c94c;
+  text-align: center;
+  padding: 1rem 0.75rem;
+  border-radius: 0.6rem;
+  box-shadow: 0 0 0 2px #f2c94c;
+}
+.ransackhead .bi {
+  display: block;
+  font-size: 2.2rem;
+  line-height: 1.1;
+}
+.ransackhead b {
+  display: block;
+  font-size: 1.45rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  line-height: 1.15;
+}
+.ransackcard {
+  background: #8a8a8a;
+  color: #fff;
+  text-align: center;
+  font-size: 1.25rem;
+  font-weight: 700;
+  padding: 0.6rem;
+  border-radius: 0.6rem;
+  margin: 0.35rem 0;
+}
+/* A bot's Move in its turn window (#277): From and To on their resource colour, grey for a gate */
 .stepchips {
   display: flex;
   flex-wrap: wrap;
@@ -3058,11 +3090,11 @@ button.stepchipbtn.chosen {
 .stepchip.system-relics { background: #3aa6c9; }
 .stepchip.system-psionics { background: #e0609a; }
 /* A Court card on its Guild's colour, and the step's heading and lines (#277) */
-.stepchip.card-materials { background: #9b59b6; }
-.stepchip.card-fuel { background: #d4a017; }
-.stepchip.card-weapons { background: #8e1b1b; }
-.stepchip.card-relics { background: #3aa6c9; }
-.stepchip.card-psionics { background: #e0609a; }
+.stepchip.card-materials, .ransackcard.card-materials { background: #9b59b6; }
+.stepchip.card-fuel, .ransackcard.card-fuel { background: #d4a017; }
+.stepchip.card-weapons, .ransackcard.card-weapons { background: #8e1b1b; }
+.stepchip.card-relics, .ransackcard.card-relics { background: #3aa6c9; }
+.stepchip.card-psionics, .ransackcard.card-psionics { background: #e0609a; }
 .stephead {
   font-weight: 700;
   letter-spacing: 0.04em;

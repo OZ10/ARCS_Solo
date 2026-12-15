@@ -1468,13 +1468,17 @@ function applyBattleResults() {
 
     // A Ransacked Vox card resolves once this window has closed: a bot's decision, or a human
     // player's window (#204)
+    // First, that the Court has been ransacked (#302)
     const battleModal = document.getElementById("battleModal");
-    if (ransacked != null && ransacked.type == "vox") {
-        battleModal.addEventListener('hidden.bs.modal', () => {
-            if (attacker.isHuman) { showVoxForPlayer(attacker, ransacked); return; }
-            showVoxCard(attacker, ransacked);
-            bootstrap.Modal.getOrCreateInstance(document.getElementById("guildModal")).show();
-        }, { once: true });
+    if (ransacked != null) {
+        const ransack = lastRansack;
+        queueLeaderWindow(() => showRansacked(attacker, defender.number, ransack));
+        if (ransacked.type == "vox") {
+            queueLeaderWindow(() => {
+                showVoxForPlayer(attacker, ransacked);
+                if (!attacker.isHuman) { bootstrap.Modal.getOrCreateInstance(document.getElementById("guildModal")).show(); }
+            });
+        }
     }
     bootstrap.Modal.getOrCreateInstance(battleModal).hide();
 }
