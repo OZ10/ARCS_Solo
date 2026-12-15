@@ -168,6 +168,12 @@ function recordCapturedAgents(entry, player, kind) {
     if (kind == "agentsCaptive") { runCampaignHook("agentsCaptured", player, byRival); }
 }
 
+function noteTaxedAgent(owner, change) {
+    // A Captive from taxing a Rival's city is one of that Rival's 10 agents (#300); -1 to undo it
+    const rival = getPlayer(Number(owner));
+    if (rival != null) { rival.agentsCaptive = Math.max((rival.agentsCaptive || 0) + change, 0); }
+}
+
 function captureCourtAgents(player, number) {
     // Abduct (Court Enforcers): capture all Rival agents on a Court card. Returns how many
     const entry = courtMarket.find(item => item.number == number);

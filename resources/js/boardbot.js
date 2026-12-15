@@ -1104,6 +1104,17 @@ function chooseBoardBuild(player) {
     return null;
 }
 
+function chooseGateShips(player) {
+    // Gatekeepers: the gates it places a ship in, as many as its supply has (#303). Too few for them
+    // all: where the ship takes control first, then where it has none, then where Rivals are
+    const n = player.number;
+    const rivals = id => players.filter(other => other !== player).reduce((most, other) => Math.max(most, getShips(id, other.number).fresh), (getImperial(id) || { fresh: 0 }).fresh);
+    const score = id => (getShips(id, n).fresh <= rivals(id) && getShips(id, n).fresh + 1 > rivals(id) ? 4 : 0)
+        + (getShips(id, n).fresh + getShips(id, n).damaged == 0 ? 2 : 0) + (rivals(id) > 0 ? 1 : 0);
+    const gates = getSystemIds().filter(isGate);
+    return gates.slice().sort((a, b) => score(b) - score(a)).slice(0, getShipSupply(player)).sort((a, b) => gates.indexOf(a) - gates.indexOf(b));
+}
+
 function applyBoardStep(player, where) {
     // A step's effect on the board
     if (where == null) { return; }
@@ -1141,9 +1152,10 @@ function applyBoardStep(player, where) {
         player.flagship.slots[where.slot][where.part] = { kind: where.build, damaged: where.damaged === true };
     }
     // Guild cards that place ships (#197): 1 in each gate in play, or some in one system
-    if (where.kind == "gateShips") { getSystemIds().filter(isGate).forEach(id => addShips(id, player.number, 1)); }
+    // No more than its supply has (#303)
+    if (where.kind == "gateShips") { (where.gates || chooseGateShips(player)).forEach(id => { if (getShipSupply(player) > 0) { addShips(id, player.number, 1); } }); }
     // Rogue Admirals: Imperial ships (prelude.js, #297)
-    if (where.kind == "placeShips") { if (where.imperial) { placeGuildShipsOnBoard(player, where.system, where.count, true); } else { addShips(where.system, player.number, where.count); } }
+    if (where.kind == "placeShips") { if (where.imperial) { placeGuildShipsOnBoard(player, where.system, where.count, true); } else { addShips(where.system, player.number, Math.min(where.count, getShipSupply(player))); } }
     if (where.kind == "repair") {
         // A Regent's Imperial ship (campaign rulebook p.10)
         if (where.imperial === true) { repairImperial(where.system); }
@@ -1355,6 +1367,12 @@ function fillIdleSteps(player, plan) {
     const builtAt = plan.filter(step => step.action == "build" && step.where != null && step.where.system != null).map(step => step.where.system + step.where.kind);
     const taxed = plan.filter(step => step.where != null && step.where.tax).map(step => step.where.system + ":" + step.where.owner);
     const nothingBetter = "nothing better to do with this action";
+    // Its agents left once the plan's other Influences are placed (#300). null: the Court isn't entered
+    const agentsFree = () => {
+        const left = getAgentsLeft(player);
+        return left == null ? null : left - plan.filter(other => other.action == "influence" && !other.applied && !other.skip).length;
+    };
+    const canInfluence = () => !hasNoAgents(player) && (agentsFree() == null || agentsFree() > 0);
     plan.forEach(step => {
         if (!isIdleStep(step)) { return; }
         // A battle it can win where its ships already are
@@ -1413,7 +1431,7 @@ function fillIdleSteps(player, plan) {
                 return;
             }
         }
-        if (actions.includes("influence") && !hasNoAgents(player)) {
+        if (actions.includes("influence") && canInfluence()) {
             // A card worth an agent, or else the open card it has most agents on
             // Even a card it already has the most agents on, or one it's influencing already this turn:
             // an agent there helps it secure it, rather than missing the action (#247)
@@ -1440,6 +1458,13 @@ function fillIdleSteps(player, plan) {
         // Really nothing: a Battle with nowhere to fight says so
         if (step.action == "battle") { Object.assign(step, { where: null, skip: true, text: "No Battle: nowhere its ships can reach a Rival at good odds, so skip this action" }); }
     });
+    // Out of agents for the rest: say so once (#300, the user)
+    const idle = plan.filter(step => step.action == "none" && !step.skip && step.text == "");
+    if (idle.length > 0 && idle.length < plan.length && actions.includes("influence") && !canInfluence()) {
+        Object.assign(idle[0], { skip: true, text: "Nothing to do with its other " + (idle.length == 1 ? "action" : idle.length + " actions") + ": no agents left to Influence" });
+        // After what it can do
+        plan = plan.filter(step => step !== idle[0]).concat(idle[0]);
+    }
     // A left-over action with nothing to do at all isn't listed
     const kept = plan.filter(step => !(step.action == "none" && !step.skip && step.text == ""));
     // Never an empty plan: say why there's nothing (#235, the user's save)
@@ -1550,7 +1575,10 @@ function applyBotStep(player, step) {
         }
         // The Captive from a Rival's city, room for the resource or not (Tyrant, #255)
         // Empath's Bond takes no Captive (leaderrules.js). A Free city has no agents to capture (campaign, #85)
-        if (step.where.owner != null && step.where.owner != player.number && !step.where.noCapture && step.where.owner != freeOwner) { setPlayerResource(player, "captives", (player.captivesValue || 0) + 1); }
+        if (step.where.owner != null && step.where.owner != player.number && !step.where.noCapture && step.where.owner != freeOwner) {
+            setPlayerResource(player, "captives", (player.captivesValue || 0) + 1);
+            noteTaxedAgent(step.where.owner, 1);
+        }
     }
     step.applied = true;
 }

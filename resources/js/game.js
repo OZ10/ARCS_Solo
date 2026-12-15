@@ -691,6 +691,16 @@ function enableNextTurnButton() {
     hidePlayerPanels();
 }
 
+function isHighestPlayed(playedCard) {
+    // The played card must beat every other face up card of the same suit
+    // played this turn. Face down cards (COPY and CLAIM) don't count
+    return playedCardList.every(card =>
+        card === playedCard ||
+        getCardSuit(card) != getCardSuit(playedCard) ||
+        card.cardAction == "COPY" || card.cardAction == "CLAIM" ||
+        getCardValue(playedCard) > getCardValue(card));
+}
+
 function checkInitiative(claimingPlayer, playedCard, hasClaimed) {
     if (hasInitiativeBeenClaimedThisTurn == true) { return; }
 
@@ -700,15 +710,7 @@ function checkInitiative(claimingPlayer, playedCard, hasClaimed) {
         if (hasClaimed) {
             player.hasInitiative = true;
         } else {
-            // The played card must beat every other face up card of the same suit
-            // played this turn. Face down cards (COPY and CLAIM) don't count
-            const playedHighestCard = playedCardList.every(card =>
-                card === playedCard ||
-                getCardSuit(card) != getCardSuit(playedCard) ||
-                card.cardAction == "COPY" || card.cardAction == "CLAIM" ||
-                getCardValue(playedCard) > getCardValue(card));
-
-            if (playedHighestCard) {
+            if (isHighestPlayed(playedCard)) {
                 // Surpassing with a 7 seizes the initiative (rulebook p.10), so nobody
                 // else can seize it this turn. Not a Faithful 7 (Faithful Cards, F8 13)
                 if (getCardValue(playedCard) == 7 && !isFaithfulCard(playedCard)) {
