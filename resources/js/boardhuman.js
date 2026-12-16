@@ -362,7 +362,7 @@ function getHumanBuildHtml(player) {
                 + picks.map(option => "<button type=\"button\" class=\"btn btn-sm btn-outline-secondary\" id=\"humanOption" + option.index + "\" onclick=\"humanBuild(" + option.index + ")\">" + capitalise(option.build) + "</button>").join("") + "</div>";
         };
         const ship = options.find(option => option.flagship);
-        html += "<div class=\"small mb-2\"><i class=\"bi bi-star-fill\"></i> Your <b>Flagship</b> is " + (system != null ? "at " + getSystemName(system) : "not on the board") + ". You build cities and starports on its board, not on the map.</div>"
+        html += "<div class=\"small mb-2\">" + getFlagshipIconHtml() + " Your <b>Flagship</b> is " + (system != null ? "at " + getSystemName(system) : "not on the board") + ". You build cities and starports on its board, not on the map.</div>"
             + head("On your Flagship board") + grid(getFlagshipBuildRows(player).map(slotRow)
                 .concat(ship != null ? [getOptionButton("<b>Ship</b> at your Flagship at " + getSystemName(ship.system), (getFlagshipShipLimit(player) == 2 ? "2 a turn (Ship Crane)" : "1 a turn") + (ship.damaged ? " &middot; damaged: a Rival controls it" : ""), "humanBuild(" + ship.index + ")", "humanOption" + ship.index, ship.system)] : []));
     }
@@ -992,7 +992,7 @@ function renderHumanMove() {
     if (humanMove.from != null && humanMove.owner == null && hasFlagshipAt(humanMove.from, number)) {
         html += "<div class=\"form-check form-switch mb-2\"><input class=\"form-check-input\" type=\"checkbox\" id=\"moveFlagship\"" + (humanMove.flagship ? " checked" : "") + " onchange=\"humanMove.flagship = this.checked; if (humanMove.slipstream && this.checked) { humanMove.fresh = 0; humanMove.damaged = 0; humanMove.impFresh = 0; humanMove.impDamaged = 0; } renderHumanMove()\"><label class=\"form-check-label\" for=\"moveFlagship\">"
             // Slipstream Drive: the Flagship alone, or other ships (campaign/flagships.js)
-            + (humanMove.slipstream ? "Move your Flagship alone (no other ships)" : "Flagship moves too") + "</label></div>";
+            + (humanMove.slipstream ? "Move your Flagship alone (no other ships)" : getFlagshipIconHtml() + " Flagship moves too") + "</label></div>";
     }
     const ready = isHumanMoveReady(getMoveOwner());
     html += "<button type=\"button\" class=\"btn btn-primary w-100\" id=\"moveConfirm\" onclick=\"confirmHumanMove()\"" + (ready ? "" : " disabled") + ">"

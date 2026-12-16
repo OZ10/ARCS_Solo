@@ -106,7 +106,8 @@ function noteMovedThisPlan(where) {
     // the same way would only have needed the first to take more ships
     if (where == null || where.to == null) { return; }
     if (where.from != null) { movedThisPlan.journeys = (movedThisPlan.journeys || []).concat(where.from + ">" + where.to); }
-    if (/battle/i.test(where.why || "")) { return; }
+    // On the way somewhere to battle: they don't settle where they stop (isSettledSpot)
+    if (/battle/i.test(where.why || "")) { movedThisPlan.passing = (movedThisPlan.passing || []).concat(where.to); return; }
     movedThisPlan[where.to] = (movedThisPlan[where.to] || 0) + (where.count || 0);
 }
 
@@ -120,10 +121,11 @@ function isJourneyMade(from, to) {
 // while their reason holds, unless a stronger reason needs them; going back where they came from
 // needs something on the board to have changed. Kept on the player, so in the save: [{ from, to,
 // count, kind, gapFrom, round, act }]. Only for its last round or two, and only a bot's own Moves
-const moveKindRanks = { battle: 5, defend: 5, gate: 4, shelter: 4, fate: 3, tax: 3, build: 3, guard: 2, expand: 0, other: 0 };
+const moveKindRanks = { battle: 5, defend: 5, gate: 4, shelter: 4, fate: 3, tax: 3, build: 3, guard: 2, approach: 2, expand: 0, other: 0 };
 
 function getMoveKind(why) {
     const text = why || "";
+    if (/^on its way to battle/i.test(text)) { return "approach"; }
     if (/battle/i.test(text)) { return "battle"; }
     if (/defend/i.test(text)) { return "defend"; }
     if (/shelter/i.test(text)) { return "shelter"; }
@@ -198,6 +200,8 @@ function isFleetIntentLive(player, intent) {
     switch (intent.kind) {
         // Nothing left there to battle: it may move on
         case "battle": return hasRivalPieces(id, player);
+        // While there's a Rival it's after: it carries on next turn
+        case "approach": return getHuntedRivals(player).length > 0;
         case "defend": return getBuildings(id, player.number, "city").length > 0 && getCityThreat(player, id) > 0;
         case "guard": return getBuildings(id, player.number, "city").length > 0;
         case "gate": return getGateHoldValue(player, id).count > 0 || getHomeGate(player) == id;
@@ -389,6 +393,103 @@ function canFightNow(player, rival) {
     });
 }
 
+// Battles more than one Move away (the user, 2026-12-16): Move, Move, Battle when it has the actions, or
+// Moves that bring it closer, carrying on next turn. Ships can always Move into a system with Blight, but
+// Blight or a Rival's gate ends a Catapult there, so the target beyond it is another Move away
+
+// The most Moves ahead it looks for a Rival to go after with no battle this turn
+const approachMoves = 5;
+// A battle that takes more than one Move, against one it can have sooner
+const farBattlePenalty = -1.5;
+
+function getMovesBeforeBattle(player) {
+    // The most Moves it could make this turn and still Battle: one action is the Battle
+    const play = getBotPlay(player);
+    if (play == null) {
+        return Math.max(1, ...getBotCards(player).filter(card => card.actions.includes("move") && card.actions.includes("battle")).map(card => card.pips - 1));
+    }
+    const prelude = getBotPreludeSpent(player).filter(offer => offer.action == "move" && !offer.applied && (offer.where == null || /battle/.test(offer.where.why || ""))).length;
+    return Math.max(1, (play.actions.includes("move") ? play.count - 1 : 0) + prelude);
+}
+
+function getFleetRoutes(player, most, countFrom, isGoal, ok = () => true) {
+    // Where each of its fleets could be in up to this many Moves, where isGoal(id, count, from) holds:
+    // [{ from, path, to, count, moves }], the fewest Moves and then the biggest fleet first
+    const n = player.number, routes = [], reach = getRivalReach(player);
+    getSystemsWithShips(n).filter(from => getMovableFresh(player, from) > 0 && !isSettledSpot(player, from)).forEach(from => {
+        const count = countFrom(from);
+        if (count <= 0) { return; }
+        const seen = new Set([from]);
+        let paths = [[from]];
+        for (let moves = 1; moves <= most && paths.length > 0; moves++) {
+            const next = [];
+            paths.forEach(path => {
+                // Stops where no bigger Rival fleet could reach it first
+                getMoveDestinationsWithImperial(path[path.length - 1], n, count).filter(id => !seen.has(id) && ok(id))
+                    .sort((a, b) => Number((reach[a] || 0) > count) - Number((reach[b] || 0) > count)).forEach(id => {
+                        if (seen.has(id)) { return; }
+                        seen.add(id);
+                        next.push(path.concat(id));
+                        if (isGoal(id, count, from)) { routes.push({ from: from, path: path.concat(id), to: id, count: count, moves: moves }); }
+                    });
+            });
+            paths = next;
+        }
+    });
+    return routes.sort((a, b) => a.moves - b.moves || b.count - a.count);
+}
+
+function getBattleRoute(player, rival, most, ok = () => true, countFrom = null) {
+    // The quickest way to battle this Rival at good odds, not leaving a city to a Rival fleet it holds off
+    // now: a route (getFleetRoutes), or null
+    const count = countFrom || (from => Math.min(getMovableFresh(player, from), getShips(from, player.number).fresh - getHeldFresh(player, from, "battle", null)));
+    const goal = (id, ships, from) => hasTargetsIn(id, rival) && canBattleIn(id, player.number, rival.number)
+        && isFavourableBattle(getBattleOdds(player, rival, id, ships + getFlagshipDiceAt(player, from)));
+    return getFleetRoutes(player, most, count, goal, ok).find(route => getUncoveredWorth(player, route.from, route.path[1], route.count) == 0) || null;
+}
+
+function getFirstRouteMove(player, rival, route, why = "") {
+    // The first of its Moves there
+    return { from: route.from, to: route.path[1], count: route.count,
+        why: route.moves == 1 ? "to battle" : "on its way to battle Player " + rival.number + " at " + getSystemName(route.to) + why };
+}
+
+function getHuntedRivals(player) {
+    // Rivals worth going after from further away: [{ rival, reason }]. An ambition it's chasing, a leader
+    // close to winning, something to raid, or what its campaign Fate wants (the Admiral after Outlaws)
+    const steer = runCampaignHook("planSteer", player, "battle");
+    if (steer != null && steer.avoid) { return []; }
+    const chasing = ambition => declaredAmbitions.includes(ambition) && isChasingAmbition(player, ambition);
+    const leader = getLeader(player);
+    return players.filter(other => other !== player).map(rival => {
+        const held = preludeResources.find(resource => getRaidNeed(player, rival, resource).need == 2 && rival[resource + "Value"] + getStealableIconCount(rival, resource) > 0);
+        const reason = runCampaignHook("hunts", player, rival) || (chasing("warlord") ? "chasing Warlord" : chasing("tyrant") ? "chasing Tyrant"
+            : held != null && getSystemIds().some(id => hasTargetsIn(id, rival) && canRaidIn(id, rival, player)) ? "to raid their " + preludeResourceNames[held]
+            : rival === leader && isLeaderNearTarget(leader) ? "to slow the leader" : steer != null && (steer.add || 0) > 0 ? steer.reason || "for its Fate" : null);
+        return { rival: rival, reason: reason };
+    }).filter(item => item.reason != null);
+}
+
+function getApproachMove(player, ok, canTake) {
+    // Closer to a Rival it's after, for a battle next turn or later: until it's one Move away. null when
+    // it already is, or with no fleet that could fight them
+    const count = from => Math.min(canTake(from), getShips(from, player.number).fresh - getHeldFresh(player, from, "approach", null));
+    const hunted = getHuntedRivals(player);
+    if (hunted.length == 0 || hunted.some(item => canFightNow(player, item.rival) || hasFavourableBattle(player, item.rival, true))) { return null; }
+    const best = hunted.map(item => ({ ...item, route: getBattleRoute(player, item.rival, approachMoves, ok, count) })).filter(item => item.route != null && item.route.moves > 1
+        && !isFleetReturn(player, item.route.from, item.route.path[1]))
+        .sort((a, b) => a.route.moves - b.route.moves || b.route.count - a.route.count)[0];
+    return best == null ? null : getFirstRouteMove(player, best.rival, best.route, ", " + best.reason);
+}
+
+function getMovesToBattle(player, rival, most) {
+    // How many Moves before it can battle this Rival at good odds, up to most, or null
+    if (canFightNow(player, rival)) { return 0; }
+    if (most >= 1 && hasFavourableBattle(player, rival, true)) { return 1; }
+    const route = most >= 2 ? getBattleRoute(player, rival, most) : null;
+    return route == null ? null : route.moves;
+}
+
 function hasFavourableBattle(player, rival, canMoveOverride = null) {
     // Somewhere it can battle this Rival at good odds: where its ships are, or with its biggest
     // fleet moved in first when it can Move (canMoveOverride: whether it can, if already known)
@@ -397,7 +498,7 @@ function hasFavourableBattle(player, rival, canMoveOverride = null) {
         && canBattleIn(id, player.number, rival.number);
     const canMoveFirst = canMoveOverride != null ? canMoveOverride : getBotPlay(player) != null ? canBotTakeAction(player, "move")
         : getFleetMove(player) != null || getBotCards(player).some(card => card.actions.includes("move"));
-    return getSystemIds().filter(hasPieces).some(id => {
+    const near = getSystemIds().filter(hasPieces).some(id => {
         if (isFavourableBattle(getBattleOdds(player, rival, id))) { return getShips(id, player.number).fresh + getShips(id, player.number).damaged + getFlagshipDiceAt(player, id) + getOfficersImperial(player, id) > 0; }
         if (!canMoveFirst) { return false; }
         // A Regent's fleet brings Imperial ships against an Outlaw: 1 for each of its own (#259)
@@ -406,6 +507,10 @@ function hasFavourableBattle(player, rival, canMoveOverride = null) {
         const fleet = Math.max(0, ...getMoveSources(player, id).map(from => withImperial(from) + getFlagshipDiceAt(player, from)));
         return fleet > 0 && isFavourableBattle(getBattleOdds(player, rival, id, fleet));
     });
+    // Or with more Moves first, when it has the actions (canMoveOverride: one Move at most)
+    if (near || canMoveOverride != null || !canMoveFirst) { return near; }
+    const most = getMovesBeforeBattle(player);
+    return most >= 2 && getBattleRoute(player, rival, most) != null;
 }
 
 function hasRepeatableBattle(player) {
@@ -420,9 +525,12 @@ function hasRepeatableBattle(player) {
 }
 
 function getBattleTargetBoardBonus(player, rival) {
-    if (!canReachRival(player, rival)) { return unreachableTargetPenalty; }
+    // Out of reach: the nearest, so it goes on towards the same one
+    if (!canReachRival(player, rival)) { const route = getBattleRoute(player, rival, approachMoves); return unreachableTargetPenalty - (route != null ? route.moves : approachMoves + 1); }
     // Only at poor odds: much less worth it (#198)
     if (!hasFavourableBattle(player, rival)) { return poorOddsPenalty; }
+    // More than one Move away: one it can battle sooner comes first
+    if (!canFightNow(player, rival) && !hasFavourableBattle(player, rival, true)) { return farBattlePenalty; }
     return getExposedBuildings(player, rival).length > 0 ? exposedBuildingBonus : 0;
 }
 
@@ -528,8 +636,11 @@ function canReachRival(player, rival) {
     const canMoveFirst = getBotPlay(player) != null ? canBotTakeAction(player, "move")
         : getFleetMove(player) != null || getBotCards(player).some(card => card.actions.includes("move"));
     if (getAttackSystems(player).some(id => getFlagshipDiceAt(player, id) > 0 && hasPieces(id))) { return true; }
-    return getSystemsWithShips(player.number).some(from => getShips(from, player.number).fresh > 0
-        && (hasPieces(from) || (canMoveFirst && getMoveDestinationsWithImperial(from, player.number).some(hasPieces))));
+    if (getSystemsWithShips(player.number).some(from => getShips(from, player.number).fresh > 0
+        && (hasPieces(from) || (canMoveFirst && getMoveDestinationsWithImperial(from, player.number).some(hasPieces))))) { return true; }
+    // Or with more Moves first, when it has the actions
+    const most = canMoveFirst ? getMovesBeforeBattle(player) : 1;
+    return most >= 2 && getBattleRoute(player, rival, most) != null;
 }
 
 // Fleets: the biggest group of fresh ships already with a Rival's pieces, or (when it can Move
@@ -742,7 +853,7 @@ function keepFlagshipBack(player, where) {
     // Its Flagship normally goes with its ships. It stays where it has something to build (or tax from a
     // gate), unless they go to battle or to shelter, or leave it alone where a Rival fleet could come
     if (where == null || where.from == null || where.flagshipMove || where.noFlagship || where.breakGate != null || typeof isFlagshipSettled != "function" || !hasFlagshipAt(where.from, player.number)) { return where; }
-    if (["battle", "shelter"].includes(getMoveKind(where.why)) || !isFlagshipSettled(player)) { return where; }
+    if (["battle", "approach", "shelter"].includes(getMoveKind(where.why)) || !isFlagshipSettled(player)) { return where; }
     const left = getShips(where.from, player.number).fresh - where.count;
     return left > 0 || !(getRivalReach(player)[where.from] > 0) ? { ...where, noFlagship: true } : where;
 }
@@ -845,6 +956,9 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
                 .filter(option => option.count > 0)
                 .sort((a, b) => b.count - a.count);
             if (options.length > 0) { return { ...options[0], why: "to battle" }; }
+            // Further away: the first of the Moves there
+            const route = typeof battleTarget == "number" ? getBattleRoute(player, getPlayer(battleTarget), Math.max(getMovesBeforeBattle(player), 2), ok) : null;
+            if (route != null) { return getFirstRouteMove(player, getPlayer(battleTarget), route); }
         }
     }
     // A guard stays on its buildings when it holds resources worth raiding (#200 phase 3)
@@ -1000,6 +1114,9 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
         if (planet != null) { const found = move(planet, 1, null, "build"); if (found != null) { return { ...found, why: "to build a city" }; } }
         if (gate != null) { const found = toGate(); if (found != null) { return found; } }
     }
+    // Closer to a Rival it's after, when none is one Move away
+    const approach = getApproachMove(player, ok, canTake);
+    if (approach != null) { return approach; }
     // A Fate that roams goes out to open space before guarding a city (#299)
     if (runCampaignHook("roams", player) === true) { const out = getExpansionMove(player, ok, move); if (out != null) { return out; } }
     const unguarded = getUnguardedCity(player, ok);
@@ -1079,6 +1196,8 @@ function isSettledSpot(player, id) {
     // A small group of its ships (1 or 2) on an open planet with a free slot and no Rival pieces:
     // there to build later, so they stay until that changes (#200 phase 3, the user)
     const ships = getShips(id, player.number);
+    // Ships on their way to a battle this turn
+    if ((movedThisPlan.passing || []).includes(id)) { return false; }
     // Ships holding a gate that stops Rival Catapults to its buildings stay while that's so (the user)
     if (isGate(id)) { return getController(id) == player.number && getGateHoldValue(player, id).count > 0; }
     // With a Flagship it can't build in the map's slots, so it has nothing to wait for (campaign rulebook p.22)

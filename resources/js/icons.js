@@ -35,7 +35,9 @@ const iconShapes = {
     // A city: the triangle with a skyline (its mask)
     cities: "<path d=\"" + pieceTriangle + "\"/>",
     // An Imperial ship (Blighted Reach): bulkier, with a raised pointed bow and a tall jagged tower
-    imperial: "<path d=\"M.4 9.8L2.4 7.6 3.8 5.6l1.5 2.2h2.9l.8-1h1.2V5.2l.9-.9V3.1h.9v1l1.2-.7.4 1.2 1.2.6v2.3l.8 1.1v2l-1.3 1.4H9.6l-.9-1.1-.9 1.1H3.2z\"/>"
+    imperial: "<path d=\"M.4 9.8L2.4 7.6 3.8 5.6l1.5 2.2h2.9l.8-1h1.2V5.2l.9-.9V3.1h.9v1l1.2-.7.4 1.2 1.2.6v2.3l.8 1.1v2l-1.3 1.4H9.6l-.9-1.1-.9 1.1H3.2z\"/>",
+    // A Flagship (Blighted Reach), after the piece: a tower with two horns and notched sides
+    flagship: "<path d=\"M2.7 15.3L3.8 12.3L4.9 12.1L4.9 10.7L6 10.7L6 9.2L4.9 9.2L4.9 5.6L7 3.3L6.5 5.2C7.3 6.1 9.1 6 9.5 4.9L9.5 3.1L11.5 0.7L11.5 7L10.4 7L10.4 8.3L11.5 8.3L11.5 10.7L12.1 10.9L13.6 15.3z\"/>"
 };
 
 function getIconShape(name) {
@@ -70,7 +72,8 @@ const gameIcons = {
     ships: getIconSvg(getIconShape("ships")),
     starports: getIconSvg(getIconShape("starports")),
     cities: getIconSvg(getIconShape("cities")),
-    imperial: getIconSvg(getIconShape("imperial"))
+    imperial: getIconSvg(getIconShape("imperial")),
+    flagship: getIconSvg(getIconShape("flagship"))
 };
 
 function getGameIcon(name) {
@@ -105,6 +108,11 @@ document.addEventListener("DOMContentLoaded", () => {
 function getPieceIconHtml(piece, name) {
     // An icon for ships, starports or cities, shown when the Display option is on (#264)
     return "<span class=\"pieceicon\" title=\"" + name + "\">" + getGameIcon(piece) + "<span class=\"visually-hidden\">" + name + "</span></span>";
+}
+
+function getFlagshipIconHtml() {
+    // Before the word "Flagship", which always shows; hidden with the Display option's words (#264)
+    return "<span class=\"pieceicon\" aria-hidden=\"true\">" + getGameIcon("flagship") + "</span>";
 }
 
 function getPieceLabelHtml(piece, word, name = word) {

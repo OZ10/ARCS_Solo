@@ -832,6 +832,21 @@ function makeBattleReachable(player, chosen, available, scores, preludeSpent) {
     if (now != null) { player.battleTargetNumber = now.number; return chosen; }
     const byMoving = canMove ? ranked.find(rival => hasFavourableBattle(player, rival, true)) : null;
     if (byMoving != null && addMove()) { player.battleTargetNumber = byMoving.number; return chosen; }
+    // More than one Move away, with the actions for all of them and the Battle (the user, 2026-12-16)
+    const far = canMove ? ranked.map(rival => ({ rival: rival, moves: getMovesToBattle(player, rival, getMovesBeforeBattle(player)) })).filter(item => item.moves != null && item.moves >= 2)
+        .sort((a, b) => Number(b.rival === wanted) - Number(a.rival === wanted) || a.moves - b.moves)[0] : null;
+    if (far != null) {
+        const planned = () => chosen.filter(pick => pick.action == "move").length + preludeSpent.filter(offer => offer.action == "move" && !offer.applied && (offer.where == null || /battle/.test(offer.where.why || ""))).length;
+        const before = chosen.slice();
+        while (planned() < far.moves && available.includes("move")) {
+            const spare = chosen.findIndex(pick => pick.action != "battle" && pick.action != "move" && !/Bargain/.test(pick.reason || ""));
+            const index = spare >= 0 ? spare : (chosen.filter(pick => pick.action == "battle").length > 1 ? chosen.findIndex(pick => pick.action == "battle") : -1);
+            if (index < 0) { break; }
+            chosen[index] = { action: "move", reason: "to set up the Battle", tag: "" };
+        }
+        if (planned() >= far.moves) { player.battleTargetNumber = far.rival.number; return chosen; }
+        chosen = before;
+    }
     // Nobody to fight this turn: the card's other actions instead, best first, such as a Secure that's
     // possible or a Move the board has a use for (no more Moves than it has useful ones)
     const usefulMoves = available.includes("move") ? getUsefulMoveCount(player) : 0;

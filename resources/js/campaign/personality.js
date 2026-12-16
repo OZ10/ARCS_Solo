@@ -15,6 +15,7 @@
 // roams    - it goes out to open space before it guards a city no Rival fleet threatens to take
 // spite    - times what stopping a Rival securing a Court card is worth to it
 // target(player, rival) - how much more it wants to battle that Rival
+// hunts(player, rival)  - why it goes after that Rival from more than one Move away, or null
 // deal(bot, other)      - { required, reason }: how much less (below 0) or more it asks for in a deal
 
 const fateCharacters = {
@@ -22,6 +23,7 @@ const fateCharacters = {
     2: { name: "Idealist rebel", text: "bold in battle, goes after Regents once it's an Outlaw, spares buildings and heads for open space.",
         risk: 0.7, nerve: 1, spare: 0.5, roams: true,
         target: (player, rival) => !isRegent(player) && isRegent(rival) ? 1.5 : 0,
+        hunts: (player, rival) => !isRegent(player) && isRegent(rival) ? "a Regent" : null,
         deal: (bot, other) => isCommonwealthMember(bot.number) && isCommonwealthMember(other.number)
             ? { required: -0.75, reason: "As the Founder, it's generous to Members of the Commonwealth." } : null },
     // The Advocate: a lobbyist
@@ -30,7 +32,8 @@ const fateCharacters = {
         target: (player, rival) => canRaidSomewhere(player, rival) ? Math.min(getStealableGuildCount(rival) * 0.75, 2) : 0 },
     // The Admiral: a career officer. Outlaws first is already in empire.js (battleTargetBonus)
     7: { name: "Career officer", text: "bold in battle but disciplined, and goes after Outlaws first.",
-        risk: 0.7, nerve: 1, steady: 0.5 },
+        risk: 0.7, nerve: 1, steady: 0.5,
+        hunts: (player, rival) => isRegent(player) && !isRegent(rival) ? "an Outlaw" : null },
     // The Pirate: an opportunist. The richest Rival it can raid, and the least guarded
     12: { name: "Opportunist", text: "goes after whoever has the most to steal and the fewest ships guarding it, spares buildings to raid them again, roams, and drives a hard bargain.",
         spare: 0.5, roams: true,
@@ -95,6 +98,12 @@ function getCharacterTargetBonus(player, rival) {
     const character = getCharacter(player);
     return character == null || character.target == null ? 0 : character.target(player, rival) * getCharacterStrength();
 }
+
+registerCampaignHook("hunts", (player, rival) => {
+    // Why it goes after this Rival from further away (boardbot.js getHuntedRivals)
+    const character = getCharacter(player);
+    return (character != null && character.hunts != null && character.hunts(player, rival)) || undefined;
+});
 
 function getCharacterDeal(bot, other) {
     // What it asks for in a Summit deal (negotiation.js getDealReasons), or null

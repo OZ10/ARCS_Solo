@@ -358,7 +358,7 @@ function getBattleFlagshipHtml() {
     return getBattleFlagshipSides().filter(item => getFlagshipPieces(item.player).length > 0).map(item => {
         const plan = planFlagshipHits(item.player, getBattleFlagshipHits(item.side), item.side == "attacker");
         const step = (change, label, icon) => "<button type=\"button\" id=\"flagshipHits_" + item.side + (change > 0 ? "_more" : "_fewer") + "\" onclick=\"stepFlagshipHits('" + item.side + "', " + change + ")\" aria-label=\"" + label + "\"><i class=\"bi " + icon + "\"></i></button>";
-        return "<div class=\"turnsection mt-2\"><div class=\"d-flex justify-content-between align-items-center\"><span><i class=\"bi bi-star-fill\"></i> Hits on " + getPlayerTag(item.player).replace(/<\/span>$/, "'s</span>") + " <b>Flagship</b></span>"
+        return "<div class=\"turnsection mt-2\"><div class=\"d-flex justify-content-between align-items-center\"><span>" + getFlagshipIconHtml() + " Hits on " + getPlayerTag(item.player).replace(/<\/span>$/, "'s</span>") + " <b>Flagship</b></span>"
             + "<span class=\"favorstep\">" + step(-1, "One hit fewer", "bi-dash") + "<b>" + getBattleFlagshipHits(item.side) + "</b>" + step(1, "One hit more", "bi-plus") + "</span></div>"
             + (plan.lines.length > 0 ? "<div class=\"small text-secondary mt-1\">" + plan.lines.join("<br>") + "</div>" : "") + "</div>";
     }).join("");
@@ -444,7 +444,7 @@ function renderFlagshipSection(player) {
             : button(built.damaged ? "Repaired" : "Damaged", "toggle") + button("Destroyed", "destroy")) + button("Cancel", "cancel") + "</div>";
     }
     const freshPorts = getFlagshipFreshStarports(player), cities = getFlagshipCities(player);
-    section.innerHTML = "<div class=\"d-flex justify-content-between align-items-center mb-1\"><div><i class=\"bi bi-star-fill\"></i> <b>Flagship</b>"
+    section.innerHTML = "<div class=\"d-flex justify-content-between align-items-center mb-1\"><div>" + getFlagshipIconHtml() + " <b>Flagship</b>"
         + (system != null ? " at " + getSystemName(system) : " <span class=\"text-secondary\">(not on the board)</span>") + "</div></div>"
         + grid + actions
         + "<div class=\"d-flex flex-wrap gap-3 mt-1 small\"><span><b>" + freshPorts + "</b> fresh starport" + (freshPorts == 1 ? "" : "s") + ": " + freshPorts + " " + (freshPorts == 1 ? "die" : "dice") + " in battle</span>"
