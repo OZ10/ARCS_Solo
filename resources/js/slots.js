@@ -21,6 +21,11 @@ function getSpendable(player, resource) {
     return Math.max((player[resource + "Value"] || 0) - (runCampaignHook("frozenResources", player, resource) || 0), 0);
 }
 
+function getBotSpendable(player, resource) {
+    // How many a bot would spend: not what its Fate keeps on a campaign card (the Pirate Hoard)
+    return Math.max(getSpendable(player, resource) - (runCampaignHook("hoarded", player, resource) || 0), 0);
+}
+
 function getUsedSlots(player) {
     // A campaign's Golems fill slots too, except the Caretaker's on Golem Hearth (campaign/fatebots.js)
     // Nor what a campaign card holds, such as the Pirate Hoard (campaign/cardstores.js)

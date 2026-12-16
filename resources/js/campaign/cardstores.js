@@ -127,12 +127,14 @@ function stepCardStore(number, kind, resource, change) {
 
 // The Pirate's Act II objective
 
-function getHoardLeads(player) {
+function getHoardLeads(player, steal = null) {
     // The types its Hoard has more of than each Rival has in all, frozen ones too. Not Guild cards. With 2
-    // players the resources on the ambition boxes count as a Rival (Embarrass Your Rivals with Riches)
-    const rivalCount = (rival, resource) => (rival[resource + "Value"] || 0) + (isFirstRegent(rival) && campaign.trust != null ? campaign.trust[resource] || 0 : 0) + ((getCampaignPlayer(rival).league || {})[resource] || 0);
+    // players the resources on the ambition boxes count as a Rival (Embarrass Your Rivals with Riches).
+    // steal: { rival, resource }, as if it had stolen one
+    const stolen = (resource, rival = null) => steal != null && steal.resource == resource && (rival == null || steal.rival === rival) ? 1 : 0;
+    const rivalCount = (rival, resource) => (rival[resource + "Value"] || 0) - stolen(resource, rival) + (isFirstRegent(rival) && campaign.trust != null ? campaign.trust[resource] || 0 : 0) + ((getCampaignPlayer(rival).league || {})[resource] || 0);
     return preludeResources.filter(resource => {
-        const held = getHoardCount(player, resource);
+        const held = getHoardCount(player, resource) + stolen(resource);
         return held > 0 && players.filter(rival => rival !== player && !rival.isNeutral).every(rival => held > rivalCount(rival, resource))
             && (players.length != 2 || held > getOutOfPlay(resource));
     });

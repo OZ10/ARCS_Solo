@@ -16,7 +16,7 @@
 // plan    - { action: { add, reason } }: more (or less) keen, and why
 // move    - a reason to Move it puts first
 // table   - what to do with its tokens on the table
-// keepAll - it holds on to every resource (the Pirate)
+// keepHoard - it doesn't spend or trade what's on its Pirate Hoard, and wants anything it can steal
 // cannotDeclare - ambitions it can't declare
 // avoidTargets  - the Free States ("free") or the Blight ("blight") it won't battle
 // court(player, card, entry)     - { value, reason } a Court card is worth more (or null)
@@ -131,9 +131,9 @@ const fateSteers = {
     // The Pirate (Act II): the Hoard
     12: { 2: {
         name: "Pirate",
-        notes: ["<b>Keeps every resource</b>: it spends none in its prelude and trades none away.",
+        notes: ["<b>Keeps its Hoard</b>: only those resources count for its objective, so it doesn't spend or trade them. It spends the ones in its slots as usual.",
             "<b>Raids more</b>, and battles Rivals holding resources first: what it steals goes on its Hoard (Grow Your Hoard)."],
-        keepAll: true,
+        keepHoard: true,
         plan: { battle: { add: 0.5, reason: "Stolen resources go on its Hoard" } },
         target: (player, rival) => {
             const held = preludeResources.reduce((total, resource) => total + rival[resource + "Value"], 0);
@@ -239,7 +239,7 @@ const actThreeSteers = {
             "<b>Moves its Flagship</b> to break more worlds."],
         table: "<b>Breaking Worlds:</b> Broken World tokens make everyone Provoke Outrage." },
     12: { ...fateSteers[12][2],
-        notes: ["<b>Keeps every resource</b>, for its Hoard (Laugh at Your Rivals' Folly, 1 and 2).",
+        notes: ["<b>Keeps its Hoard</b>, and spends the resources in its slots as usual (Laugh at Your Rivals' Folly, 1 and 2).",
             "<b>Raids</b> Rivals holding resources first."],
         table: "<b>Rumors of the Haven:</b> the Haven stays secret. Follow the cards." },
     13: { ...fateSteers[13][2], deny: "warlord",
@@ -532,7 +532,20 @@ registerCampaignHook("keepsResource", (player, resource) => {
     // Never spared in its prelude: every resource for the Pirate, or one it keeps
     const steer = getSteer(player);
     if (steer == null) { return undefined; }
-    return (steer.keepAll || (getKeep(steer, player, resource) || 0) >= 2) ? true : undefined;
+    return (getKeep(steer, player, resource) || 0) >= 2 ? true : undefined;
+});
+
+// The Pirate's Hoard (cardstores.js): a bot never spends or trades what's on it
+registerCampaignHook("hoarded", (player, resource) => (getSteer(player) || {}).keepHoard ? getHoardCount(player, resource) : undefined);
+
+registerCampaignHook("raidNeed", (player, rival, resource, need) => {
+    // Anything it steals counts for its objective (Grow Your Hoard), most of all a type that puts its
+    // Hoard ahead of every Rival (Embarrass Your Rivals with Riches)
+    if (!(getSteer(player) || {}).keepHoard || !hasHoard(player) || rival == null || typeof rival.number != "number") { return undefined; }
+    if (campaign.act == 2 && !getHoardLeads(player).includes(resource) && getHoardLeads(player, { rival: rival, resource: resource }).includes(resource)) {
+        return { need: 2, note: "it puts its Hoard ahead of every Rival" };
+    }
+    return { need: Math.max(need, 1) };
 });
 
 registerCampaignHook("cannotDeclare", (player, ambition) => {

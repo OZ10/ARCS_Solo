@@ -30,8 +30,33 @@ const fateCharacters = {
         target: (player, rival) => canRaidSomewhere(player, rival) ? Math.min(getStealableGuildCount(rival) * 0.75, 2) : 0 },
     // The Admiral: a career officer. Outlaws first is already in empire.js (battleTargetBonus)
     7: { name: "Career officer", text: "bold in battle but disciplined, and goes after Outlaws first.",
-        risk: 0.7, nerve: 1, steady: 0.5 }
+        risk: 0.7, nerve: 1, steady: 0.5 },
+    // The Pirate: an opportunist. The richest Rival it can raid, and the least guarded
+    12: { name: "Opportunist", text: "goes after whoever has the most to steal and the fewest ships guarding it, spares buildings to raid them again, roams, and drives a hard bargain.",
+        spare: 0.5, roams: true,
+        target: (player, rival) => {
+            const held = getStealableCount(rival);
+            if (held == 0 || !canRaidSomewhere(player, rival)) { return 0; }
+            const others = players.filter(other => other !== player && other !== rival);
+            return (others.every(other => held >= getStealableCount(other)) ? 1 : 0) + (others.every(other => getLightestGuard(player, rival) <= getLightestGuard(player, other)) ? 0.75 : 0);
+        },
+        deal: () => ({ required: 0.5, reason: "As the Pirate, it drives a hard bargain." }) },
+    // The Peacekeeper: a referee. It never battles, so its character is in the Court and the Summits.
+    // Blocking already counts more against the leader (market.js getInfluenceBlockValue)
+    15: { name: "Stern referee", text: "blocks Rivals in the Court, the Power leader most of all, and deals fairly with everyone else.",
+        spite: 2,
+        deal: (bot, other) => getLeader(bot) === other ? { required: 0.75, reason: "As the Peacekeeper, it asks more of the Power leader." } : { required: -0.25, reason: "As the Peacekeeper, it deals fairly." } }
 };
+
+function getStealableCount(player) {
+    return preludeResources.reduce((total, resource) => total + (player[resource + "Value"] || 0), 0);
+}
+
+function getLightestGuard(player, rival) {
+    // The fewest ships that Rival has in a system where it could raid them
+    return Math.min(...getSystemIds().filter(id => (hasShipsOrBuildings(id, rival.number) || hasFlagshipAt(id, rival.number)) && canRaidIn(id, rival, player))
+        .map(id => getShips(id, rival.number).fresh + getShips(id, rival.number).damaged));
+}
 
 // A bold bot only takes on a bigger fleet with at least this many ships of its own
 const nerveShips = 3;

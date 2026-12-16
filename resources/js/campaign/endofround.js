@@ -380,7 +380,8 @@ function councilTitleStep() {
     if (!player.isHuman) {
         // A bot takes what it needs most, then whatever is there
         let left = slots;
-        trustResources.slice().sort((a, b) => getResourceNeed(player, b) - getResourceNeed(player, a)).forEach(resource => {
+        const wanted = resource => getRaidNeed(player, getPlayer(campaign.firstRegent), resource).need;
+        trustResources.slice().sort((a, b) => wanted(b) - wanted(a)).forEach(resource => {
             const take = Math.min(left, campaign.trust[resource]);
             roundEvent.steal[resource] = take;
             left -= take;

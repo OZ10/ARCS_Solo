@@ -260,12 +260,13 @@ function canMoveThenDo(player, action) {
     const hand = getBotCards(player);
     return hand.some(card => card.actions.includes("move") && (card.actions.includes(action)
         || hand.some(other => other !== card && other.actions.includes(action))
-        || (action == "battle" && getSpendable(player, "weapons") > 0)));
+        || (action == "battle" && getBotSpendable(player, "weapons") > 0)));
 }
 
 function hasSlotForRaid(player, resources) {
     // An empty resource slot, or a resource it could spare in its prelude to free one (#158)
-    if (getEmptySlots(player) > 0) { return true; }
+    // (A campaign's Pirate Hoard has room for everything)
+    if (getEmptySlots(player) > 0 || runCampaignHook("hoards", player) != null) { return true; }
     return preludeResources.some(resource => !resources.includes(resource) && player[resource + "Value"] > 0 && canSpareResource(player, resource) && !couldScoreFromHand(player, resource));
 }
 
