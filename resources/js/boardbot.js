@@ -264,6 +264,7 @@ function getBattleOdds(player, rival, id, extra = 0) {
         if (isOutlawNumber(player.number) && isRegentNumber(rival.number)) { odds.theirs += imperial.fresh + imperial.damaged; odds.theirFresh += imperial.fresh; }
         else if (canCommandEmpire(player.number) && isOutlawNumber(rival.number)) { odds.mine += hasImperialOfficers(player.number) ? getOfficersImperial(player, id) : Math.min(imperial.fresh, odds.mine); }
     }
+    odds.player = player;
     return odds;
 }
 
@@ -328,6 +329,9 @@ function wantsToRaid(player, rival) {
 }
 
 function isFavourableBattle(odds) {
+    // In a campaign, a bold or careful Fate sees the odds its own way (#299, campaignhooks.js)
+    const own = runCampaignHook("goodOdds", odds);
+    if (own !== undefined) { return own; }
     // As many ships as theirs, or all of theirs damaged: one hit each takes a Trophy
     return odds.mine > 0 && (odds.mine >= odds.theirs || odds.theirFresh == 0);
 }
@@ -937,6 +941,8 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
         if (planet != null) { const found = move(planet, 1, null, "build"); if (found != null) { return { ...found, why: "to build a city" }; } }
         if (gate != null) { const found = toGate(); if (found != null) { return found; } }
     }
+    // A Fate that roams goes out to open space before guarding a city (#299)
+    if (runCampaignHook("roams", player) === true) { const out = getExpansionMove(player, ok, move); if (out != null) { return out; } }
     const unguarded = getUnguardedCity(player, ok);
     if (unguarded != null) { const found = move(unguarded, 1, getCityWorth(player, unguarded), "guard"); if (found != null) { return { ...found, why: getGuardWhy(player, unguarded) }; } }
     // Its cluster's gate, with 2 or more of its buildings there (the user)
