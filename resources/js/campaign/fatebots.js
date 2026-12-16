@@ -85,8 +85,12 @@ const actTwoSetupCards = { 5: [214], 11: [217], 12: [215], 13: [212], 15: [216] 
 // the base Farseers, counted in the Court deck by courtdeck.js), Judge
 const actThreeSetupCards = { 2: [220], 10: [219], 17: [217], 21: [221], 23: [17], 24: [222] };
 const setupCardsByAct = { 2: actTwoSetupCards, 3: actThreeSetupCards };
-// The Act III setups' Outrage, and the Edicts they add to the rules booklet (#292)
-const fateSetupOutrage = { 19: ["relics"], 20: ["fuel", "materials"] };
+// The setups' Outrage in Act II (#304: the Pacifist and the Peacekeeper clear theirs first) and Act III
+// (#292). And the Edicts they add to the rules booklet. covers: the sentence of the setup it does (setup.js)
+const fateSetupOutrage = {
+    2: { 14: { clear: true, covers: "Clear all your Outrage" }, 15: { clear: true, provoke: ["weapons"], covers: "Clear all your Outrage" } },
+    3: { 19: { provoke: ["relics"], covers: "Provoke Relic Outrage" }, 20: { provoke: ["fuel", "materials"], covers: "Provoke Outrage of" } }
+};
 // Rebuke of the Empaths (60, the Pacifist): campaign/acttwo.js. laterFateEdictsVersion goes up when
 // more are added, so games set up before get them (courtdeck.js giveMissedSetupCards)
 // Advocate's Demand (45, the Advocate's Act II): campaign/fatedeals.js. It stays for Act III while the
@@ -163,18 +167,14 @@ function applyFateSetups(act) {
         if (act == 2 && state.fate == 5) { campaign.extraEvent = true; }
         // The Partisan adds Partisan Seizing for everyone (#284); it stays in the rules booklet
         if (act == 2 && state.fate == 6) { campaign.partisanLaw = true; }
+        // The setups' Outrage, before the cards they give: Arsenal Keepers is a Weapon card (#304)
+        applySetupOutrage(player, act);
         // Act II and III setups' Fate Guild cards (#284, #291)
         if (act >= 2) {
             (setupCardsByAct[act][state.fate] || []).forEach(number => { if (!player.guildCards.includes(number)) { player.guildCards.push(number); } });
             showGuildCardsRow(player);
             campaign.setupCardsGiven = act;
             campaign.setupCardsRechecked = act;
-        }
-        // Act III setups' Outrage (#292): the Redeemer's Relics, the Guardian's Fuel and Material,
-        // discarding those resources and Guild cards. Once
-        if (act == 3 && state.setupOutrage !== act) {
-            (fateSetupOutrage[state.fate] || []).forEach(resource => provokeOutrage(player, resource, false));
-            state.setupOutrage = act;
         }
         // Their Edicts: Reach Rejects Overlord (65), Rebuke of the Keepers (70)
         if (act >= 2) { ((laterFateEdicts[act] || {})[state.fate] || []).forEach(number => { if (!campaign.edicts.includes(number)) { campaign.edicts.push(number); } }); campaign.fateEdictsGiven = act; }
@@ -191,6 +191,45 @@ function applyFateSetups(act) {
     setupMonopolies(act);
     // Cards a Fate's setup shuffles into the Court deck (campaign/courtdeck.js, #285)
     applySetupDeck(act);
+}
+
+function applySetupOutrage(player, act) {
+    // Once for each Act: clearing all Outrage, then Provoking some, discarding those resources and Guild
+    // cards (#292, #304). Not the cards this setup gives. Kept for the setup window: state.setupOutrageDone
+    const state = getCampaignPlayer(player);
+    const setup = (fateSetupOutrage[act] || {})[state.fate];
+    if (act < 2 || state.setupOutrage === act) { return; }
+    state.setupOutrage = act;
+    state.setupOutrageDone = null;
+    if (setup == null) { return; }
+    const cleared = setup.clear ? (player.outraged || []).slice() : [];
+    if (setup.clear) { player.outraged = []; delete player.outrageAgents; showOutrageRow(player); }
+    const given = ((setupCardsByAct[act] || {})[state.fate] || []).filter(number => player.guildCards.includes(number));
+    player.guildCards = player.guildCards.filter(number => !given.includes(number));
+    const provoked = (setup.provoke || []).map(resource => {
+        const held = player[resource + "Value"] || 0, before = player.guildCards.slice();
+        provokeOutrage(player, resource, false);
+        return { resource: resource, count: held, cards: before.filter(number => !player.guildCards.includes(number)).map(number => getCourtCard(number).name) };
+    });
+    player.guildCards = player.guildCards.concat(given);
+    showGuildCardsRow(player);
+    state.setupOutrageDone = { act: act, cleared: cleared, provoked: provoked };
+}
+
+function getSetupOutrageRows(player, act) {
+    // What the setup did to its Outrage, for the table (setup.js)
+    const done = getCampaignPlayer(player).setupOutrageDone;
+    const setup = (fateSetupOutrage[act] || {})[getFateNumber(player)];
+    if (done == null || done.act !== act || setup == null) { return []; }
+    const whose = player.isHuman ? "your" : "its";
+    const name = resource => getGameIcon(resource) + " " + preludeResourceNames[resource];
+    const rows = [];
+    if (setup.clear) { rows.push(done.cleared.length > 0 ? "Clear " + whose + " " + done.cleared.map(name).join(" and ") + " Outrage" : "Clear " + whose + " Outrage: " + (player.isHuman ? "you have" : "it has") + " none"); }
+    done.provoked.forEach(item => {
+        const lost = (item.count > 0 ? [item.count + " " + name(item.resource)] : []).concat(item.cards);
+        rows.push("Provoke " + getGameIcon(item.resource) + " <b>" + preludeResourceNames[item.resource] + " Outrage</b>: " + (lost.length > 0 ? "discard " + lost.join(", ") : "nothing to discard"));
+    });
+    return rows.map(text => ({ player: player.number, text: text, covers: setup.covers, note: false }));
 }
 
 function ignoresPresenceLaw(playerNumber) {

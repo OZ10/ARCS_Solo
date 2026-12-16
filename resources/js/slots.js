@@ -169,6 +169,14 @@ function returnOverCapacity(player) {
     // A bot can't hold more resources than it has open slots (#167, #172): after a gain or a steal
     // it returns the ones it needs least to the supply. Returns what it returned, as a sentence, or null
     if (player.isHuman || player.isNeutral || !hasGameStarted()) { return null; }
+    const returned = returnExtraResources(player);
+    if (returned.length == 0) { return null; }
+    return "Player " + player.number + " has no room: it returns " + getStolenText(returned.map(resource => ({ id: resource, resource: resource })))
+        + " to the supply, the one" + (returned.length == 1 ? "" : "s") + " it needs least.";
+}
+
+function returnExtraResources(player) {
+    // The resources a bot has no slots for go back to the supply, the ones it needs least first. Returns them
     const returned = [];
     while (getUsedSlots(player) > getOpenSlots(player).length) {
         const resource = getResourceToLose(player);
@@ -176,9 +184,7 @@ function returnOverCapacity(player) {
         setPlayerResource(player, resource, player[resource + "Value"] - 1);
         returned.push(resource);
     }
-    if (returned.length == 0) { return null; }
-    return "Player " + player.number + " has no room: it returns " + getStolenText(returned.map(resource => ({ id: resource, resource: resource })))
-        + " to the supply, the one" + (returned.length == 1 ? "" : "s") + " it needs least.";
+    return returned;
 }
 
 function getKeepReason(player, resource) {

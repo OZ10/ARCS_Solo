@@ -32,7 +32,7 @@ function setUpRumors() {
     if (pirate.isHuman) {
         campaign.rumors = { mode: "table", pirate: pirate.number, haven: null, tokens: [], known: {} };
         campaign.setupSteps = (campaign.setupSteps || []).concat({ kind: "rumors", player: pirate.number });
-        return "Player " + pirate.number + " places the 4 Rumor tokens after this window";
+        return "You place them in the next window";
     }
     // A bot Pirate: the app chooses the Haven, and where the True and False Rumors go
     const planets = getRumorPlanets();
@@ -52,7 +52,7 @@ function setUpRumors() {
     // Shuffled, so their order says nothing
     tokens.sort(() => Math.random() - 0.5).forEach(token => { token.agents = []; token.up = false; addToken(token.system, "rumor", null, 0); });
     campaign.rumors = { mode: "app", pirate: pirate.number, haven: haven, tokens: tokens, known: {} };
-    return "4 Rumor tokens face down at " + tokens.map(token => getSystemShortName(token.system)).join(", ") + " (any 4 tokens: the app keeps which are True)";
+    return "4 Rumor tokens face down at " + tokens.map(token => getSystemChip(token.system)).join(" ") + " (any 4 tokens: the app keeps which are True)";
 }
 
 // A human Pirate places the real tokens: where?

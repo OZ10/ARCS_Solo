@@ -146,7 +146,7 @@ function setUpTwistedPassage() {
     const lines = ["the Twisted Passage in the middle of the map, with the event die on " + getTwistedPassageSymbol()];
     if (wraith.isHuman) {
         campaign.setupSteps = (campaign.setupSteps || []).concat({ kind: "passage", player: wraith.number });
-        lines.push("Player " + wraith.number + " places a Passage on a gate after this window");
+        lines.push("You place it in the next window");
         return lines;
     }
     const gate = chooseBotPassageGate(wraith);
