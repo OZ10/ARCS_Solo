@@ -242,6 +242,101 @@ function clearDamagedFlagshipPieces(player) {
     return lines;
 }
 
+// Hits on a Flagship in battle (#304), entered with the results (campaign rulebook pp.23-24). Its owner
+// chooses where they go when it attacks, the attacker when it defends; Armor always before its Upgrade.
+// The app picks: its owner spreads them over fresh pieces, an attacker finishes off damaged ones. Other
+// choices can be set on the panel
+
+function getBattleFlagshipSides() {
+    // [{ side, player, taker }]: the Flagships in this battle, and who takes destroyed pieces as Trophies
+    const { attacker, defender } = battle;
+    const firstRegent = campaign != null && campaign.firstRegent != null ? getPlayer(campaign.firstRegent) : null;
+    const sides = [];
+    if (getBattleFlagship(attacker) != null) {
+        sides.push({ side: "attacker", player: attacker, taker: typeof defender.number == "number" ? defender : defender.campaignDefender == "empire" && firstRegent !== attacker ? firstRegent : null });
+    }
+    if (getBattleFlagship(defender) != null) { sides.push({ side: "defender", player: defender, taker: attacker }); }
+    return sides;
+}
+
+function planFlagshipHits(player, hits, attacking) {
+    // Where the hits go: { slots (the board after them), lines, destroyed: ["city" | "starport"], most }
+    const slots = JSON.parse(JSON.stringify(player.flagship.slots));
+    const most = getFlagshipPieces(player).reduce((total, piece) => total + (piece.damaged ? 1 : 2), 0);
+    const done = [], destroyed = [];
+    for (let hit = 0; hit < Math.min(hits, most); hit++) {
+        const options = flagshipSlots.map((slot, index) => {
+            const part = slots[slot.key].armor != null ? "armor" : "upgrade";
+            const piece = slots[slot.key][part];
+            return piece == null ? null : { slot: slot, part: part, piece: piece, index: index, worth: (part == "upgrade" && slot.key != "hull" ? 2 : 1) + (piece.kind == "starport" ? 0.5 : 0) };
+        }).filter(option => option != null);
+        const target = options.sort((a, b) => attacking
+            ? Number(a.piece.damaged) - Number(b.piece.damaged) || a.worth - b.worth || b.index - a.index
+            : Number(b.piece.damaged) - Number(a.piece.damaged) || b.worth - a.worth || b.index - a.index)[0];
+        const name = target.slot.name + " " + (target.part == "armor" ? "Armor" : "Upgrade") + " (" + target.piece.kind + ")";
+        const line = done.find(item => item.name == name) || (done.push({ name: name, what: [] }), done[done.length - 1]);
+        if (target.piece.damaged) { slots[target.slot.key][target.part] = null; destroyed.push(target.piece.kind); line.what.push("destroyed"); }
+        else { target.piece.damaged = true; line.what.push("damaged"); }
+    }
+    return { slots: slots, lines: done.map(item => item.name + ": " + item.what.join(", then ")), destroyed: destroyed, most: most };
+}
+
+function getBattleFlagshipHits(side) {
+    return (battle.flagshipHits || {})[side] || 0;
+}
+
+function getBattleFlagshipHtml() {
+    // Under the battle's losses in its results (battle.js showBattleResults)
+    if (campaign == null || !campaignMode) { return ""; }
+    return getBattleFlagshipSides().filter(item => getFlagshipPieces(item.player).length > 0).map(item => {
+        const plan = planFlagshipHits(item.player, getBattleFlagshipHits(item.side), item.side == "attacker");
+        const step = (change, label, icon) => "<button type=\"button\" id=\"flagshipHits_" + item.side + (change > 0 ? "_more" : "_fewer") + "\" onclick=\"stepFlagshipHits('" + item.side + "', " + change + ")\" aria-label=\"" + label + "\"><i class=\"bi " + icon + "\"></i></button>";
+        return "<div class=\"turnsection mt-2\"><div class=\"d-flex justify-content-between align-items-center\"><span><i class=\"bi bi-star-fill\"></i> Hits on " + getPlayerTag(item.player).replace(/<\/span>$/, "'s</span>") + " <b>Flagship</b></span>"
+            + "<span class=\"favorstep\">" + step(-1, "One hit fewer", "bi-dash") + "<b>" + getBattleFlagshipHits(item.side) + "</b>" + step(1, "One hit more", "bi-plus") + "</span></div>"
+            + (plan.lines.length > 0 ? "<div class=\"small text-secondary mt-1\">" + plan.lines.join("<br>") + "</div>" : "") + "</div>";
+    }).join("");
+}
+
+function stepFlagshipHits(side, change) {
+    const item = getBattleFlagshipSides().find(other => other.side == side);
+    const most = planFlagshipHits(item.player, 0, true).most;
+    battle.flagshipHits = { ...(battle.flagshipHits || {}), [side]: Math.min(Math.max(getBattleFlagshipHits(side) + change, 0), most) };
+    document.getElementById("battleFlagshipHits").innerHTML = getBattleFlagshipHtml();
+}
+
+function applyBattleFlagshipHits() {
+    // With the battle's results: on the Flagship boards. Pieces destroyed are Trophies, but its cities don't
+    // Provoke Outrage or Ransack the Court (p.22)
+    if (campaign == null || !campaignMode) { return; }
+    noteOathTrophies();
+    getBattleFlagshipSides().forEach(item => {
+        const hits = getBattleFlagshipHits(item.side);
+        if (hits == 0) { return; }
+        const plan = planFlagshipHits(item.player, hits, item.side == "attacker");
+        item.player.flagship.slots = plan.slots;
+        const kept = item.taker != null && runCampaignHook("returnsTrophies", item.taker) == null;
+        // (An Oath of Peace returns them after the battle: campaign/cardstores.js)
+        if (item.taker != null) {
+            plan.destroyed.forEach(kind => { const key = kind == "city" ? "citiesAsTrophies" : "starportsTrophy"; item.player[key] = (item.player[key] || 0) + 1; });
+            adjustCounter(item.taker, "trophies", plan.destroyed.length);
+        }
+        renderFlagshipSection(item.player);
+        const room = plan.destroyed.includes("city") ? returnOverCapacity(item.player) : null;
+        showMessageToast("Player " + item.player.number + "'s Flagship", plan.lines.join("<br>") + (kept && plan.destroyed.length > 0 ? "<br>Player " + item.taker.number + " takes " + plan.destroyed.length + " as Trophies." : "") + (room != null ? "<br>" + room : ""));
+    });
+    battle.flagshipHits = {};
+}
+
+function getLoneFlagshipTargets() {
+    // A defending Flagship with no other ships there: its pieces take the hits ships would (p.24). It only
+    // intercepts with a Defense Array. null when there are ships, or nothing to hit
+    if (getBattleFlagship(battle.defender) == null) { return null; }
+    const pieces = getFlagshipPieces(battle.defender);
+    if (pieces.length == 0) { return null; }
+    const damaged = pieces.filter(piece => piece.damaged).length;
+    return { fresh: pieces.length - damaged, damaged: damaged, limits: { interceptHits: getFlagshipIntercepts() } };
+}
+
 // The panel: a Flagship section in the Board section, in place of the map's building tiles
 
 function renderFlagshipSection(player) {

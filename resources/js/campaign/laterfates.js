@@ -108,8 +108,12 @@ const laterFates = {
             grand: "Break the Worlds of the Reach", conditions: ["No Rival won Warlord, and every player has Outrage.", "No Rival won Warlord, and more buildings on Breaking Worlds than the current chapter, or no buildings on the map."] } },
     12: { act2: { start: startByCount(24, 21, 18), setup: "Gain a Flagship (fresh starports on Tractor Beam and Defense Array). Gain Pirate Hoard (02) and Pirate Fleet (03). Place 1 ship on the gate of each cluster with no Loyal ships.",
             text: "<b>Grow Your Hoard:</b> at the end of a chapter, 1 for each resource on the Hoard. <b>Embarrass Your Rivals:</b> at the end of a chapter, 2 for each resource type the Hoard has more of than each Rival.",
-            ask: [{ text: "How many resources are on its Hoard?", per: 1 }, { text: "How many resource types does its Hoard have more of than each Rival?", per: 2 }] },
+            // Both from the panels (cardstores.js, #304)
+            auto: [{ reason: "for resources on the Hoard (Grow Your Hoard)", amount: player => getHoardCount(player) },
+                { reason: "for types its Hoard has more of than each Rival (Embarrass Your Rivals with Riches)", amount: player => getHoardLeads(player).length * 2 }] },
         act3: { setup: "Shuffle 2 Rumors Spread (09-10) into the Court deck. Place 2 True and 2 False Rumor tokens face down (the True ones mark the Haven's cluster and planet symbol). Add Rumors of the Haven (11) and Sharing Rumors (12). At the end of Act III, Rivals guess the Haven's planet: a right guess is +10 for them and -10 for the Pirate; no right guess is +10 for the Pirate.",
+            // Nothing to declare with fewer than 2 on the Hoard
+            skip: player => getHoardCount(player) < 2,
             grand: "Laugh at Your Rivals' Folly", conditions: ["The Hoard has 2+ resources, and you truthfully declare no Rival pieces are in the Haven's system.", "The Hoard has 2+ resources, and you truthfully declare one of your pieces is there."] } },
     13: { act2: { start: startByCount(18, 16, 14), setup: "Gain Spore Ships (02). Scrap 2 Loyal ships, then make up 8 Loyal ships on the map.",
             text: "<b>Contact an Ancient Intelligence:</b> for each ambition you win, 1 for each Blight in systems with your ships. <b>Spread the Spores:</b> 1 each time you place Blight with Spore Ships.",
@@ -272,7 +276,7 @@ function getLaterChapterQuestions() {
         const data = getLaterFate(state.fate, campaign.act);
         if (data == null) { return; }
         // Grand ambitions the board can check are scored without a question (applyLaterAutoObjectives)
-        if (data.grand != null && data.count != null) { return; }
+        if (data.grand != null && (data.count != null || (data.skip != null && data.skip(player)))) { return; }
         if (data.grand != null) {
             // Act III "A" and "B" Fates: their grand ambitions, scored with the ambitions
             const power = grandAmbitionPower[roundNumber] || grandAmbitionPower[4];

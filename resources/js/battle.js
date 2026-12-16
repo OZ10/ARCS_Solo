@@ -217,7 +217,7 @@ function evaluateDice(assaultDice, skirmishDice, fresh, damaged, buildingHits, p
         expectedBuildingHits += buildingHitsRolled * outcome.chance;
         expectedBuildingValue += (buildingScores[buildingHitsRolled] || 0) * outcome.chance;
         if (raid != null && outcome.keys >= raid.keys) { keyChance += outcome.chance; }
-        if (raid != null) { raidValue += getRaidValueFor(raid, outcome.keys) * outcome.chance; }
+        if (raid != null) { raidValue += getRaidValueFor(raid, outcome.keys, raid.perShip ? getDamagedLeft(fresh, damaged, outcome.hits) : Infinity) * outcome.chance; }
         const ambush = outcome.ambush || (limits.mirror && assaultDice > 0);
         expectedDamage += (outcome.damage + (ambush ? interceptHits : 0)) * outcome.chance;
         if (ambush) { ambushChance += outcome.chance; }
@@ -637,6 +637,8 @@ function resetBattleRaid() {
     // A defender with no cities or starports has no buildings on the board (#130)
     battle.noBuildings = battle.defender != null && hasNoBuildings(battle.defender);
     battle.raidRolled = false;
+    battle.raidFleet = false;
+    battle.flagshipHits = {};
     battle.inGate = false;
     battle.planet = null;
     battle.buildingKinds = [];
@@ -701,6 +703,51 @@ function getBattleFlagship(player) {
 }
 
 function isRaidAllowedHere(hasBuildings) {
+    return isBuildingRaidAllowed(hasBuildings) || canRaidShips(hasBuildings);
+}
+
+function canRaidShips(hasBuildings) {
+    // A campaign's Pirate Fleet: raid dice with no defending buildings or Flagship. Only resources, at most 1
+    // for each damaged defending ship (campaign/cardstores.js)
+    const defender = battle.defender;
+    if (defender == null || typeof defender.number != "number" || isBuildingRaidAllowed(hasBuildings) || runCampaignHook("raidsShips", battle.attacker) !== true) { return false; }
+    const flagship = getBattleFlagship(defender);
+    if (flagship != null && flagship.slots.tractor.upgrade != null) { return false; }
+    const start = battle.start || battle;
+    return battle.fresh + battle.damaged + getImperialDefending(battle) > 0 || start.fresh + start.damaged + getImperialDefending(start) > 0;
+}
+
+function getImperialDefending(counts) { return (counts.impDefFresh || 0) + (counts.impDefDamaged || 0); }
+
+function isShipRaid() {
+    // The raid in this battle is from ships only (canRaidShips). Once rolled, as it was then
+    if (battle.raidRolled) { return battle.raidFleet === true; }
+    const counts = battle.attacker.isHuman && battle.start != null ? battle.start : battle;
+    return canRaidShips(counts.freshBuildings + counts.damagedBuildings > 0);
+}
+
+function getShipRaidMost() {
+    // The damaged defending ships still there
+    return battle.damaged + (battle.impDefDamaged || 0);
+}
+
+function getBattleRaidWants() {
+    // What could be stolen in this battle: from ships only, just resources
+    const wants = getRaidWants(battle.attacker, battle.defender);
+    return isShipRaid() ? wants.filter(want => want.resource != null) : wants;
+}
+
+function getStealStore() {
+    // The campaign card what it steals goes on, or null (campaign/cardstores.js)
+    return runCampaignHook("hoards", battle.attacker) || null;
+}
+
+function canStillRaid() {
+    // Any attacking ship left to spend the keys (rulebook p.16), or a campaign's Flagship
+    return getAttackingShipsLeft() > 0 || getBattleFlagship(battle.attacker) != null;
+}
+
+function isBuildingRaidAllowed(hasBuildings) {
     const defender = battle.defender;
     if (defender != null && typeof defender.number == "number" && typeof hasFlagship == "function" && hasFlagship(defender)) {
         const flagship = getBattleFlagship(defender);
@@ -731,9 +778,12 @@ function getRaidWants(attacker, defender) {
         return [{ id: "guild:" + guardians.number, name: guardians.name, keys: guardians.keys, need: 0 }];
     }
 
-    const resources = preludeResources.filter(resource => defender[resource + "Value"] > 0).map(resource => ({
-        id: "resource:" + resource, resource: resource, name: preludeResourceNames[resource], need: getResourceNeed(attacker, resource)
-    }));
+    // Those on a campaign card have their keys printed (campaign/cardstores.js)
+    const resources = preludeResources.filter(resource => defender[resource + "Value"] > 0).flatMap(resource => {
+        const want = { id: "resource:" + resource, resource: resource, name: preludeResourceNames[resource], need: getResourceNeed(attacker, resource), held: defender[resource + "Value"] - getStoredCount(defender, resource) };
+        return [want].filter(item => item.held > 0).concat((runCampaignHook("storedResources", defender, resource) || [])
+            .map(store => ({ ...want, id: want.id + ":" + store.on, held: store.count, keys: 2, stored: store.on, note: "on " + (defender.isHuman ? "their " : "its ") + store.on })));
+    });
     // A campaign's protected Guild cards can't be stolen
     const guildCards = getPlayerGuildCards(defender).filter(card => !card.protected).map(card => ({
         id: "guild:" + card.number, card: card.number, name: card.name, keys: card.keys, need: getResourceNeed(attacker, card.resource)
@@ -759,21 +809,22 @@ function getRaidWants(attacker, defender) {
 
 function getRaidPlan() {
     // Made once for this attacker and defender, then kept as it's ticked and its keys entered
-    const key = battle.attacker.number + ">" + battle.defender.number;
+    const key = battle.attacker.number + ">" + battle.defender.number + (isShipRaid() ? " ships" : "");
     if (battle.raidPlan != null && battle.raidPlan.key == key) { return battle.raidPlan.rows; }
-    const wants = getRaidWants(battle.attacker, battle.defender);
+    const wants = getBattleRaidWants();
     const rows = [];
     wants.forEach(want => {
         // A resource once for each the defender holds, as each is in its own slot
         // Pieces held (Vow of Fairness) once each too, as many as they hold
-        const count = want.resource != null ? Math.max(battle.defender[want.resource + "Value"], 1) : (want.count || 1);
+        const count = want.resource != null ? Math.max(want.held, 1) : (want.count || 1);
         for (let index = 0; index < count; index++) {
-            rows.push({ id: want.id, resource: want.resource, icon: want.icon, note: want.note, name: want.name, nth: index + 1, keys: want.keys != null ? want.keys : 0, printed: want.keys != null, need: want.need, on: false });
+            rows.push({ id: want.id, resource: want.resource, stored: want.stored, icon: want.icon, note: want.note, name: want.name, nth: index + 1, keys: want.keys != null ? want.keys : 0, printed: want.keys != null, need: want.need, on: false });
         }
     });
     // What it goes for: what it needs, as many resources as it has room for (empty slots, or a
     // resource it doesn't need to swap out). Otherwise the most wanted thing, as before
-    let room = getEmptySlots(battle.attacker) + preludeResources.filter(resource => getResourceNeed(battle.attacker, resource) == 0)
+    // (A campaign's Pirate Hoard has room for everything)
+    let room = getStealStore() != null ? Infinity : getEmptySlots(battle.attacker) + preludeResources.filter(resource => getResourceNeed(battle.attacker, resource) == 0)
         .reduce((total, resource) => total + battle.attacker[resource + "Value"], 0);
     rows.forEach(row => {
         if (row.need == 0) { return; }
@@ -813,20 +864,25 @@ function getBattleRaid(buildingsAreTarget) {
     const items = getBattleRaidItems().filter(row => row.keys > 0);
     if (items.length == 0) { return null; }
     const worth = items.map(row => ({ keys: row.keys, value: defaultBotPersonality.raidWeight * raidNeedFactor[row.need] }));
-    return { keys: worth.reduce((total, item) => total + item.keys, 0), value: worth.reduce((total, item) => total + item.value, 0), items: worth, buildingsAreTarget: buildingsAreTarget };
+    return { keys: worth.reduce((total, item) => total + item.keys, 0), value: worth.reduce((total, item) => total + item.value, 0), items: worth, buildingsAreTarget: buildingsAreTarget, perShip: isShipRaid() };
 }
 
-function getBestRaidPick(items, keys) {
+function getDamagedLeft(fresh, damaged, hits) {
+    // The most damaged ships left after these hits: every fresh one damaged first
+    return hits <= fresh ? damaged + hits : Math.max(damaged + fresh - (hits - fresh), 0);
+}
+
+function getBestRaidPick(items, keys, most = Infinity) {
     // Which of items ({ keys, value }) a roll of this many keys takes: the most valuable set that
     // fits, and on a tie the one with things higher on the list. As [true/false] for each
     let best = { value: -1, pick: items.map(() => false) };
     const count = Math.min(items.length, 10);
     for (let mask = 0; mask < (1 << count); mask++) {
-        let used = 0, value = 0;
+        let used = 0, value = 0, things = 0;
         for (let index = 0; index < count; index++) {
-            if (mask & (1 << index)) { used += items[index].keys; value += items[index].value; }
+            if (mask & (1 << index)) { used += items[index].keys; value += items[index].value; things++; }
         }
-        if (used > keys) { continue; }
+        if (used > keys || things > most) { continue; }
         // Higher on the list breaks a tie: a lower bit set for an earlier item scores a little more
         // Before that, the set that uses more keys: taking from the dearer slot leaves the cheap
         // one to raid again later (#190)
@@ -836,10 +892,10 @@ function getBestRaidPick(items, keys) {
     return best.pick;
 }
 
-function getRaidValueFor(raid, keys) {
+function getRaidValueFor(raid, keys, most = Infinity) {
     // What a roll of this many keys takes: the most valuable things it's going for that fit
     if (raid.items == null) { return keys >= raid.keys ? raid.value : 0; }
-    const pick = getBestRaidPick(raid.items, keys);
+    const pick = getBestRaidPick(raid.items, keys, most);
     return raid.items.reduce((total, item, index) => total + (pick[index] ? item.value : 0), 0);
 }
 
@@ -899,7 +955,10 @@ function showBattleRaid() {
     // The app knows from its counters when the defender has no buildings, so it says so (#137)
     // A Flagship's owner (campaign): raid dice only with its Flagship here, and none with a Tractor Beam
     const flagshipOwner = battle.defender != null && typeof battle.defender.number == "number" && typeof hasFlagship == "function" && hasFlagship(battle.defender);
-    if (flagshipOwner && battle.freshBuildings + battle.damagedBuildings == 0) {
+    const fleetNote = !isShipRaid() ? "" : "<div class=\"nobuildingsnote\" id=\"battleFleetNote\"><i class=\"bi bi-info-circle\"></i> <b>Pirate Fleet:</b> raid dice with no buildings here. Resources only, at most 1 for each damaged defending ship.</div>";
+    if (fleetNote != "") {
+        html += fleetNote;
+    } else if (flagshipOwner && battle.freshBuildings + battle.damagedBuildings == 0) {
         const flagship = getBattleFlagship(battle.defender);
         html += "<div class=\"nobuildingsnote\" id=\"battleNoBuildingsNote\"><i class=\"bi bi-info-circle\"></i> " + defender + " has a Flagship: "
             + (flagship == null ? "with no defending buildings or Flagship here, no raid dice." : flagship.slots.tractor.upgrade != null ? "its Tractor Beam stops raid dice." : "it's defending here, so raid dice are available.") + "</div>";
@@ -914,7 +973,7 @@ function showBattleRaid() {
         return;
     }
 
-    const wants = getRaidWants(battle.attacker, battle.defender);
+    const wants = getBattleRaidWants();
     if (wants.length == 0) {
         // Why, when they hold something a Lore card protects (#250)
         const blocked = typeof getRaidBlockedReason == "function" ? getRaidBlockedReason(battle.attacker, battle.defender) : null;
@@ -938,7 +997,8 @@ function showBattleRaid() {
     const unknown = items.filter(row => row.keys == 0);
     const total = items.reduce((sum, row) => sum + row.keys, 0);
     html += "<div class=\"raidtotal\" id=\"battleRaidTotal\">" + (items.length == 0 ? "Not raiding."
-        : "Raiding for <b>" + getRaidItemsText(items) + ": " + total + " key" + (total == 1 ? "" : "s") + "</b>." + (unknown.length > 0 ? " Enter the keys for " + getRaidItemsText(unknown) + "." : " The dice it chooses aim for that.")) + "</div>";
+        : "Raiding for <b>" + getRaidItemsText(items) + ": " + total + " key" + (total == 1 ? "" : "s") + "</b>." + (unknown.length > 0 ? " Enter the keys for " + getRaidItemsText(unknown) + "." : " The dice it chooses aim for that.")) + "</div>"
+        + (getStealStore() != null ? "<div class=\"small text-muted text-center mt-1\">What it steals goes on its <b>" + getStealStore() + "</b>.</div>" : "");
     section.innerHTML = html;
 }
 
@@ -970,7 +1030,10 @@ function chooseBattleDice() {
     const defendingDamaged = battle.damaged + (battle.impDefDamaged || 0);
     const hasShips = defendingFresh + defendingDamaged > 0;
     const buildingHits = getHitsToDestroy(battle.freshBuildings, battle.damagedBuildings);
-    if (!hasShips && buildingHits == 0) {
+    // A campaign's Flagship defending with no ships: its Upgrades and Armor take the hits (campaign/flagships.js)
+    const flagshipTargets = !hasShips && typeof getLoneFlagshipTargets == "function" ? getLoneFlagshipTargets() : null;
+    const hasTargets = hasShips || flagshipTargets != null;
+    if (!hasTargets && buildingHits == 0) {
         advice.innerHTML = "<div class=\"text-muted\">" + getPlayerTag(battle.defender) + " has nothing to attack.</div>";
         return;
     }
@@ -988,11 +1051,11 @@ function chooseBattleDice() {
     // and nothing is held back. If only some are, it holds back to spare the others. If none
     // are, it only attacks to steal
     const buildings = getBattleBuildings();
-    const onPurpose = !hasShips && buildings.every(building => building.value >= 0);
+    const onPurpose = !hasTargets && buildings.every(building => building.value >= 0);
     // How loosely it chooses depends on the difficulty (#71)
     const mood = getBattleMood(getBotPersonality(battle.attacker));
     const raid = getBattleRaid(onPurpose);
-    if (!hasShips && buildings.every(building => building.value < 0) && raid == null) {
+    if (!hasTargets && buildings.every(building => building.value < 0) && raid == null) {
         advice.innerHTML = "<div class=\"battleroll\">Don't attack</div><div class=\"fst-italic\">Destroying "
             + buildings.map(building => getBuildingName(building.type)).join(" or ") + " would cost it more than it gains.</div>";
         return;
@@ -1001,9 +1064,9 @@ function chooseBattleDice() {
     // A Fate that spares buildings gains less from destroying one while there are ships to hit (#299)
     const buildingScores = getBuildingScores(buildings).map(score => hasShips && score > 0 && mood.spareBuildings != null ? score * mood.spareBuildings : score);
     // With no ships to hit and no building it wants destroyed, only raid dice are any use (#113)
-    const raidOnly = !hasShips && !onPurpose && raid != null && Math.max(...buildingScores) <= 0;
+    const raidOnly = !hasTargets && !onPurpose && raid != null && Math.max(...buildingScores) <= 0;
     // In a campaign the Blight takes 2 hits to damage or destroy, and doesn't intercept (campaignhooks.js)
-    const targets = runCampaignHook("battleTargets") || { fresh: defendingFresh, damaged: defendingDamaged, limits: {} };
+    const targets = runCampaignHook("battleTargets") || flagshipTargets || { fresh: defendingFresh, damaged: defendingDamaged, limits: {} };
     const limits = { ...getBattleLimits(), ...targets.limits, raidOnly: raidOnly };
     const options = onPurpose
         ? getDiceOptions(getBattleDiceLimit(), 0, buildingHits, 0, mood, raid, getBattleRerolls(), [], limits)
@@ -1011,7 +1074,7 @@ function chooseBattleDice() {
 
     // With no ships to hit, attacking at all can cost more than it gains: a raid that would
     // almost certainly destroy a city it doesn't want destroyed (#113)
-    if (!hasShips && Math.max(...options.map(option => option.score)) < 0) {
+    if (!hasTargets && Math.max(...options.map(option => option.score)) < 0) {
         advice.innerHTML = "<div class=\"battleroll\">Don't attack</div><div class=\"fst-italic\">Raiding here would probably destroy "
             + buildings.map(building => getBuildingName(building.type)).join(" or ") + ", which would cost it more than it would steal.</div>";
         return;
@@ -1046,18 +1109,20 @@ function chooseBattleDice() {
             + (raid != null ? " Their " + raidText + (raid.items.length == 1 ? " isn't" : " aren't") + " worth the risk." : "")
             + (hasShips && wantedBuilding != null && choice.expectedBuildingHits > 0 ? " Happy to hit " + getBuildingName(wantedBuilding.type) + "." : "")) + "</div>"
         + "<div class=\"mt-2\"><b>Assign hits:</b> "
-        + (hasShips ? getHitAdvice(canAttackAgain) + (buildingHits > 0 ? " Any hits left over go to buildings" + buildingOrder + "." : "") : "All hits go to buildings" + buildingOrder + ".") + "</div>"
+        + (isShipRaid() && choice.raidDice > 0 ? "Damage fresh ships first: Pirate Fleet steals at most 1 resource for each damaged ship left."
+            : flagshipTargets != null ? "On the Flagship: finish off damaged Upgrades and Armor first (Armor before its Upgrade), then damage the most useful." + (buildingHits > 0 ? " Or on the buildings" + buildingOrder + "." : "")
+            : hasShips ? getHitAdvice(canAttackAgain) + (buildingHits > 0 ? " Any hits left over go to buildings" + buildingOrder + "." : "") : "All hits go to buildings" + buildingOrder + ".") + "</div>"
         + "<div><b>Own ships:</b> damage fresh ships before losing damaged ones.</div>"
         + (getBattleRerolls() > 0 && choice.skirmishDice > 0
             ? "<div><b>Skirmishers:</b> reroll up to " + getBattleRerolls() + " blank skirmish " + (getBattleRerolls() == 1 ? "die" : "dice") + " if it still needs hits.</div>" : "")
         + getLeaderDiceNotes(choice)
         + "<details class=\"small text-muted mt-2\" id=\"battleDetails\"><summary>Details</summary>"
-        + (usefulHits > 0 ? "<div>Expected hits: " + choice.expectedHits.toFixed(1) + " (" + usefulHits + " would destroy every " + (hasShips ? "ship" : "building") + ")</div>" : "")
+        + (usefulHits > 0 ? "<div>Expected hits: " + choice.expectedHits.toFixed(1) + " (" + usefulHits + " would destroy every " + (hasShips ? "ship" : flagshipTargets != null ? "Upgrade and Armor" : "building") + ")</div>" : "")
         + (raid != null && choice.raidDice > 0 ? "<div>Chance of " + raid.keys + " key" + (raid.keys == 1 ? "" : "s") + ": " + Math.round(choice.keyChance * 100) + "%</div>" : "")
         + (interceptHits > 0 && choice.ambushChance > 0
             ? "<div>Ambush or intercept chance: " + Math.round(choice.ambushChance * 100) + "% (would take " + interceptHits + " hit" + (interceptHits == 1 ? "" : "s") + " first)</div>"
             : "<div>No risk of an ambush</div>")
-        + (hasShips && buildingHits > 0
+        + (hasTargets && buildingHits > 0
             ? "<div>Expected hits on buildings: " + choice.expectedBuildingHits.toFixed(1) + "</div>"
             : "")
         + buildings.map(building => "<div>Destroying " + getBuildingName(building.type) + ": gains " + building.gain.toFixed(1) + ", costs " + building.cost.toFixed(1) + "</div>").join("")
@@ -1069,7 +1134,7 @@ function chooseBattleDice() {
         + "<div class=\"alert alert-secondary py-2 px-3 mt-2 mb-0 small\"><b>After the roll:</b> set the ships and buildings above to what's left.</div>";
 
     noteBattleStart();
-    if (choice.raidDice > 0) { battle.raidRolled = true; battle.keysRolled = null; }
+    if (choice.raidDice > 0) { battle.raidFleet = isShipRaid(); battle.raidRolled = true; battle.keysRolled = null; }
     showHideElement([document.getElementById("battleDone")], true);
 
     // The bot may attack again (with the same or updated ships), so it can choose again
@@ -1150,17 +1215,19 @@ function showBattleResults() {
     const losses = getBattleLosses();
     const attacker = getPlayerTag(battle.attacker), defender = getPlayerTag(battle.defender);
     const plural = (count, word) => count + " " + word + (count == 1 ? "" : "s");
+    // A campaign's Oath of Peace returns them (campaign/cardstores.js)
+    const takenBy = (player, name) => { const returns = runCampaignHook("returnsTrophies", player); return returns != null ? "returned (" + returns + ")" : "taken by " + name + " as trophies"; };
 
     let lines = [];
     if (losses.defenderShips > 0) {
-        lines.push(defender + ": " + plural(losses.defenderShips, "ship") + " destroyed, taken by " + attacker + " as trophies");
+        lines.push(defender + ": " + plural(losses.defenderShips, "ship") + " destroyed, " + takenBy(battle.attacker, attacker));
     }
     if (losses.attackerShips > 0) {
-        lines.push(attacker + ": " + plural(losses.attackerShips, "ship") + " destroyed, taken by " + defender + " as trophies");
+        lines.push(attacker + ": " + plural(losses.attackerShips, "ship") + " destroyed, " + takenBy(battle.defender, defender));
     }
     // Imperial ships (#238)
-    if (losses.defenderImperial > 0) { lines.push(plural(losses.defenderImperial, "Imperial ship") + " defending with " + defender + " destroyed, taken by " + attacker + " as trophies"); }
-    if (losses.attackerImperial > 0) { lines.push(plural(losses.attackerImperial, "Imperial ship") + " attacking with " + attacker + " destroyed, taken by " + defender + " as trophies"); }
+    if (losses.defenderImperial > 0) { lines.push(plural(losses.defenderImperial, "Imperial ship") + " defending with " + defender + " destroyed, " + takenBy(battle.attacker, attacker)); }
+    if (losses.attackerImperial > 0) { lines.push(plural(losses.attackerImperial, "Imperial ship") + " attacking with " + attacker + " destroyed, " + takenBy(battle.defender, defender)); }
 
     let html = "<div class=\"fw-bold mb-1\">The battle</div>"
         + (lines.length > 0 ? lines.map(line => "<div>" + line + "</div>").join("") : (losses.defenderBuildings == 0 && !(losses.attackerJudge > 0) && !losses.bunkerDestroyed ? "<div class=\"text-muted\">Nothing was destroyed.</div>" : ""));
@@ -1212,6 +1279,8 @@ function showBattleResults() {
     html += getLeaderBattleResultsHtml(losses);
     // The Judge's ships and a Bunker, in a campaign (campaign/cfates.js)
     html += runCampaignHook("battleResultsHtml", losses) || "";
+    // Hits on a Flagship, in a campaign (campaign/flagships.js)
+    if (typeof getBattleFlagshipHtml == "function") { html += "<div id=\"battleFlagshipHits\">" + getBattleFlagshipHtml() + "</div>"; }
 
     // The human player says what they stole, if anything: only when a raid was possible, a
     // building here or the defender with none on the board (#128). With no attacking ships left, no
@@ -1220,38 +1289,44 @@ function showBattleResults() {
     // Raiding needs any attacking ship left, damaged ones too (rulebook: "if any attacking ships remain", #199)
     // Why there's nothing to choose, so a raid isn't just missing (#272)
     const raidNote = text => "<div class=\"small text-secondary mt-2\" id=\"battleNoSteal\">" + tagPlayerNames(text) + "</div>";
-    if (battle.attacker.isHuman && typeof battle.defender.number == "number" && getAttackingShipsLeft() == 0) {
+    if (battle.attacker.isHuman && typeof battle.defender.number == "number" && !canStillRaid()) {
         html += raidNote("No raid: you have no attacking ships left to spend the keys.");
     } else if (battle.attacker.isHuman && typeof battle.defender.number == "number" && !isRaidAllowedHere(startBuildings > 0)) {
         html += raidNote("No raid here: raid dice need a building of Player " + battle.defender.number + "'s in this system, unless they have none on the board.");
     } else if (battle.attacker.isHuman && typeof battle.defender.number == "number" && !isLeaderRaidAllowed(true)) {
         html += raidNote("No raid here: a Leader or Lore card stops it.");
     }
-    if (battle.attacker.isHuman && getAttackingShipsLeft() > 0 && isLeaderRaidAllowed(isRaidAllowedHere(startBuildings > 0))) {
-        const wants = getRaidWants(battle.attacker, battle.defender);
-        if (wants.length == 0 && typeof battle.defender.number == "number") {
+    const raidMost = isShipRaid() ? getShipRaidMost() : null;
+    if (battle.attacker.isHuman && canStillRaid() && isLeaderRaidAllowed(isRaidAllowedHere(startBuildings > 0))) {
+        const wants = raidMost === 0 ? [] : getBattleRaidWants();
+        if (raidMost === 0) {
+            html += raidNote("No raid: Pirate Fleet steals at most 1 resource for each damaged defending ship still there, and there are none.");
+        } else if (wants.length == 0 && typeof battle.defender.number == "number") {
             html += raidNote("Nothing to steal: Player " + battle.defender.number + " has no resources, and no Guild cards a raid can take.");
         }
         if (wants.length > 0) {
             // A resource can be stolen more than once, up to how many they hold (#144). A Guild card is ticked
-            html += "<div class=\"mt-2\">What did you steal?</div><div class=\"stealist mt-1\" id=\"battleStolenItems\">"
+            html += "<div class=\"mt-2\">What did you steal?</div>" + (raidMost != null ? "<div class=\"small text-secondary\"><b>Pirate Fleet:</b> resources only, at most 1 for each damaged defending ship: " + raidMost + ".</div>" : "")
+                + "<div class=\"stealist mt-1\" id=\"battleStolenItems\"" + (raidMost != null ? " data-most=\"" + raidMost + "\"" : "") + ">"
                 + wants.map((want, index) => {
                     // Pieces held (Vow of Fairness, campaign) are counted like resources
                     if (want.resource != null || want.count != null) {
-                        const held = want.resource != null ? battle.defender[want.resource + "Value"] : want.count;
-                        return "<div class=\"stealrow\"><div>" + getGameIcon(want.resource || want.icon) + " " + want.name + " <small>(they have " + held + ")</small></div>"
+                        const held = want.resource != null ? want.held : want.count;
+                        return "<div class=\"stealrow\"><div>" + getGameIcon(want.resource || want.icon) + " " + want.name + " <small>(" + (want.stored != null ? held + " " + want.note + ", " + want.keys + " keys each" : "they have " + held) + ")</small></div>"
                             + "<div class=\"stealstep\" data-id=\"" + want.id + "\" data-max=\"" + held + "\" data-count=\"0\">"
                             + "<button type=\"button\" class=\"btn btn-outline-secondary\" aria-label=\"One fewer " + want.name + "\" onclick=\"stepStolen(this, -1)\"><i class=\"bi bi-dash-lg\"></i></button>"
                             + "<b>0</b><button type=\"button\" class=\"btn btn-outline-secondary\" aria-label=\"One more " + want.name + "\" onclick=\"stepStolen(this, 1)\"><i class=\"bi bi-plus-lg\"></i></button></div></div>";
                     }
                     return "<div class=\"stealrow\"><label class=\"flex-fill\" for=\"battleStolen" + index + "\">" + (want.golem ? "<i class=\"bi bi-gem\"></i> " : want.icon != null ? getGameIcon(want.icon) + " " : "") + want.name + " <small>(" + (want.note || "Guild card") + ")</small></label>"
                         + "<input class=\"form-check-input m-0\" type=\"checkbox\" id=\"battleStolen" + index + "\" value=\"" + want.id + "\"></div>";
-                }).join("") + "</div>";
+                }).join("") + "</div>"
+                // "You may place resources you steal here" (the Pirate Hoard)
+                + (getStealStore() != null ? "<div class=\"form-check mt-2\"><input class=\"form-check-input\" type=\"checkbox\" id=\"battleStoreStolen\" checked><label class=\"form-check-label\" for=\"battleStoreStolen\">Put the resources on your <b>" + getStealStore() + "</b></label></div>" : "");
         }
     }
 
     // If the bot rolled raid dice: the keys rolled, and what that takes (#159)
-    if (!battle.attacker.isHuman && battle.raidRolled && getBattleRaidItems().length > 0 && getAttackingShipsLeft() > 0) {
+    if (!battle.attacker.isHuman && battle.raidRolled && getBattleRaidItems().length > 0 && canStillRaid()) {
         html += "<div id=\"battleRaidResult\">" + getRaidResultHtml() + "</div>";
     }
 
@@ -1269,6 +1344,8 @@ function getRaidResultHtml() {
     // The keys rolled (it starts on 0, to be set to what was rolled: #175), and the things that
     // takes, ticked: what it wants most that still fits. Untick anything it didn't take
     const items = getBattleRaidItems();
+    // From ships only (Pirate Fleet): as many as there are damaged ships left
+    const most = isShipRaid() ? getShipRaidMost() : Infinity;
     if (battle.keysRolled == null) {
         battle.keysRolled = 0;
         battle.raidTaken = null;
@@ -1276,7 +1353,7 @@ function getRaidResultHtml() {
     if (battle.raidTaken == null) {
         // The most valuable things that fit in the keys rolled (rows with no keys entered can't be weighed)
         const worth = items.map(row => ({ keys: row.keys > 0 ? row.keys : 99, value: defaultBotPersonality.raidWeight * raidNeedFactor[row.need] }));
-        battle.raidTaken = getBestRaidPick(worth, battle.keysRolled);
+        battle.raidTaken = getBestRaidPick(worth, battle.keysRolled, most);
     }
     const taken = items.filter((row, index) => battle.raidTaken[index]);
     const used = taken.reduce((total, row) => total + row.keys, 0);
@@ -1285,11 +1362,11 @@ function getRaidResultHtml() {
         + "<div class=\"d-flex gap-1\"><button class=\"btn resourcebutton resourceminus\" type=\"button\" onclick=\"stepKeysRolled(-1)\" aria-label=\"One key fewer\"><i class=\"bi bi-dash-lg\"></i></button>"
         + "<button class=\"btn resourcebutton resourceplus\" type=\"button\" onclick=\"stepKeysRolled(1)\" aria-label=\"One key more\"><i class=\"bi bi-plus-lg\"></i></button></div></div></div>"
         + "<p class=\"small text-muted mb-1 text-center\">" + (battle.keysRolled == 0 ? "Set the keys rolled with + and &minus;. " : "")
-        + "It takes what it wants most that adds up to " + battle.keysRolled + " key" + (battle.keysRolled == 1 ? "" : "s") + " or fewer. Untick anything it didn't take.</p>"
+        + "It takes what it wants most that adds up to " + battle.keysRolled + " key" + (battle.keysRolled == 1 ? "" : "s") + " or fewer. Untick anything it didn't take." + (most != Infinity ? " <b>Pirate Fleet:</b> at most 1 for each damaged defending ship left, so " + most + "." : "") + "</p>"
         + "<div id=\"battleRaidTaken\">" + items.map((row, index) => "<div class=\"raidrow\"><input class=\"form-check-input m-0\" type=\"checkbox\" id=\"battleTaken" + index + "\"" + (battle.raidTaken[index] ? " checked" : "") + " onchange=\"toggleRaidTaken(" + index + ")\">"
             + "<label class=\"raidname\" for=\"battleTaken" + index + "\">" + (row.resource != null ? getGameIcon(row.resource) + " " : row.icon != null ? getGameIcon(row.icon) + " " : row.id.startsWith("golem:") ? "<i class=\"bi bi-gem\"></i> " : "") + getRaidRowName(row) + "<small>" + row.keys + " key" + (row.keys == 1 ? "" : "s")
             + (!battle.raidTaken[index] && row.keys > battle.keysRolled - used ? ": no keys left" : "") + "</small></label></div>").join("") + "</div>"
-        + "<div class=\"raidtotal\">" + (taken.length > 0 ? "Steals <b>" + getRaidItemsText(taken) + "</b> (" + used + " of " + battle.keysRolled + " keys). Save the results moves them on the panels." : "Steals nothing.") + "</div>";
+        + "<div class=\"raidtotal\">" + (taken.length > 0 ? "Steals <b>" + getRaidItemsText(taken) + "</b> (" + used + " of " + battle.keysRolled + " keys)" + (getStealStore() != null && taken.some(row => row.resource != null) ? ", onto its <b>" + getStealStore() + "</b>" : "") + ". Save the results moves them on the panels." : "Steals nothing.") + "</div>";
 }
 
 function stepKeysRolled(change) {
@@ -1299,6 +1376,11 @@ function stepKeysRolled(change) {
 }
 
 function toggleRaidTaken(index) {
+    // Never more than Pirate Fleet's limit
+    if (!battle.raidTaken[index] && isShipRaid() && battle.raidTaken.filter(taken => taken).length >= getShipRaidMost()) {
+        document.getElementById("battleRaidResult").innerHTML = getRaidResultHtml();
+        return;
+    }
     battle.raidTaken[index] = !battle.raidTaken[index];
     document.getElementById("battleRaidResult").innerHTML = getRaidResultHtml();
 }
@@ -1312,6 +1394,9 @@ function getRaidTakenItems() {
 function stepStolen(button, change) {
     // One more or fewer of a resource you stole, from 0 to how many they hold (#144)
     const step = button.closest(".stealstep");
+    // Pirate Fleet's limit, for everything together
+    const list = button.closest(".stealist");
+    if (change > 0 && list != null && list.dataset.most != null && [...list.querySelectorAll(".stealstep")].reduce((total, other) => total + parseInt(other.dataset.count), 0) >= parseInt(list.dataset.most)) { return; }
     const count = Math.min(Math.max(parseInt(step.dataset.count) + change, 0), parseInt(step.dataset.max));
     step.dataset.count = count;
     step.querySelector("b").textContent = count;
@@ -1321,8 +1406,10 @@ function getStolenText(stolenItems) {
     // e.g. "2 psionics and the Skirmishers"
     const parts = [];
     stolenItems.forEach(stolen => {
-        if (parts.some(part => part.id == stolen.id)) { parts.find(part => part.id == stolen.id).count++; return; }
-        parts.push({ id: stolen.id, resource: stolen.resource, name: stolen.name, plural: stolen.plural, count: 1 });
+        // A resource counts the same from a slot or a campaign card
+        const id = stolen.resource || stolen.id;
+        if (parts.some(part => part.id == id)) { parts.find(part => part.id == id).count++; return; }
+        parts.push({ id: id, resource: stolen.resource, name: stolen.name, plural: stolen.plural, count: 1 });
     });
     // Pieces held (Vow of Fairness, campaign) are counted: "2 Trophies"
     return parts.map(part => part.plural != null ? part.count + " " + (part.count == 1 ? part.name : part.plural) : part.resource == null ? "the " + part.name
@@ -1339,6 +1426,8 @@ function applyBattleResults() {
     // Update both players' values and close the window
     const losses = getBattleLosses();
     const { attacker, defender } = battle;
+    // A campaign's Flagships first: the hits on their boards (campaign/flagships.js)
+    if (typeof applyBattleFlagshipHits == "function") { applyBattleFlagshipHits(); }
     // A campaign's Empire, Free States or Blight as the defender (campaignhooks.js)
     if (runCampaignHook("applyBattle", losses) === true) {
         // What's left in the battle system goes on the board too (#85 stage 7b)
@@ -1425,9 +1514,13 @@ function applyBattleResults() {
             .concat([...stolenList.querySelectorAll("input:checked")].map(input => input.value))
             .map(id => wants.find(want => want.id == id)).filter(want => want != null)
         : getRaidTakenItems();
+    // Onto its Pirate Hoard, in a campaign: a human player may choose not to
+    const storeBox = document.getElementById("battleStoreStolen");
     stolenItems.forEach(stolen => {
         if (stolen.resource != null) {
+            if (stolen.stored != null) { runCampaignHook("takeStored", defender, stolen.resource, stolen.stored); }
             adjustCounter(defender, stolen.resource, -1);
+            if (storeBox == null || storeBox.checked) { runCampaignHook("storeStolen", attacker, stolen.resource, 1); }
             adjustCounter(attacker, stolen.resource, 1);
         } else if (stolen.id.startsWith("golem:")) {
             stealGolem(defender, attacker, stolen.id);

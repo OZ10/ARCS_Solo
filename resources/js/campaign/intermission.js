@@ -147,6 +147,8 @@ function applyIntermission() {
     if (campaign.intermissionDone !== campaign.act) {
         const powers = {};
         players.forEach(player => { powers[player.number] = getIntermissionPower(player); });
+        // The Pirate Hoard and Arsenal Keepers' Weapons, before their cards go (cardstores.js)
+        players.forEach(applyStoresIntermission);
         // The Court deck: the Resolutions' cards, and the discard pile scrapped (courtdeck.js, #285).
         // Before the Resolutions take any cards back from the players
         applyCourtDeckIntermission();

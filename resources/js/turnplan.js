@@ -276,7 +276,7 @@ function getBattleTargetReason(player, rival, system = null) {
     // the system: a defending fresh ship hits back on an intercept, and raid dice need a building there
     const outnumber = "Choose a system where it outnumbers their fresh ships.";
     // To raid only where raid dice work: in the battle system, or somewhere it can battle them (#228)
-    const canRaid = system != null ? canRaidIn(system, rival) : canRaidSomewhere(player, rival);
+    const canRaid = system != null ? canRaidIn(system, rival, player) : canRaidSomewhere(player, rival);
     const holding = !canRaid ? null : preludeResources.filter(resource => getResourceNeed(player, resource) == 2)
         .map(resource => ({ resource: resource, count: rival[resource + "Value"] + getStealableIconCount(rival, resource) }))
         .filter(held => held.count > 0).sort((a, b) => b.count - a.count)[0];

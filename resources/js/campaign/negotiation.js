@@ -83,6 +83,8 @@ function getDealHolding(player, key, other = null) {
     if (isFateDealKey(key)) { return getFateDealHolding(player, key, other); }
     // The other side's Favors it holds, to hand back
     if (key == "favorBack") { return other == null ? 0 : ((getCampaignPlayer(player).favors || {})[other.number]) || 0; }
+    // Not Weapons frozen on Arsenal Keepers (cardstores.js)
+    if (preludeResources.includes(key)) { return getSpendable(player, key); }
     if (dealCounters.includes(key)) { return player[key + "Value"]; }
     if (key == "promise") { const left = getAgentsLeft(player); return left == null ? 3 : left; }
     if (key == "ship") { return player.shipsBoardValue; }

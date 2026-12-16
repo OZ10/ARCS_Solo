@@ -334,7 +334,9 @@ function getScoringResults() {
         }));
 
         scoreAmbition(counts, JSON.parse(section.dataset.markers), section.dataset.ambition).forEach(result => {
-            results.push({ ambition: section.dataset.ambition, player: result.player, points: result.points, cityBonus: result.cityBonus, note: result.note, place: result.place });
+            // A campaign card can stop its holder gaining the Power, but not its place (Oath of Peace)
+            const noPower = result.player.isNeutral ? null : runCampaignHook("noAmbitionPower", result.player, section.dataset.ambition);
+            results.push({ ambition: section.dataset.ambition, player: result.player, points: noPower != null ? 0 : result.points, cityBonus: noPower != null ? 0 : result.cityBonus, note: noPower != null ? noPower : result.note, place: result.place });
         });
     });
 

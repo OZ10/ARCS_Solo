@@ -139,7 +139,7 @@ const fateSteers = {
             const held = preludeResources.reduce((total, resource) => total + rival[resource + "Value"], 0);
             return held >= 2 ? 1 : 0;
         },
-        table: "<b>Pirate Hoard:</b> resources it steals go on the Hoard, 2 keys each. <span class=\"text-secondary\">The app asks how many are on it at the end of the chapter.</span>" } },
+        table: "<b>Pirate Hoard:</b> resources it steals go on the Hoard, 2 keys each. <b>Pirate Fleet:</b> it can roll raid dice with no defending buildings, for resources only. <span class=\"text-secondary\">The app keeps the Hoard on its panel and counts it at the end of the chapter.</span>" } },
     // The Blight Speaker (Act II): Blight near its ships
     13: { 2: {
         name: "Blight Speaker",
@@ -171,7 +171,7 @@ const fateSteers = {
         plan: { move: { add: 0.5 }, build: { add: 0.25 } },
         move: "ships to a Weapon planet, to control it",
         policy: (firstRegent, policy) => policy == "war" ? { value: -10, note: "Its Oath of Peace: it can't enforce or change to War" } : null,
-        table: "<b>Oath of Peace:</b> it returns any Trophies except Blight. <b>Arsenal Keepers:</b> Weapons there are frozen." } },
+        table: "<b>Oath of Peace:</b> it returns any Trophies except Blight, and gains no Power from Warlord. <b>Arsenal Keepers:</b> the Weapons it takes go there, frozen, 2 keys each. <span class=\"text-secondary\">The app does both.</span>" } },
     // The Warden (Act II): Seats and Fiefs
     16: { 2: {
         name: "Warden",

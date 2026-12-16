@@ -420,6 +420,7 @@ function applySteal() {
         const count = roundEvent.steal[resource];
         if (count == 0) { return; }
         campaign.trust[resource] -= count;
+        runCampaignHook("storeStolen", player, resource, count);
         adjustCounter(player, resource, count);
         total += count;
         taken.push(count + " " + preludeResourceNames[resource]);
@@ -847,8 +848,9 @@ function getDemandPlan(policy = campaign.policy) {
     const firstRegent = getPlayer(campaign.firstRegent);
     const demand = policyDemands[policy];
     return players.filter(player => getCampaignPlayer(player).title == "regent" && (demand.fromSelf || player !== firstRegent)).map(player => {
-        const kind = demand.resources.slice().sort((a, b) => player[b + "Value"] - player[a + "Value"])[0];
-        if (player[kind + "Value"] > 0) { return { player: player, kind: kind }; }
+        // Not Weapons frozen on Arsenal Keepers (cardstores.js)
+        const kind = demand.resources.slice().sort((a, b) => getSpendable(player, b) - getSpendable(player, a))[0];
+        if (getSpendable(player, kind) > 0) { return { player: player, kind: kind }; }
         if (player === firstRegent) { return { player: player, kind: null }; }
         return { player: player, kind: null, favor: true };
     });
@@ -889,11 +891,14 @@ function showGovern() {
             + "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" onclick=\"enforcePolicy()\">OK: carry it out</button>", firstRegent, true);
         return;
     }
-    const others = Object.keys(policyNames).filter(policy => policy != campaign.policy);
+    // The Peacekeeper's Oath of Peace rules out War (cardstores.js)
+    const oath = hasOathOfPeace(firstRegent);
+    const others = Object.keys(policyNames).filter(policy => policy != campaign.policy && !(oath && policy == "war"));
     showCampaignWindow("Edicts", intro + "<p class=\"mt-2 mb-1\">Player " + firstRegent.number + " is First Regent: enforce this Policy, or change it (the new one takes effect next time).</p>"
         + "<ul class=\"small mb-2\">" + plan.map(item => "<li>" + describe(item) + "</li>").join("") + "</ul>"
         + (getOutlawChoicesHtml(firstRegent, plan) != "" ? "</div>" + getOutlawChoicesHtml(firstRegent, plan) + "<div class=\"turnsection\">" : "")
-        + "<button type=\"button\" class=\"btn btn-primary w-100 mb-2\" onclick=\"enforcePolicy()\">Enforce " + policyNames[campaign.policy].replace(/^A /, "a ") + "</button>"
+        + (oath && campaign.policy == "war" ? "" : "<button type=\"button\" class=\"btn btn-primary w-100 mb-2\" onclick=\"enforcePolicy()\">Enforce " + policyNames[campaign.policy].replace(/^A /, "a ") + "</button>")
+        + (oath ? "<p class=\"small mb-2\"><b>Oath of Peace:</b> you can't enforce War, or change to it.</p>" : "")
         + "<div class=\"brseg\">" + others.map(policy => "<button type=\"button\" class=\"btn btn-outline-secondary\" onclick=\"changePolicy('" + policy + "')\">Change<small>to " + capitalise(policy) + "</small></button>").join("") + "</div></div>"
         + "<p class=\"small\">Then any other Edicts in the rules booklet, in number order.</p>", firstRegent, true);
 }
@@ -1070,10 +1075,12 @@ function enforcePolicy() {
             return;
         }
         adjustCounter(item.player, item.kind, -1);
-        const toBoxes = item.kind == "trophies" || item.kind == "captives";
+        // Arsenal Keepers: the First Regent may place a Weapon for the Trust there instead
+        const toArsenal = item.kind == "weapons" && item.player !== firstRegent && hasArsenal(firstRegent);
+        const toBoxes = toArsenal || item.kind == "trophies" || item.kind == "captives";
         if (toBoxes) { adjustCounter(firstRegent, item.kind, 1); } else { campaign.trust[item.kind] += 1; }
         notes.push("Player " + item.player.number + " gives 1 " + getDemandWord(item.kind));
-        line(getGameIcon(item.kind), getPlayerTag(item.player) + " <b>gives 1 " + getDemandWord(item.kind) + "</b>" + (toBoxes ? " to " + getPlayerTag(firstRegent) : " to the Imperial Trust"));
+        line(getGameIcon(item.kind), getPlayerTag(item.player) + " <b>gives 1 " + getDemandWord(item.kind) + "</b>" + (toBoxes ? " to " + getPlayerTag(firstRegent) : " to the Imperial Trust") + (toArsenal ? ", onto <b>Arsenal Keepers</b>" : ""));
     });
     if (outlaws.length > 0) {
         line("<i class=\"bi bi-dash-circle\"></i>", outlaws.map(getPlayerTag).join(" and ") + (outlaws.length == 1 ? " is an Outlaw: they give" : " are Outlaws: they give") + " nothing");

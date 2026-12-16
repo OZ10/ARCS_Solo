@@ -627,7 +627,8 @@ function plusMinusClicked(id, action, automatic = false) {
     }
 
     // Counts can't go below 0
-    const newValue = Math.max(0, player[resourceName + "Value"] + value);
+    const before = player[resourceName + "Value"];
+    const newValue = Math.max(0, before + value);
     if (!automatic && newValue != player[resourceName + "Value"]) {
         logManualChange({ type: "counter", player: player.number, counter: resourceName, amount: value });
     }
@@ -639,6 +640,8 @@ function plusMinusClicked(id, action, automatic = false) {
         player[resourceName + "Value"] = newValue;
     }
     resourceValue = player[resourceName + "Value"];
+    // What a campaign card holds of it (campaign/cardstores.js)
+    if (preludeResources.includes(resourceName)) { runCampaignHook("resourceChanged", player, resourceName, before); }
 
     // Keep the cities total in the Board section up to date
     if (cityCounters.includes(resourceName)) {

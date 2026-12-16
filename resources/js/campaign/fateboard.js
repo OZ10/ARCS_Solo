@@ -483,7 +483,7 @@ function isPeaceCluster(cluster) {
 function isCeasefireBlocked(id, attackerNumber) {
     // At Peace, and no Weapon to spend
     const attacker = players.find(other => other.number == attackerNumber);
-    return isPeaceCluster(getCluster(id)) && (attacker == null || (attacker.weaponsValue || 0) == 0);
+    return isPeaceCluster(getCluster(id)) && (attacker == null || getSpendable(attacker, "weapons") == 0);
 }
 
 function applyCeasefireAfterBattle(system, attacker) {
@@ -491,7 +491,7 @@ function applyCeasefireAfterBattle(system, attacker) {
     const cluster = getCluster(system);
     if (!isPeaceCluster(cluster)) { return; }
     board.clusterTokens[cluster].forEach(token => { if (token.kind == "ceasefire") { token.side = 0; } });
-    if ((attacker.weaponsValue || 0) > 0) { setPlayerResource(attacker, "weapons", attacker.weaponsValue - 1); }
+    if (getSpendable(attacker, "weapons") > 0) { setPlayerResource(attacker, "weapons", attacker.weaponsValue - 1); }
     showMessageToast("Ceasefire", "Cluster " + cluster + " flipped to War: Player " + attacker.number + " spent 1 Weapon to battle there. Already on the app's board and panel.");
 }
 

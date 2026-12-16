@@ -255,9 +255,9 @@ function showRebukeOfTheEmpaths() {
         return;
     }
     const result = getEdictResult(60, () => players.filter(player => !player.isNeutral).map(player => {
-        const discarded = (player.outraged || []).filter(resource => player[resource + "Value"] > 0).map(resource => {
-            const count = player[resource + "Value"];
-            setPlayerResource(player, resource, 0);
+        const discarded = (player.outraged || []).filter(resource => getSpendable(player, resource) > 0).map(resource => {
+            const count = getSpendable(player, resource);
+            setPlayerResource(player, resource, player[resource + "Value"] - count);
             return { resource: resource, count: count };
         });
         const gains = !(player.outraged || []).includes("psionics");

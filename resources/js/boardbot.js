@@ -300,7 +300,7 @@ function getUsefulRivalBattle(player) {
     return null;
 }
 
-function canRaidIn(id, rival) {
+function canRaidIn(id, rival, attacker = null) {
     // Raid dice need a building of theirs in the battle system, unless they have none on the board
     // (rulebook p.14; #228)
     if (rival == null || typeof rival.number != "number") { return false; }
@@ -309,15 +309,22 @@ function canRaidIn(id, rival) {
     if (typeof hasFlagship == "function" && hasFlagship(rival)) {
         const flagshipHere = hasFlagshipAt(id, rival.number);
         if (flagshipHere && rival.flagship.slots.tractor.upgrade != null) { return false; }
-        return getBuildings(id, rival.number).length > 0 || flagshipHere;
+        return getBuildings(id, rival.number).length > 0 || flagshipHere || canRaidShipsIn(id, rival, attacker);
     }
-    return getBuildings(id, rival.number).length > 0 || getBoardBuildings(rival.number).length == 0;
+    return getBuildings(id, rival.number).length > 0 || getBoardBuildings(rival.number).length == 0 || canRaidShipsIn(id, rival, attacker);
+}
+
+function canRaidShipsIn(id, rival, attacker) {
+    // A campaign's Pirate Fleet: raid dice with no buildings there, from their ships (campaign/cardstores.js)
+    const ships = getShips(id, rival.number);
+    return attacker != null && ships.fresh + ships.damaged > 0 && runCampaignHook("raidsShips", attacker) === true
+        && preludeResources.some(resource => rival[resource + "Value"] > 0) && !(rival.guildCards || []).includes(22);
 }
 
 function canRaidSomewhere(player, rival) {
     // A system it could battle them in this turn where raid dice work: its ships there, or able to move in
     if (rival == null || typeof rival.number != "number") { return false; }
-    return getSystemIds().some(id => canRaidIn(id, rival)
+    return getSystemIds().some(id => canRaidIn(id, rival, player)
         && (getShips(id, rival.number).fresh + getShips(id, rival.number).damaged > 0 || getBuildings(id, rival.number).length > 0)
         && canBattleIn(id, player.number, rival.number)
         && (getShips(id, player.number).fresh > 0 || getOfficersImperial(player, id, true) > 0 || getMoveSources(player, id).length > 0));

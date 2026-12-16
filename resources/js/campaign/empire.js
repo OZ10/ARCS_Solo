@@ -256,6 +256,7 @@ function applyFreeRaid(attacker) {
     if (resource == null) { return "Add the resource it stole on its panel"; }
     const name = preludeResourceNames[resource];
     if (getResourceSupply(resource) == 0) { return "It stole nothing: there's no " + name + " left in the supply"; }
+    runCampaignHook("storeStolen", attacker, resource, 1);
     adjustCounter(attacker, resource, 1);
     const returned = returnOverCapacity(attacker);
     return "Stole 1 " + name + " from the Free States (take it from the supply)" + (returned != null ? ". " + returned : "");
@@ -337,10 +338,10 @@ registerCampaignHook("applyBattle", losses => {
     if (defender.campaignDefender == "empire") {
         adjustCounter(attacker, "trophies", losses.defenderShips);
         noteImperialTrophies(losses.defenderShips);
-        if (losses.defenderShips > 0) { lines.push(losses.defenderShips + " Imperial ship" + (losses.defenderShips == 1 ? "" : "s") + " destroyed, taken as Trophies"); }
+        if (losses.defenderShips > 0) { lines.push(losses.defenderShips + " Imperial ship" + (losses.defenderShips == 1 ? "" : "s") + " destroyed, " + (hasOathOfPeace(attacker) ? "returned (Oath of Peace)" : "taken as Trophies")); }
         const firstRegent = campaign.firstRegent != null ? getPlayer(campaign.firstRegent) : null;
         if (losses.attackerShips > 0) {
-            if (firstRegent != null && firstRegent !== attacker) { adjustCounter(firstRegent, "trophies", losses.attackerShips); lines.push("Player " + firstRegent.number + " (First Regent) takes " + losses.attackerShips + " of its ships as Trophies"); }
+            if (firstRegent != null && firstRegent !== attacker) { adjustCounter(firstRegent, "trophies", losses.attackerShips); lines.push(hasOathOfPeace(firstRegent) ? losses.attackerShips + " of its ships destroyed, returned (Player " + firstRegent.number + "'s Oath of Peace)" : "Player " + firstRegent.number + " (First Regent) takes " + losses.attackerShips + " of its ships as Trophies"); }
             else { lines.push(losses.attackerShips + " of its ships destroyed, back to its supply"); }
         }
     } else if (defender.campaignDefender == "free") {
@@ -350,7 +351,7 @@ registerCampaignHook("applyBattle", losses => {
         const system = battle.boardSystem;
         const going = system != null ? getBuildings(system, freeOwner).sort((a, b) => b.damaged - a.damaged).slice(0, losses.defenderBuildings) : [];
         const outrage = going.some(building => building.kind == "city") && isPlanet(system) ? " Destroying the Free city Provokes " + preludeResourceNames[getPlanetResource(system)] + " Outrage." : "";
-        if (losses.defenderBuildings > 0) { lines.push(losses.defenderBuildings + " Free building" + (losses.defenderBuildings == 1 ? "" : "s") + " destroyed, taken as Trophies." + outrage); }
+        if (losses.defenderBuildings > 0) { lines.push(losses.defenderBuildings + " Free building" + (losses.defenderBuildings == 1 ? "" : "s") + " destroyed, " + (hasOathOfPeace(attacker) ? "returned (Oath of Peace)." : "taken as Trophies.") + outrage); }
         if (losses.attackerShips > 0) { lines.push(losses.attackerShips + " of its ships destroyed"); }
         const raided = applyFreeRaid(attacker);
         if (raided != null) { lines.push(raided); }

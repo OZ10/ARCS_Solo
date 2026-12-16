@@ -10,9 +10,21 @@ function getOpenSlots(player) {
     return resourceSlots.filter(slot => cities >= slot.cities).concat(hasLore(player, loreNumbers.ancientHoldings) ? [{ slot: "Ancient Holdings", keys: 4, cities: 0 }] : []);
 }
 
+function getStoredCount(player, resource) {
+    // How many of a resource it has are on a campaign card instead of in a slot (the Pirate Hoard,
+    // Arsenal Keepers: campaign/cardstores.js). None in a base game
+    return (runCampaignHook("storedResources", player, resource) || []).reduce((total, store) => total + store.count, 0);
+}
+
+function getSpendable(player, resource) {
+    // How many it can spend: not those frozen on a campaign card
+    return Math.max((player[resource + "Value"] || 0) - (runCampaignHook("frozenResources", player, resource) || 0), 0);
+}
+
 function getUsedSlots(player) {
     // A campaign's Golems fill slots too, except the Caretaker's on Golem Hearth (campaign/fatebots.js)
-    return preludeResources.reduce((total, resource) => total + player[resource + "Value"], 0) + (typeof getSlotGolems == "function" ? getSlotGolems(player) : 0);
+    // Nor what a campaign card holds, such as the Pirate Hoard (campaign/cardstores.js)
+    return preludeResources.reduce((total, resource) => total + player[resource + "Value"] - getStoredCount(player, resource), 0) + (typeof getSlotGolems == "function" ? getSlotGolems(player) : 0);
 }
 
 function getEmptySlots(player) {
@@ -41,7 +53,7 @@ function getResourceKeepLevel(player, resource) {
 function getResourceToLose(player) {
     // The resource it needs least, never one it's chasing before one it isn't (#273: it returned the
     // Psionic it had just taxed for Empath). Of equally unwanted ones, the one it has most of
-    const held = preludeResources.filter(resource => player[resource + "Value"] > 0);
+    const held = preludeResources.filter(resource => player[resource + "Value"] - getStoredCount(player, resource) > 0);
     return held.sort((a, b) => (getResourceKeepLevel(player, a) - getResourceKeepLevel(player, b)) || (player[b + "Value"] - player[a + "Value"]))[0];
 }
 
@@ -136,9 +148,11 @@ function provokeOutrage(player, resource, reason) {
     // A campaign's Guild Loyalty (the Advocate, Act III) keeps them all (campaign/acttwo.js)
     const keepAll = typeof keepsGuildCardsOnOutrage == "function" && keepsGuildCardsOnOutrage(player);
     const lost = keepAll ? [] : getPlayerGuildCards(player).filter(card => card.resource == resource && !card.keepOnOutrage).map(card => card.number);
-    const note = { player: player, resource: resource, count: player[resource + "Value"] || 0, cards: lost.map(number => getCourtCard(number).name), isNew: !(player.outraged || []).includes(resource), reason: reason };
-    setPlayerResource(player, resource, 0);
+    // The Pirate Hoard's stay (campaign/cardstores.js)
+    const safe = runCampaignHook("keptOnOutrage", player, resource) || 0;
+    const note = { player: player, resource: resource, count: Math.max((player[resource + "Value"] || 0) - safe, 0), cards: lost.map(number => getCourtCard(number).name), isNew: !(player.outraged || []).includes(resource), reason: reason };
     player.guildCards = player.guildCards.filter(number => !lost.includes(number));
+    setPlayerResource(player, resource, safe);
     showGuildCardsRow(player);
     // A new Outrage is their own agent (a campaign's Sower of Division puts a Rival's there, campaign/fatedeals.js)
     if (!(player.outraged || []).includes(resource)) {
@@ -214,6 +228,9 @@ function getSlotAdvice(player, resource) {
 
 function showSlotAdvice(player, resources) {
     // The advice for the resources just gained, once each. It stays until closed or the turn ends
+    // On a campaign card instead of in a slot (campaign/cardstores.js)
+    const stored = runCampaignHook("storedAdvice", player, resources);
+    if (stored != null) { if (!player.isHuman && hasGameStarted()) { setSlotAdvice([{ player: player, title: stored }]); } return; }
     const advice = [...new Set(resources)].map(resource => getSlotAdvice(player, resource)).filter(line => line != null)
         .filter((line, index, all) => all.findIndex(other => other.title == line.title) == index);
     if (advice.length > 0) { setSlotAdvice(advice); }

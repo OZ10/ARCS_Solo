@@ -318,14 +318,15 @@ function voxOption(onclick, id, label, sub) {
 
 function getExtortionOptions(player) {
     // [{ rival, resource, count, value }]: what it would most like to take, from whom
-    return players.filter(rival => rival !== player).flatMap(rival => preludeResources.filter(resource => (rival[resource + "Value"] || 0) > 0)
-        .map(resource => ({ rival: rival, resource: resource, count: rival[resource + "Value"],
+    return players.filter(rival => rival !== player).flatMap(rival => preludeResources.filter(resource => getSpendable(rival, resource) > 0)
+        .map(resource => ({ rival: rival, resource: resource, count: getSpendable(rival, resource),
             value: getResourceNeed(player, resource) + 0.3 * getResourceNeed(rival, resource) + (rival === getLeader(player) ? 0.5 : 0) })));
 }
 
 function stealExtortion(playerNumber, rivalNumber, resource) {
     const player = getPlayer(playerNumber), rival = getPlayer(rivalNumber);
     setPlayerResource(rival, resource, rival[resource + "Value"] - 1);
+    runCampaignHook("storeStolen", player, resource, 1);
     setPlayerResource(player, resource, (player[resource + "Value"] || 0) + 1);
     // A bot with no room returns what it needs least (#167)
     const room = !player.isHuman && typeof returnOverCapacity == "function" ? returnOverCapacity(player) : null;
@@ -338,7 +339,7 @@ function applyExtortionCrisis() {
     preludeResources.forEach(resource => {
         const most = Math.max(...players.map(player => player[resource + "Value"] || 0));
         if (most == 0) { return; }
-        players.filter(player => (player[resource + "Value"] || 0) == most).forEach(player => {
+        players.filter(player => (player[resource + "Value"] || 0) == most && getSpendable(player, resource) > 0).forEach(player => {
             setPlayerResource(player, resource, most - 1);
             lines.push("Player " + player.number + " discards 1 " + preludeResourceNames[resource]);
         });

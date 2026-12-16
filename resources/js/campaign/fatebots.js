@@ -1953,6 +1953,8 @@ function getFatePanelHtml(player) {
     html += getGolemPanelHtml(player);
     // Merchant League's frozen resources, for Summit deals (negotiation.js)
     html += getLeagueHtml(player);
+    // The Pirate Hoard and Arsenal Keepers (cardstores.js)
+    html += getCardStoresHtml(player);
     // A bot Conspirator's face-down Conspiracies, to foil (grand.js)
     html += getConspiracyPanelHtml(player);
     const other = (rules == null || campaign.act != 1) ? [] : (rules.other || []).filter(name => !(state.buried || []).includes(name));
@@ -1969,7 +1971,7 @@ function getResolutionHtml(player) {
     const state = getCampaignPlayer(player);
     const rules = getResolutionRules(state.fate, campaign.act);
     if (rules == null) { return "Follow its Resolution card."; }
-    return state.completed ? rules.completed : rules.failed;
+    return (state.completed ? rules.completed : rules.failed) + getStoresResolutionText(player);
 }
 
 function applyResolutions() {
