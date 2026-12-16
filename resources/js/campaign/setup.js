@@ -29,35 +29,92 @@ function showLaterActSetup() {
         SaveAllSettings();
     }
     const rolls = campaign.setupRolls;
-    const symbol = planetSymbols[rolls.symbol];
-    const step = (text, note) => "<label class=\"setstep\"><input class=\"form-check-input\" type=\"checkbox\"><span>" + text + (note ? "<small>" + note + "</small>" : "") + "</span></label>";
     // The new Blight on the app's board, once for each Act (#85 stage 7c)
     if (campaign.laterSetupBoard == null || campaign.laterSetupBoard.act !== act) {
-        campaign.laterSetupBoard = { act: act, ...addLaterActBlight(rolls.symbol) };
+        campaign.laterSetupBoard = { act: act, page: 0, ...addLaterActBlight(rolls.symbol) };
         // Then the Fates' tokens (step F)
         campaign.laterSetupBoard.fateLines = applyFateSetupsToBoard(act);
+        campaign.setupChecked = act;
+        if (players.length == 2) {
+            neutralCounts = {};
+            // The resources matching the planets in the rolled clusters (#85 stage 7c)
+            [...new Set(rolls.clusters)].forEach(cluster => planetLetters.forEach(letter => {
+                const ambition = outOfPlayAmbitions[getPlanetResource(cluster + letter)];
+                neutralCounts[ambition] = (neutralCounts[ambition] || 0) + 1;
+            }));
+        }
         SaveAllSettings();
     }
-    const added = campaign.laterSetupBoard;
-    const list = ids => ids.length > 0 ? "The app has added it on its board: " + ids.map(getSystemName).join(", ") + "." : "None needed.";
-    let html = "<p class=\"mb-2\">Everything stays as " + actNames[act - 1] + " ended, including Power. Do each step on the table and tick it.</p>"
-        + "<div class=\"turnsection\"><div class=\"turnlabel\">The Reach</div>"
+    showLaterSetupPage();
+}
+
+// Acts II and III: one window for the Reach, then one for each player in turn order (#304, the user).
+// campaign.laterSetupBoard.page is the one it's at, so a reload carries on there
+
+function getSetupStep(text, note = null) {
+    return "<label class=\"setstep\"><input class=\"form-check-input\" type=\"checkbox\"><span>" + text + (note ? "<small>" + note + "</small>" : "") + "</span></label>";
+}
+
+function showLaterSetupPage() {
+    const order = getTurnOrder();
+    const page = Math.min(campaign.laterSetupBoard.page || 0, order.length);
+    const player = page == 0 ? null : order[page - 1];
+    const html = (player == null ? getReachSetupHtml() : getPlayerSetupHtml(player))
+        + "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" id=\"laterSetupNext\" onclick=\"nextLaterSetup()\">" + getLaterSetupButton(player, order[page]) + "</button>";
+    const title = actNames[campaign.act] + " setup &middot; " + (player == null ? "The Reach" : "Player " + player.number + ", " + getFate(getCampaignPlayer(player).fate).name);
+    showCampaignWindow(title, html, player, true);
+}
+
+function getLaterSetupButton(player, next) {
+    // A player's own choices on the board come straight after their window (runSetupSteps)
+    const step = player == null ? null : (campaign.setupSteps || []).find(item => item.player == player.number);
+    const steps = { flagship: "place the Flagship", fateShips: "the ships", passage: "place the Passage", rumors: "place the Rumors", overlordOutrage: "choose the Outrage" };
+    if (step != null) { return "Next, " + steps[step.kind]; }
+    return next != null ? "Next, setup Player " + next.number : "Done: start chapter 1";
+}
+
+function nextLaterSetup() {
+    const order = getTurnOrder();
+    const board = campaign.laterSetupBoard;
+    const player = board.page > 0 ? order[board.page - 1] : null;
+    const goOn = () => {
+        if (player != null) { returnNeutralResources(player); }
+        board.page = (board.page || 0) + 1;
+        SaveAllSettings();
+        if (board.page <= order.length) { showLaterSetupPage(); return; }
+        // The Act has started: a reload now carries on the game
+        if (campaign.stage == "actSetup") { campaign.stage = null; SaveAllSettings(); }
+        startRoundAfterMulligan();
+    };
+    const hasSteps = player != null && (campaign.setupSteps || []).some(item => item.player == player.number);
+    // The next window changes what this one shows; anything else waits for it to close
+    if (!hasSteps && (board.page || 0) < order.length) { goOn(); return; }
+    getCampaignModal().addEventListener('hidden.bs.modal', () => setTimeout(() => { if (hasSteps) { runSetupSteps(goOn, player.number); } else { goOn(); } }, 0), { once: true });
+    closeCampaignWindow();
+}
+
+function returnNeutralResources(player) {
+    // With 2 players some Fates' setups return resources from the ambition boxes (#292, #304): the
+    // Peacekeeper the Weapons on Warlord, the Redeemer the Relics on Keeper, the Guardian the Material and
+    // Fuel on Tycoon
+    if (players.length != 2) { return; }
+    const ambition = { 15: "warlord", 19: "keeper", 20: "tycoon" }[getFateNumber(player)];
+    if (ambition != null) { neutralCounts[ambition] = 0; }
+}
+
+function getReachSetupHtml() {
+    const act = campaign.act, rolls = campaign.setupRolls, added = campaign.laterSetupBoard;
+    const symbol = planetSymbols[rolls.symbol];
+    const step = getSetupStep;
+    const list = ids => ids.length > 0 ? "Put it at " + ids.map(getSystemChip).join(" ") : "None needed.";
+    let html = "<p class=\"mb-2\">Everything stays as " + actNames[act - 1] + " ended, including Power. Do each step on the table and tick it: the app's board already matches.</p>"
+        + "<div class=\"turnsection\">"
         + step(act == 2 ? "Flip the lowest-Power ambition marker to its higher side" : "Flip the two lowest-Power ambition markers to their higher sides", "The others start on their lower sides. The app's markers match.")
         + step("Shuffle the Court deck and deal " + openingCourtCards[players.length] + " cards into the Court, with the Imperial Council In Session", "The cards you've just entered in the Court window.")
         + step("1 damaged Blight on each gate with no Blight and no ships", list(added.gates))
         + step("<span class=\"die\">" + symbol + "</span>In each cluster, 1 damaged Blight on the <b>" + symbol + "</b> planet if it has no Blight",
             "If it does have Blight, 1 damaged Blight on each planet in that cluster with no Blight. " + list(added.planets));
     if (players.length == 2) {
-        neutralCounts = {};
-        // The resources matching the planets in the rolled clusters (#85 stage 7c)
-        [...new Set(rolls.clusters)].forEach(cluster => planetLetters.forEach(letter => {
-            const ambition = outOfPlayAmbitions[getPlanetResource(cluster + letter)];
-            neutralCounts[ambition] = (neutralCounts[ambition] || 0) + 1;
-        }));
-        // Then the Fates' setups return some (#292): the Redeemer the Relics on Keeper, the Guardian
-        // the Material and Fuel on Tycoon
-        if (act == 3 && players.some(player => hasFate(player, 19))) { neutralCounts.keeper = 0; }
-        if (act == 3 && players.some(player => hasFate(player, 20))) { neutralCounts.tycoon = 0; }
         html += "<div class=\"setstep\"><span class=\"setnum\">2p</span><span><span class=\"die\">" + rolls.clusters[0] + "</span><span class=\"die\">" + rolls.clusters[1] + "</span>Put the resources matching the planets in clusters "
             + rolls.clusters[0] + " and " + rolls.clusters[1] + " on the ambition boxes (as much as the supply has). Enter how many:"
             + "<span class=\"neutralsteps\">" + neutralAmbitions.map(ambition => "<span class=\"neutralstep\"><span>" + capitalise(ambition) + "</span>"
@@ -65,36 +122,92 @@ function showLaterActSetup() {
                 + "<b id=\"neutralSetup_" + ambition + "\">" + (neutralCounts[ambition] || 0) + "</b>"
                 + "<button type=\"button\" onclick=\"stepNeutral('" + ambition + "', 1)\" aria-label=\"One more on " + ambition + "\"><i class=\"bi bi-plus\"></i></button></span>").join("") + "</span></span></div>";
     }
-    html += "</div><div class=\"turnsection\"><div class=\"turnlabel\">The players</div>"
-        + step("Each player does the Setup side of their objective card, then flips it", "In turn order if choices clash. Players may also rearrange their resources.")
-        // Each player's Fate setup for this Act (laterfates.js)
-        + getTurnOrder().map(player => {
-            const fate = getFate(getCampaignPlayer(player).fate);
-            return step("Player " + player.number + " &middot; " + fate.name, getFateSetupText(fate, act));
-        }).join("")
-        + ((campaign.laterSetupBoard.fateLines || []).length > 0 ? step("The Fates' tokens on the map", "The app has placed them on its board: " + campaign.laterSetupBoard.fateLines.join("; ") + ".") : "")
-        + step(act == 2 ? "Each player puts their objective marker on its starting space" : "Players with a \"C\" Fate put their objective marker on its starting space",
-            (act == 3 ? "\"A\" and \"B\" Fates have grand ambitions instead. " : "") + "The app has set each one on the panels.")
-        + "</div><button type=\"button\" class=\"btn btn-primary w-100 mt-2\" data-bs-dismiss=\"modal\">Done: start chapter 1</button>";
-    showCampaignWindow(actNames[act] + " setup", html, null, true, () => {
-        // A human player's own setup steps on the board first, such as placing a new Flagship (#85 stage 7d)
-        runSetupSteps(() => {
-            // The Act has started: a reload now carries on the game
-            if (campaign.stage == "actSetup") { campaign.stage = null; SaveAllSettings(); }
-            startRoundAfterMulligan();
-        });
-    });
+    return html + "</div>";
 }
+
+function getPlayerSetupHtml(player) {
+    const act = campaign.act, state = getCampaignPlayer(player);
+    const marker = state.objectiveStart != null ? state.objectiveStart : state.objective;
+    return "<p class=\"mb-2\">Do each step on the table and tick it. The app's board and panels already match." + (player.isHuman ? " You may also rearrange your resources." : "") + "</p>"
+        + "<div class=\"turnsection\">" + getPlayerSetupRows(player, act).map(row => getSetupStep(row.text, row.note)).join("")
+        + getSetupStep(marker != null ? "Flip the objective card over, and put the objective marker on <b>" + marker + "</b>" : "Flip the objective card over", marker != null ? null : "It has grand ambitions, so no objective marker.")
+        + "</div>";
+}
+
+function getPlayerSetupRows(player, act) {
+    // The sentences of its Fate's setup (laterfates.js), one step each, with what the app did on its board
+    // in place of the ones it carries out (applyFateSetupsToBoard, applySetupOutrage). [{ text, note }]
+    const lines = getSetupOutrageRows(player, act)
+        // Games at this window before #304 have plain text
+        .concat((campaign.laterSetupBoard.fateLines || []).map(line => typeof line == "string" ? { player: Number((line.match(/Player (\d)/) || [])[1]) || getTurnOrder()[0].number, text: line } : line)
+            .filter(line => line.player == player.number));
+    const rows = [], used = [];
+    (getFateSetupText(getFate(getCampaignPlayer(player).fate), act).match(/.+?\.(?= [A-Z]|$)/g) || []).forEach(sentence => {
+        let text = sentence.trim().replace(/\.$/, "");
+        // Only with 2 players
+        if (text.startsWith("With 2 players, ")) {
+            if (players.length != 2) { return; }
+            text = capitalise(text.slice("With 2 players, ".length));
+        }
+        const covering = lines.filter(line => line.covers != null && text.startsWith(line.covers) && !used.includes(line));
+        used.push(...covering);
+        const notes = covering.filter(line => line.note).map(line => line.text).join(". ");
+        if (covering.length == 0 || notes != "") { rows.push({ text: text, note: notes }); }
+        covering.filter(line => !line.note).forEach(line => rows.push({ text: line.text, note: null }));
+    });
+    lines.filter(line => !used.includes(line)).forEach(line => rows.push({ text: line.text, note: null }));
+    return rows;
+}
+
+function getFlagshipPiecesText(pieces) {
+    // "fresh starports on Tractor Beam and Defense Array"
+    const slotName = key => flagshipSlots.find(slot => slot.key == key).name;
+    return ["starport", "city"].map(kind => {
+        const keys = Object.keys(pieces).filter(key => pieces[key] == kind);
+        return keys.length == 0 ? null : (keys.length == 1 ? "a fresh " + kind : "fresh " + (kind == "city" ? "cities" : "starports")) + " on " + keys.map(slotName).join(" and ");
+    }).filter(text => text != null).join(" and ");
+}
+
+function getReturnedText(player, returned) {
+    const slots = getOpenSlots(player).length;
+    return "Its cities went back to its board, so it has " + slots + " resource slot" + (slots == 1 ? "" : "s") + ": return "
+        + [...new Set(returned)].map(resource => "<b>" + returned.filter(other => other == resource).length + " " + getGameIcon(resource) + " " + preludeResourceNames[resource] + "</b>").join(" and ");
+}
+
+registerCampaignHook("modeChanged", () => {
+    // A game set up for Act II before #304, loaded in its first round: the setup Outrage, and a bot's
+    // resources with no slots, once, with a window saying what to put right on the table. Not later, as
+    // Outrage gained in play mustn't be cleared
+    if (!campaignMode || campaign == null || campaign.act != 2 || campaign.stage != null || campaign.setupChecked === 2 || campaign.fatesApplied !== 2 || roundNumber != 1 || turnNumber != 1) { return undefined; }
+    campaign.setupChecked = 2;
+    const sections = players.map(player => {
+        applySetupOutrage(player, 2);
+        const rows = getSetupOutrageRows(player, 2).map(row => row.text);
+        const returned = !player.isHuman && hasFlagship(player) ? returnExtraResources(player) : [];
+        if (returned.length > 0) { rows.push(getReturnedText(player, returned)); }
+        return rows.length == 0 ? "" : "<div class=\"turnsection\"><div class=\"mb-1\">" + getPlayerTag(player) + " &middot; " + getFate(getCampaignPlayer(player).fate).name + "</div>" + rows.map(text => getSetupStep(text)).join("") + "</div>";
+    }).join("");
+    SaveAllSettings();
+    if (sections == "") { return undefined; }
+    showCampaignWindow("Act II setup &middot; Put right", "<p class=\"mb-2\">The app missed these steps in Act II's setup. It has done them on the panels: do them on the table too.</p>" + sections
+        + "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" data-bs-dismiss=\"modal\">Done</button>", null, true);
+    return undefined;
+});
 
 // Human players' own setup steps on the board, one window at a time (#85 stage 7d). Saved, so a
 // reload carries on: campaign.setupSteps = [{ kind, player, ... }]
 
-let setupStepsThen = null;
+let setupStepsThen = null, setupStepsPlayer = null;
 
-function runSetupSteps(then) {
+function runSetupSteps(then, number = null) {
+    // number: only that player's, after their own setup window (#304)
     setupStepsThen = then;
-    const steps = campaign.setupSteps || [];
-    if (steps.length == 0) { setupStepsThen = null; then(); return; }
+    setupStepsPlayer = number;
+    const own = item => number == null || item.player == number;
+    const steps = (campaign.setupSteps || []).filter(own);
+    if (steps.length == 0) { setupStepsThen = null; setupStepsPlayer = null; then(); return; }
+    // Theirs first: each window works on the first step
+    campaign.setupSteps = steps.concat(campaign.setupSteps.filter(item => !own(item)));
     const step = steps[0];
     if (step.kind == "flagship") { showFlagshipPlacement(getPlayer(step.player)); }
     // Their ships, as their Fate's setup says (campaign/fatehuman.js)
@@ -153,7 +266,7 @@ function finishSetupStep() {
     campaign.setupSteps = (campaign.setupSteps || []).slice(1);
     SaveAllSettings();
     const modal = document.getElementById("guildModal");
-    const next = () => runSetupSteps(setupStepsThen || (() => startRoundAfterMulligan()));
+    const next = () => runSetupSteps(setupStepsThen || (() => startRoundAfterMulligan()), setupStepsPlayer);
     if (modal.classList.contains("show")) { modal.addEventListener('hidden.bs.modal', next, { once: true }); bootstrap.Modal.getOrCreateInstance(modal).hide(); }
     else { next(); }
 }
@@ -245,8 +358,12 @@ function addLaterActBlight(symbolIndex) {
 }
 
 function applyFateSetupsToBoard(act) {
-    // The Fates' tokens placed in their setup (#85 stage 7d), as lines saying where
+    // The Fates' tokens placed in their setup (#85 stage 7d), as rows for each player's setup window
+    // (#304): { player, text, covers, note }. covers: how the sentence of the Fate's setup it takes the
+    // place of starts (getPlayerSetupRows); note: it's added under that sentence instead
     const lines = [];
+    const add = (player, text, covers = null, note = false) => lines.push({ player: player.number, text: text, covers: covers, note: note });
+    const chips = ids => ids.map(getSystemChip).join(" ");
     // A Flagship for each B Fate in Act II (rulebook p.22): the Pathfinder, the Hegemon, the Planet
     // Breaker and the Pirate, with the pieces their setup cards give. A bot places it where it has most
     // pieces; a human player chooses after the setup window (runSetupSteps)
@@ -255,31 +372,48 @@ function applyFateSetupsToBoard(act) {
         campaign.setupSteps = [];
         players.filter(player => [9, 10, 11, 12].some(fate => hasFate(player, fate))).forEach(player => {
             const pieces = flagshipPieces[[9, 10, 11, 12].find(fate => hasFate(player, fate))];
-            if (player.isHuman) { campaign.setupSteps.push({ kind: "flagship", player: player.number, pieces: pieces }); lines.push("Player " + player.number + " places their new Flagship after this window"); return; }
+            if (player.isHuman) { campaign.setupSteps.push({ kind: "flagship", player: player.number, pieces: pieces }); 
+                const cities = Object.values(pieces).filter(kind => kind == "city").length;
+                const slots = resourceSlots.filter(slot => cities >= slot.cities).length;
+                add(player, "Gain a <b>Flagship</b>. You place it in the next window, and your cities and starports become Free ones", "Gain a Flagship");
+                if (getUsedSlots(player) > slots) { add(player, "Your cities go back to your board, so you'll have " + slots + " resource slot" + (slots == 1 ? "" : "s") + ": return what doesn't fit, and take it off your panel", "Gain a Flagship"); }
+                return;
+            }
             const system = chooseBotFlagshipSystem(player);
-            if (system != null) { gainFlagship(player, system, pieces); lines.push("Player " + player.number + "'s Flagship at " + getSystemShortName(system) + ", and their cities and starports on the map are now Free"); }
+            if (system == null) { return; }
+            const swapped = getSystemIds().map(id => ({ id: id, kinds: getBuildings(id, player.number).map(building => building.kind) })).filter(item => item.kinds.length > 0);
+            gainFlagship(player, system, pieces);
+            add(player, "Put its <b>Flagship</b> at " + getSystemChip(system) + ", with " + getFlagshipPiecesText(pieces), "Gain a Flagship");
+            if (swapped.length > 0) { add(player, "Swap for <b>Free</b> ones: " + swapped.map(item => "its " + item.kinds.join(" and ") + " at " + getSystemChip(item.id)).join(", "), "Gain a Flagship"); }
+            const returned = returnExtraResources(player);
+            if (returned.length > 0) { add(player, getReturnedText(player, returned), "Gain a Flagship"); }
         });
     }
     // The Planet Breaker: a Hammer Fragment on each planet of a rolled symbol (campaign/fateboard.js)
     const breaker = players.find(player => hasFate(player, 11));
-    if (act == 2 && breaker != null) { lines.push(placeHammerFragments(breaker)); }
+    if (act == 2 && breaker != null) { add(breaker, capitalise(placeHammerFragments(breaker)), "Roll the event die"); }
     // Bots make up or scrap their ships as their Fate's setup says (campaign/fateboard.js)
-    players.forEach(player => { const line = applyBotFateShips(player, act); if (line != null) { lines.push(line); } });
+    players.forEach(player => {
+        const ships = fateShipSetups[getFateNumber(player)];
+        if (player.isHuman || ships == null || ships.act != act) { return; }
+        const line = applyBotFateShips(player, act);
+        add(player, line != null ? line : ships.gateShips ? "It has ships in every cluster, so none to add" : "It has " + getBoardShips(player.number) + " ships on the map, so none to add", ships.covers);
+    });
     // A human player's, in a window after this one (campaign/fatehuman.js)
     players.filter(player => player.isHuman).forEach(player => {
         const setup = fateShipSetups[getFateNumber(player)];
         if (setup == null || setup.act != act) { return; }
         campaign.setupSteps = (campaign.setupSteps || []).concat({ kind: "fateShips", player: player.number, setup: setup });
-        lines.push("Player " + player.number + " " + (setup.gateShips ? "places their gate ships" : "makes up their ships") + " after this window");
+        add(player, "You do this on the app's board in the next window", setup.covers, true);
     });
     // The Pathfinder's Clues: who holds the Portal's planet (a bot's is kept secret by the app)
-    if (act == 2) { const clues = setUpClues(); if (clues != null) { lines.push(clues); } }
+    if (act == 2) { const clues = setUpClues(); if (clues != null) { add(players.find(player => hasFate(player, 9)), clues, "The player to your right", true); } }
     const pacifist = players.find(player => hasFate(player, 14));
     if (act == 2 && pacifist != null) {
         // A Witness on each Weapon planet, spyglass side up
         const planets = getSystemIds().filter(id => isPlanet(id) && getPlanetResource(id) == "weapons");
         planets.forEach(id => addToken(id, "witness", pacifist.number, 0));
-        lines.push("a Witness of Player " + pacifist.number + "'s at " + planets.map(getSystemShortName).join(", "));
+        add(pacifist, "Put a <b>Witness</b>, spyglass side up, at " + chips(planets), "Put a Witness token");
     }
     const peacekeeper = players.find(player => hasFate(player, 15));
     if (act == 3 && peacekeeper != null) {
@@ -290,7 +424,7 @@ function applyFateSetupsToBoard(act) {
             board.clusterTokens[cluster] = [{ kind: "ceasefire", owner: null, side: controls ? 1 : 0 }];
             if (controls) { peace.push(cluster); }
         });
-        lines.push("a Ceasefire on each cluster: " + (peace.length > 0 ? "Peace in cluster" + (peace.length == 1 ? " " : "s ") + peace.join(", ") + ", War elsewhere" : "War in all of them"));
+        add(peacekeeper, "Put a <b>Ceasefire</b> on each cluster: " + (peace.length > 0 ? "Peace in cluster" + (peace.length == 1 ? " " : "s ") + peace.join(", ") + ", War elsewhere" : "War in all of them"), "Put a Ceasefire token");
     }
     // A bot Overlord with no Outrage Provokes it once, to place 2 ships at a planet of that type
     // (#292). The type that costs it least; not Sycophants as well
@@ -298,7 +432,7 @@ function applyFateSetupsToBoard(act) {
     // A human Overlord chooses in a window after this one (mock-up M3)
     if (act == 3 && overlord != null && overlord.isHuman && (overlord.outraged || []).length == 0) {
         campaign.setupSteps = (campaign.setupSteps || []).concat({ kind: "overlordOutrage", player: overlord.number });
-        lines.push("Player " + overlord.number + " may Provoke Outrage to place 2 ships, after this window");
+        add(overlord, "You choose in the next window", "With no Outrage", true);
     }
     if (act == 3 && overlord != null && !overlord.isHuman && (overlord.outraged || []).length == 0) {
         const resource = preludeResources.slice().sort((a, b) => getOutrageTypeCount(overlord, a) - getOutrageTypeCount(overlord, b)
@@ -311,12 +445,12 @@ function applyFateSetupsToBoard(act) {
         const rivals = id => players.filter(other => other !== overlord).reduce((total, other) => total + getShips(id, other.number).fresh, 0) + getImperial(id).fresh;
         const where = planets.sort((a, b) => (Number(getShips(b, n).fresh + 2 > rivals(b)) - Number(getShips(a, n).fresh + 2 > rivals(a))) || rivals(a) - rivals(b))[0];
         if (where != null) { addShips(where, n, Math.min(2, getShipSupply(overlord))); syncPanelFromBoard(overlord); }
-        lines.push("Player " + n + " Provokes " + preludeResourceNames[resource] + " Outrage" + (where != null ? " and places 2 ships at " + getSystemShortName(where) : ""));
+        add(overlord, "Provoke " + getGameIcon(resource) + " <b>" + preludeResourceNames[resource] + " Outrage</b>" + (where != null ? " and put 2 ships at " + getSystemChip(where) : ""), "With no Outrage");
     }
     // The Gate Wraith: the Twisted Passage, and its first Passage (campaign/gatewraith.js)
-    if (act == 3) { lines.push(...setUpTwistedPassage()); }
+    if (act == 3) { setUpTwistedPassage().forEach((line, index) => add(getGateWraith(), capitalise(line), index == 0 ? "Roll the event die" : "Put a Passage token", index > 0)); }
     // The Pirate's Rumors of the Haven (campaign/rumors.js)
-    if (act == 3) { const rumors = setUpRumors(); if (rumors != null) { lines.push(rumors); } }
+    if (act == 3) { const rumors = setUpRumors(); if (rumors != null) { add(getPirate(), rumors, "Place 2 True", true); } }
     const pathfinder = players.find(player => hasFate(player, 9));
     if (act == 3 && pathfinder != null) {
         // A Pilgrim on each planet of a rolled symbol
@@ -324,7 +458,7 @@ function applyFateSetupsToBoard(act) {
         const symbol = campaign.setupRolls.pilgrimSymbol;
         const planets = getSystemIds().filter(id => isPlanet(id) && id.endsWith(planetSymbolLetters[symbol]));
         planets.forEach(id => addToken(id, "pilgrim", pathfinder.number, 0));
-        lines.push("rolled " + planetSymbols[symbol] + ": a Pilgrim of Player " + pathfinder.number + "'s at " + planets.map(getSystemShortName).join(", "));
+        add(pathfinder, "Rolled " + planetSymbols[symbol] + ": put a <b>Pilgrim</b> at " + chips(planets), "Roll the event die");
     }
     return lines;
 }
