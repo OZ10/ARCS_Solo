@@ -290,7 +290,9 @@ function confirmConnected(playerNumber) {
 function getBattleLimits() {
     // What Leaders and Lore change in a bot's dice choice
     const { attacker, defender } = battle;
-    const noBuildingsHere = battle.freshBuildings + battle.damagedBuildings == 0;
+    // A defending Flagship is there to raid (campaign rulebook p.24)
+    const flagshipHere = getBattleFlagship(defender) != null;
+    const noBuildingsHere = battle.freshBuildings + battle.damagedBuildings == 0 && !flagshipHere;
     return {
         // Raider Exosuits: 1 raid die when there are no defending buildings
         maxRaidDice: (hasLore(attacker, loreNumbers.raiderExosuits) && noBuildingsHere && !battle.noBuildings) ? 1 : Infinity,
@@ -301,7 +303,7 @@ function getBattleLimits() {
         // Mirror Plating: any assault dice bring an intercept
         mirror: hasLore(defender, loreNumbers.mirrorPlating),
         // Railgun Arrays: 1 hit before the dice if any defending ships are fresh
-        preHits: (hasLore(defender, loreNumbers.railgunArrays) && battle.fresh > 0) ? 1 : 0
+        preHits: (hasLore(defender, loreNumbers.railgunArrays) && (battle.fresh > 0 || flagshipHere)) ? 1 : 0
     };
 }
 
@@ -315,8 +317,10 @@ function isLeaderRaidAllowed(allowed) {
     // with no defending buildings
     const { attacker, defender } = battle;
     const fresh = getBattleBuildingTypes().slice(0, battle.freshBuildings);
-    if (allowed && hasLore(defender, loreNumbers.hiddenHarbors) && fresh.includes("starport")) { return false; }
-    if (!allowed && hasLore(attacker, loreNumbers.raiderExosuits) && battle.freshBuildings + battle.damagedBuildings == 0) { return true; }
+    // A campaign's Flagship there: its Upgrades and Armor are buildings to such cards (campaign rulebook p.25)
+    const flagship = getBattleFlagship(defender);
+    if (allowed && hasLore(defender, loreNumbers.hiddenHarbors) && (fresh.includes("starport") || (flagship != null && getFlagshipFreshStarports(defender) > 0))) { return false; }
+    if (!allowed && hasLore(attacker, loreNumbers.raiderExosuits) && battle.freshBuildings + battle.damagedBuildings == 0 && flagship == null) { return true; }
     return allowed;
 }
 
@@ -354,8 +358,19 @@ function getLeaderDiceNotes(choice) {
     }
     if (hasLore(attacker, 19) && declaredAmbitions.includes("empath")) { lines.push("<b>Empath's Vision:</b> reroll any number of its dice once."); }
     if (hasLore(attacker, loreNumbers.signalBreaker)) { lines.push("<b>Signal Breaker:</b> if all its ships here are fresh, ignore 1 intercept."); }
-    if (hasLore(defender, loreNumbers.railgunArrays) && battle.fresh > 0) { lines.push("<b>Railgun Arrays:</b> it takes 1 hit before rolling."); }
+    if (hasLore(defender, loreNumbers.railgunArrays) && (battle.fresh > 0 || getBattleFlagship(defender) != null)) { lines.push("<b>Railgun Arrays:</b> it takes 1 hit before rolling."); }
     return lines.map(line => "<div>" + line + "</div>").join("");
+}
+
+function getFreshPortSystems(player) {
+    // Systems with a fresh starport of its own, on the map or on its campaign Flagship there (campaign
+    // rulebook p.25): Gate Ports and Force Beams
+    return getSystemIds().filter(id => getBuildings(id, player.number, "starport").some(port => !port.damaged) || getFlagshipDiceAt(player, id) > 0);
+}
+
+function getRifleDice(player, id) {
+    // Fire Rifles: a die for each fresh ship, and for each fresh starport on its Flagship there (p.25)
+    return getShips(id, player.number).fresh + getFlagshipDiceAt(player, id);
 }
 
 function applyGatePortsCapture(mover, route) {
@@ -364,7 +379,7 @@ function applyGatePortsCapture(mover, route) {
     // first. Checked before the ships move in
     if (!leadersAndLore) { return; }
     route.slice(1).filter(isGate).forEach(id => {
-        const holder = players.find(other => other !== mover && hasLore(other, 8) && getController(id) == other.number && getBuildings(id, other.number, "starport").some(port => !port.damaged));
+        const holder = players.find(other => other !== mover && hasLore(other, 8) && getController(id) == other.number && getFreshPortSystems(other).includes(id));
         if (holder == null) { return; }
         setPlayerResource(holder, "captives", (holder.captivesValue || 0) + 1);
         showMessageToast("Gate Ports", "Player " + holder.number + " captures 1 of Player " + mover.number + "'s agents (moving into " + getSystemShortName(id) + "). Already added to their Captives.");
@@ -700,9 +715,9 @@ function getLoreActionOffers(player, wants, can) {
     // Fire Rifles: skirmish dice (no risk to its ships) at Rival ships next to its fresh ones: the
     // leader's, or a fleet that's all damaged, first
     if (hasLore(player, 2)) {
-        const shots = getSystemIds().filter(id => getShips(id, n).fresh > 0).flatMap(from => getAdjacent(from).flatMap(at => rivals.filter(rival => shipsOf(at, rival.number) > 0)
-            .map(rival => ({ from: from, at: at, rival: rival, dice: getShips(from, n).fresh,
-                score: getShips(from, n).fresh + (rival === leader ? 2 : 0) + (getShips(at, rival.number).fresh == 0 ? 2 : 0) }))));
+        const shots = getSystemIds().filter(id => getRifleDice(player, id) > 0).flatMap(from => getAdjacent(from).flatMap(at => rivals.filter(rival => shipsOf(at, rival.number) > 0)
+            .map(rival => ({ from: from, at: at, rival: rival, dice: getRifleDice(player, from),
+                score: getRifleDice(player, from) + (rival === leader ? 2 : 0) + (getShips(at, rival.number).fresh == 0 ? 2 : 0) }))));
         const shot = shots.sort((a, b) => b.score - a.score)[0];
         if (shot != null) {
             add(2, "Fire Rifles", "battle", shot.dice + " skirmish " + (shot.dice == 1 ? "die" : "dice") + " from " + getSystemName(shot.from) + " at Player " + shot.rival.number + "'s ships in " + getSystemName(shot.at),
@@ -726,7 +741,7 @@ function getLoreActionOffers(player, wants, can) {
     // Guide: from a system with its fresh starport to an adjacent one or back: Rival ships off its
     // buildings there, or its own ships onto the Rival it means to battle
     if (hasLore(player, 16)) {
-        const ports = getBoardBuildings(n, "starport").filter(port => !port.damaged).map(port => port.system);
+        const ports = getFreshPortSystems(player);
         const awayTo = from => getAdjacent(from).filter(id => getBuildings(id, n).length == 0).sort((a, b) => shipsOf(a, n) - shipsOf(b, n))[0];
         const pushed = ports.flatMap(id => rivals.filter(rival => shipsOf(id, rival.number) > 0).map(rival => ({ from: id, rival: rival, to: awayTo(id) }))).filter(item => item.to != null)
             .sort((a, b) => shipsOf(b.from, b.rival.number) - shipsOf(a.from, a.rival.number))[0];

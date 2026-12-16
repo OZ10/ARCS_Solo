@@ -185,7 +185,7 @@ function getStepBlockHtml(player, action, where, cardNumber = null) {
     const icon = name => "<i class=\"bi " + name + "\"></i>";
     const lines = [];
     if (action == "move" && where != null && where.from != null && where.to != null) {
-        const flagship = player.flagship != null && typeof hasFlagshipAt == "function" && hasFlagshipAt(where.from, player.number);
+        const flagship = player.flagship != null && typeof hasFlagshipAt == "function" && hasFlagshipAt(where.from, player.number) && !where.noFlagship;
         // "1 fresh ship", "2 ships: 1 fresh, 1 damaged" (the user: it says ships)
         const describe = (fresh, damaged, kind) => {
             const total = fresh + damaged;
