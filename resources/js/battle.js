@@ -766,6 +766,13 @@ function getFlagshipIntercepts() {
     return flagship != null && flagship.slots.defense.upgrade != null ? getFlagshipFreshStarports(battle.defender) : 0;
 }
 
+function getRaidNeed(attacker, defender, resource) {
+    // { need, note }: how much it wants to steal a resource: what it needs, or more to a campaign Fate that
+    // wants anything it can steal, and why (the Pirate: campaign/steering.js)
+    const need = getResourceNeed(attacker, resource);
+    return runCampaignHook("raidNeed", attacker, defender, resource, need) || { need: need };
+}
+
 function getRaidWants(attacker, defender) {
     // What the attacker could steal from the defender, most wanted first. Guild cards have
     // their keys printed on them; a resource's depend on its slot, so the player enters them.
@@ -780,7 +787,7 @@ function getRaidWants(attacker, defender) {
 
     // Those on a campaign card have their keys printed (campaign/cardstores.js)
     const resources = preludeResources.filter(resource => defender[resource + "Value"] > 0).flatMap(resource => {
-        const want = { id: "resource:" + resource, resource: resource, name: preludeResourceNames[resource], need: getResourceNeed(attacker, resource), held: defender[resource + "Value"] - getStoredCount(defender, resource) };
+        const want = { id: "resource:" + resource, resource: resource, name: preludeResourceNames[resource], ...getRaidNeed(attacker, defender, resource), held: defender[resource + "Value"] - getStoredCount(defender, resource) };
         return [want].filter(item => item.held > 0).concat((runCampaignHook("storedResources", defender, resource) || [])
             .map(store => ({ ...want, id: want.id + ":" + store.on, held: store.count, keys: 2, stored: store.on, note: "on " + (defender.isHuman ? "their " : "its ") + store.on })));
     });

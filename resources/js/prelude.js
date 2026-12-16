@@ -367,7 +367,8 @@ function getPreludeOffers(player) {
 
     // What's left to spend, as offers are added
     let available = {};
-    preludeResources.forEach(resource => { available[resource] = getSpendable(player, resource); });
+    preludeResources.forEach(resource => { available[resource] = getBotSpendable(player, resource); });
+    const atStart = { ...available };
 
     // What it keeps because a Rival could catch it in an ambition, and why: shown in the window
     const keeps = [];
@@ -385,7 +386,7 @@ function getPreludeOffers(player) {
         const outraged = (player.outraged || []).includes(resource);
         // Counting what it's already spending towards the same ambition (#203)
         const spentFor = other => preludeAmbitions[other] == null ? 0 : preludeResources.filter(item => preludeAmbitions[item] == preludeAmbitions[other])
-            .reduce((total, item) => total + getSpendable(player, item) - available[item], 0);
+            .reduce((total, item) => total + atStart[item] - available[item], 0);
         const safeLead = other => {
             if (vital) { return true; }
             const risk = getLeadRisk(player, other, spentFor(other) + 1);
@@ -424,10 +425,10 @@ function getPreludeOffers(player) {
     const usefulIf = { materials: "Build or Repair, if there's a good spot", fuel: "Move, if there's a useful move", relics: "Secure, if there's a card worth securing" };
     const gives = { materials: "build", fuel: "move", relics: "secure" };
     // With a battle in mind, whether it has a way to battle this turn: its card, or a Weapon (#140)
-    const canBattle = play.actions.includes("battle") || (play.count > 0 && getSpendable(player, "weapons") > 0);
+    const canBattle = play.actions.includes("battle") || (play.count > 0 && available.weapons > 0);
     // Raiding for a resource with every slot full: spending a spare resource frees one for it (#158)
     const raidFor = player.playReason != null && player.playReason.type == "chase" ? ambitionTaxResources[player.playReason.ambition.toUpperCase()] : null;
-    const slotWhy = (raidFor != null && canBattle && getEmptySlots(player) == 0)
+    const slotWhy = (raidFor != null && canBattle && getEmptySlots(player) == 0 && runCampaignHook("hoards", player) == null)
         ? "It's raiding for " + raidFor.map(resource => preludeResourceNames[resource]).join(" or ") + " with every resource slot full: spending this frees one." : null;
     const offered = () => offers.length;
     let slotFreed = false;
