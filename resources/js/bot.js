@@ -538,6 +538,8 @@ function findCardToPlay(cards, actionToPlay) {
         const leading = getWorthLeading(currentPlayer, cards);
 
         let cardsWithAmbition = findCardsWithAmbition(ambitionSorted, withoutUselessConstruction(currentPlayer, cards)).filter(leading.worth);
+        // In a campaign, a Fate that only cares for an ambition it's likely to win leads for its plan instead
+        if (runCampaignHook("leadsForPlan", currentPlayer, cardsWithAmbition) === true) { cardsWithAmbition = []; }
         // Out of ships: it leads a Warlord card to declare it (#129)
         const warlordCards = currentPlayer.outOfShips ? cards.filter(card => card.ambition == "warlord") : [];
 
@@ -557,7 +559,8 @@ function findCardToPlay(cards, actionToPlay) {
          }else{
             if (chaseAmbition(currentPlayer, getPossibleActions(cards), cards ) == false){
                 // The card it gets most use from, the highest of those (#240)
-                cardToPlay = leading.best(withoutUnwantedConstruction(currentPlayer, cards));
+                // In a campaign, the one that does most for its Fate (campaign/cardchoice.js)
+                cardToPlay = runCampaignHook("planCard", currentPlayer, cards) || leading.best(withoutUnwantedConstruction(currentPlayer, cards));
             } else {
                 // The Yes/No modal is now open. answerYes/answerNo will
                 // play the card, so don't play one here as well
@@ -587,7 +590,10 @@ function findCardToPlay(cards, actionToPlay) {
         const pivotCards = (skipLead && !usefulCards.some(card => card.name != "Construction"))
             ? getBotCards(currentPlayer).filter(card => card.name != "Construction") : usefulCards;
 
-        if (skipLead || canSurpass(currentPlayer, playedCardList[0], cards, actionToPlay) == false) {
+        // In a campaign, with no ambition to chase: the card that does most for its Fate (campaign/cardchoice.js)
+        if (actionToPlay == "ANY" && runCampaignHook("followForPlan", currentPlayer, cards) === true) {
+            // Played
+        } else if (skipLead || canSurpass(currentPlayer, playedCardList[0], cards, actionToPlay) == false) {
             if (claim(currentPlayer, pivotCards, actionToPlay) == false) {
                 if (skipLead || canCopy(currentPlayer, playedCardList[0], cards, actionToPlay, pivotCards) == false) {
                     pivot(currentPlayer, pivotCards, actionToPlay);
@@ -623,9 +629,11 @@ function getActionUses(player, action, uses = {}) {
     } else if (action == "tax") {
         // Slots full: only cities of a resource it's chasing, no more than it has others to return (#255)
         const full = getEmptySlots(player) == 0;
-        const cities = new Set(getTaxableCities(n).filter(city => !city.slot && getResourceSupply(city.resource) > 0 && (!full || (typeof canTaxToReplace == "function" && canTaxToReplace(player, city.resource))))
-            .map(city => city.system + ":" + city.owner)).size;
-        count = full ? Math.min(cities, typeof getReplaceableCount == "function" ? getReplaceableCount(player) : 0) : cities;
+        const taxable = getTaxableCities(n).filter(city => !city.slot && getResourceSupply(city.resource) > 0);
+        const places = list => new Set(list.map(city => city.system + ":" + city.owner)).size;
+        // One that goes on a campaign card needs no slot (Arsenal Keepers)
+        const free = city => takesNoSlot(player, city.resource);
+        count = full ? places(taxable.filter(free)) + Math.min(places(taxable.filter(city => !free(city) && typeof canTaxToReplace == "function" && canTaxToReplace(player, city.resource))), typeof getReplaceableCount == "function" ? getReplaceableCount(player) : 0) : places(taxable);
     } else if (action == "influence") {
         const agents = getAgentsLeft(player);
         count = agents == null ? 2 : Math.min(agents, 3);

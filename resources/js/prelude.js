@@ -279,9 +279,13 @@ function getResourceNeed(player, resource) {
     return steered != null ? steered : need;
 }
 
+// While a bot weighs up its cards, the play it's trying out: { number, play } (campaign/cardchoice.js)
+let pretendPlay = null;
+
 function getBotPlay(player) {
     // The actions the bot's card gives it this turn: { actions, count, leading }. A card
     // played face down to seize the initiative gives none
+    if (pretendPlay != null && pretendPlay.number == player.number) { return pretendPlay.play; }
     const card = playedCardList.find(c => c.playedByPlayerNumber == player.number && c.cardAction != "CLAIM");
     if (card == null) { return null; }
 
@@ -474,7 +478,7 @@ function getPreludeOffers(player) {
         });
         const cardBuilds = cardCovers("build");
         const materialBuilds = Math.max(0, builds.length - cardBuilds);
-        const buildText = where => where.kind == "ship" ? "Build a ship at " + getSystemName(where.system) : "Build a " + where.kind + " at " + getSystemName(where.system);
+        const buildText = where => where.kind == "ship" ? "Build a ship at " + getSystemName(where.system) : where.kind == "freeBuilding" ? getBotBuildText(where) : "Build a " + where.kind + " at " + getSystemName(where.system);
         for (const [index, where] of builds.slice(0, materialBuilds).entries()) {
             const before = offered();
             // Its card builds too: the Build in its plan, made now, and its card's goes on to the next (the user, #213)

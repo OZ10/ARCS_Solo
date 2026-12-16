@@ -98,6 +98,9 @@ registerCampaignHook("takeStored", (player, resource, on) => {
     return true;
 });
 
+// A Weapon goes on Arsenal Keepers, so it needs no empty slot
+registerCampaignHook("takesNoSlot", (player, resource) => resource == "weapons" && hasArsenal(player) ? true : undefined);
+
 registerCampaignHook("hoards", player => hasHoard(player) ? hoardName : undefined);
 
 // The panel: a row for each card, under the Fate's own (fatebots.js getFatePanelHtml)

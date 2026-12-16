@@ -16,6 +16,11 @@ function getStoredCount(player, resource) {
     return (runCampaignHook("storedResources", player, resource) || []).reduce((total, store) => total + store.count, 0);
 }
 
+function takesNoSlot(player, resource) {
+    // One it gains goes on a campaign card, not in a slot (Arsenal Keepers: campaign/cardstores.js)
+    return runCampaignHook("takesNoSlot", player, resource) === true;
+}
+
 function getSpendable(player, resource) {
     // How many it can spend: not those frozen on a campaign card
     return Math.max((player[resource + "Value"] || 0) - (runCampaignHook("frozenResources", player, resource) || 0), 0);

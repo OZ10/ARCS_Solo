@@ -181,8 +181,11 @@ function getFlagshipBuildMove(player, ok, escort, options = null) {
     const gates = reachable.map(id => ({ id: id, gain: getControlArrayGain(player, id) })).filter(item => item.gain > 0).sort((a, b) => b.gain - a.gain);
     if (gates.length > 0) { return go(gates[0].id, "to tax from its gate with its Control Array: " + gates[0].gain + (gates[0].gain == 1 ? " city" : " cities") + " it needs"); }
     const what = id => { const [key, part] = flagshipBuildOrder[getFlagshipBuildRank(player, id)]; return "its " + flagshipSlots.find(slot => slot.key == key).name + " " + (part == "armor" ? "Armor" : "Upgrade"); };
+    // A Fate that hunts (the Pirate): the planet nearest the Rivals it's after, of those it can build on
+    const prey = getPrey(player).flatMap(item => getSystemIds().filter(id => hasTargetsIn(id, item.rival)));
+    const loot = id => prey.length == 0 ? 0 : Math.min(...prey.map(place => getSystemDistance(id, place)));
     const planets = reachable.map(id => ({ id: id, rank: getFlagshipBuildRank(player, id) })).filter(item => item.rank >= 0)
-        .sort((a, b) => a.rank - b.rank || (reach[a.id] || 0) - (reach[b.id] || 0));
+        .sort((a, b) => (loot(a.id) - loot(b.id)) || a.rank - b.rank || (reach[a.id] || 0) - (reach[b.id] || 0));
     if (planets.length > 0) { return go(planets[0].id, "to build " + what(planets[0].id) + " there, on a " + preludeResourceNames[getPlanetResource(planets[0].id)] + " planet"); }
     // None in reach: a step towards the nearest
     const goals = getSystemIds().filter(id => id != from && getFlagshipBuildRank(player, id) >= 0 && !isControlledByOther(id, n));

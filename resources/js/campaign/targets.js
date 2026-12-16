@@ -6,7 +6,7 @@
 // they are loaded as plain scripts, in order, by index.html
 
 // How much each reason is worth, to choose which to ask about
-const campaignTargetWeights = { chased: 2, warlordEmpire: 2.5, warlordBlight: 2, warlordFree: 1.5, noRival: 1, founder: 1.5, clear: 1.75, threat: 1.9 };
+const campaignTargetWeights = { chased: 2, warlordEmpire: 2.5, warlordBlight: 2, warlordFree: 1.5, noRival: 1, founder: 1.5, clear: 1.75, hoard: 1.8, freeCity: 1.85, threat: 1.9 };
 // Blight is Tough (2 hits each), so only with a good few ships there
 const blightFleet = 4;
 // Fates that want the Blight left alone: the Blight Speaker (Act II) and the Naturalist (Act III)
@@ -30,6 +30,11 @@ function hasBlightOnBuildSpot(player) {
     return getSystemsWithShips(player.number).some(id => isPlanet(id) && hasBlight(id) && getEmptySlotCount(id) > 0);
 }
 
+function isHeldFreeCity(id) {
+    // A Free city the Empire controls
+    return isEmpireControlled(id) && getBuildings(id, freeOwner, "city").length > 0;
+}
+
 function getCampaignTargetOptions(player) {
     // What it could go after instead of a Rival, best first: [{ kind, reason, resource, value }]
     // None when its Fate rules out battles this Act (steering.js)
@@ -51,25 +56,35 @@ function getCampaignTargetOptions(player) {
     if (chased.length > 0) { options.push({ kind: "free", reason: "chased", resource: chased[0], value: weights.chased }); }
     else if (warlord) { options.push({ kind: "free", reason: "warlord", value: weights.warlordFree }); }
 
+    // The Pirate: a Free building's resource goes on its Hoard too, when it has no Rival to rob in reach. The types
+    // it could get ahead with first
+    const robsFree = wantsLoot(player) && !canBattlePrey(player) && !getSteerAvoidTargets(player).includes("free");
+    const loot = !robsFree ? [] : preludeResources.filter(resource => getResourceSupply(resource) > 0)
+        .map(resource => ({ kind: "free", reason: "hoard", resource: resource, value: weights.hoard + (getHoardLeads(player).includes(resource) ? 0 : 0.01) - getHoardCount(player, resource) * 0.001 }))
+        .filter(option => findSpecialTargetSystem(player, option) != null);
+    options.push(...loot);
+
     // The Blight: Trophies for Warlord; early in Act I, clearing it to spread out and build; otherwise
     // when it has no useful battle with a Rival (#168, the user 2026-11-27). The board says where it's
     // in reach with enough ships (fewer for damaged Blight). Not once the board said none this turn
     const blightAnswer = (player.steerAnswers || {}).blight;
     if (!blightFriends.includes(getFateNumber(player)) && blightAnswer !== false) {
         // Not while it could battle a Rival its Fate hunts first (the Admiral and Outlaws): only Blight on its buildings
-        const hunting = canBattlePrey(player);
+        const hunting = canBattlePrey(player) || loot.length > 0;
         if (warlord && !hunting && getFleetForBattle(player) >= blightFleet) { options.push({ kind: "blight", reason: "warlord", value: weights.warlordBlight }); }
         // Blight on its own buildings, at any time in the campaign (the user, 2026-11-27)
         else if (getBlightOnBuildings(player).length > 0) { options.push({ kind: "blight", reason: "threat", value: weights.threat }); }
         // Its ships on a planet it's come to build on, with Blight there (#259): from the board, not the turn
         else if (!warlord && !hunting && hasBlightOnBuildSpot(player)) { options.push({ kind: "blight", reason: "clear", value: weights.clear }); }
-        else if (!warlord && getUsefulRivalBattle(player) == null) { options.push({ kind: "blight", reason: "noRival", value: weights.noRival }); }
+        else if (!warlord && loot.length == 0 && getUsefulRivalBattle(player) == null) { options.push({ kind: "blight", reason: "noRival", value: weights.noRival }); }
     }
 
     // The Empire, for an Outlaw: Imperial ships are Trophies, and the Founder wants its systems
     if (!isRegent(player)) {
         if (warlord) { options.push({ kind: "empire", reason: "warlord", value: weights.warlordEmpire }); }
         else if (hasFate(player, 2) && campaign.act == 1 && fleet) { options.push({ kind: "empire", reason: "founder", value: weights.founder }); }
+        // Acts II and III: Free cities count only where the Empire doesn't control them
+        else if (hasFate(player, 2) && campaign.act > 1 && getSystemIds().some(isHeldFreeCity)) { options.push({ kind: "empire", reason: "freeCity", value: weights.freeCity }); }
     }
     // Not the Free States or the Blight its Fate wants left alone (steering.js)
     const avoided = getSteerAvoidTargets(player);
@@ -88,7 +103,7 @@ function getCampaignTargetQuestion(player, option) {
     if (option.kind == "blight") {
         return "Is there Blight in a system where I have at least " + blightFleet + " ships? (Each Blight takes 2 hits, and is a Trophy.)" + regent;
     }
-    return "Is there a system where my ships outnumber the Imperial ships? (As an Outlaw I can battle the Empire" + (option.reason == "founder" ? ", to take its systems.)" : ", and its ships are Trophies.)");
+    return "Is there a system where my ships outnumber the Imperial ships? (As an Outlaw I can battle the Empire" + (option.reason == "founder" ? ", to take its systems.)" : option.reason == "freeCity" ? ", to free a Free city.)" : ", and its ships are Trophies.)");
 }
 
 // #168: with no undefended Rival to fight, the Blight comes first, before the fleet question. A Yes
@@ -154,7 +169,8 @@ registerCampaignHook("specialBattleTarget", player => {
     let why, where;
     if (target.kind == "free") {
         const name = target.resource != null ? preludeResourceNames[target.resource] : null;
-        why = name != null ? "It wants " + name + " (it's chasing " + capitalise(target.resource == "weapons" ? "warlord" : preludeAmbitions[target.resource]) + "): a raid takes 1 " + name + " from a Free building on a " + name.toLowerCase() + " planet."
+        why = target.reason == "hoard" ? "A raid takes 1 " + name + " from a Free building on a " + name.toLowerCase() + " planet, for its Hoard."
+            : name != null ? "It wants " + name + " (it's chasing " + capitalise(target.resource == "weapons" ? "warlord" : preludeAmbitions[target.resource]) + "): a raid takes 1 " + name + " from a Free building on a " + name.toLowerCase() + " planet."
             : "Chasing Warlord: Free buildings destroyed are Trophies.";
         where = "A starport if there is one: destroying a Free city Provokes Outrage." + regent;
     } else if (target.kind == "blight") {
@@ -164,7 +180,8 @@ registerCampaignHook("specialBattleTarget", player => {
             : "No battle with a Rival is worth it now: clearing the Blight keeps it from hitting its ships in a Crisis.";
         where = "Each Blight takes 2 hits." + regent;
     } else {
-        why = target.reason == "warlord" ? "Chasing Warlord: Imperial ships destroyed are Trophies." : "Its Fate, the Founder, advances for each system it controls: the Empire holds them now.";
+        why = target.reason == "warlord" ? "Chasing Warlord: Imperial ships destroyed are Trophies."
+            : target.reason == "freeCity" ? "Its Fate, the Founder, counts a Free city only while the Empire doesn't control it." : "Its Fate, the Founder, advances for each system it controls: the Empire holds them now.";
         where = "The First Regent takes any of its ships destroyed as Trophies.";
     }
     // Where, from the board (#85 stage 7b)

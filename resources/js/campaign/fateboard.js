@@ -132,17 +132,104 @@ function getFateMoveTarget(player) {
         [/no Clue/, true, id => noClue(id) && (!payable || canPayClue(id))],
         [/no Banner/, true, id => isPlanet(id) && !has(id, "banner") && !others(id)],
         [/Hammer Fragment/, true, id => has(id, "hammerFragment")],
-        [/with fresh Blight/, false, id => getBlight(id).fresh > 0 && notMine(id)],
+        [/with fresh Blight/, false, id => getBlight(id).fresh > 0],
         // The Blight Speaker counts the Blight in systems with its ships: only a Move that raises it (#287)
         [/with Blight/, false, id => blight(id), player => boardObjectiveCounts.blightWithShips(player)],
-        [/Weapon planet/, false, id => getPlanetResource(id) == "weapons" && notMine(id)],
+        [/Weapon planet/, false, id => getPlanetResource(id) == "weapons"],
+        // The Founder (Act I): every system it controls counts
+        [/no Rival or Imperial ships/, false, id => !hasImperialShips(id) && !players.some(other => other !== player && getShips(id, other.number).fresh + getShips(id, other.number).damaged > 0)],
         [/cluster with no Seat/, false, id => getBuildings(id, n, "city").length > 0 && !getSystemIds().some(other => getCluster(other) == getCluster(id) && has(other, "seat"))],
         [/cluster with none of its ships/, false, id => !getSystemIds().some(other => getCluster(other) == getCluster(id) && getShips(other, n).fresh + getShips(other, n).damaged > 0)],
-        [/Fuel or Material planet/, false, id => ["fuel", "materials"].includes(getPlanetResource(id)) && notMine(id)],
-        [/gate with a Golem/, false, id => isGate(id) && has(id, "golem") && notMine(id)]
+        [/Fuel or Material planet/, false, id => ["fuel", "materials"].includes(getPlanetResource(id))],
+        [/gate with a Golem/, false, id => isGate(id) && has(id, "golem")],
+        // The Overlord: planets of the types it's Outraged on
+        [/ planet, to control it/, false, id => (player.outraged || []).includes(getPlanetResource(id))]
     ];
     const match = targets.find(([pattern]) => pattern.test(text));
-    return match == null ? null : { flagship: match[1], test: match[2], score: match[3] || null, why: "for its Fate: " + text.replace(/^(its Flagship|ships) to /, "to ") };
+    if (match == null) { return null; }
+    const target = { flagship: match[1], test: match[2], score: match[3] || null, why: "for its Fate: " + text.replace(/^(its Flagship|ships) to /, "to ") };
+    if (match[1] || !/to control it/.test(text)) { return target; }
+    // A place to take control of, and then hold: the fresh ships that keep it (hold)
+    const place = match[2];
+    const held = id => !isEmpireControlled(id) && getController(id) == n && (place(id) || /no Rival or Imperial ships/.test(text));
+    return { ...target, control: true, place: place, test: id => place(id) && notMine(id), hold: id => held(id) ? Math.max(getMostRivalFresh(player, id) + 1 - (hasFlagshipAt(id, n) ? 1 : 0), 0) : 0 };
+}
+
+// The Peacekeeper (Act II): its Weapon planets before its other cities. They count at the end of each chapter
+registerCampaignHook("controlFirst", player => campaign.act == 2 && hasFate(player, 15) ? true : undefined);
+
+registerCampaignHook("leavesImperial", (player, where) => {
+    // On its way to control a place for its Fate: Imperial ships there would give it to the First Regent
+    if (!/for its Fate/.test(where.why || "") || (campaign.firstRegent != null && Number(campaign.firstRegent) == player.number)) { return undefined; }
+    const fate = getFateMoveTarget(player);
+    return fate != null && fate.control ? true : undefined;
+});
+
+function getMostRivalFresh(player, id) {
+    // The most fresh ships any one Rival has there, a Flagship included
+    return Math.max(0, ...players.filter(other => other !== player).map(other => getShips(id, other.number).fresh + (hasFlagshipAt(id, other.number) ? 1 : 0)));
+}
+
+function getShipsToControl(player, id) {
+    // The fresh ships it has to bring to control this system. Infinity where the Empire controls it for
+    // the First Regent
+    if (getChapterController(id) == player.number) { return 0; }
+    if (isEmpireControlled(id)) { return Infinity; }
+    return Math.max(getMostRivalFresh(player, id) + 1 - getShips(id, player.number).fresh - (hasFlagshipAt(id, player.number) ? 1 : 0), 1);
+}
+
+// The most Moves ahead a Fate's Move looks for a place to take
+const fateMoveReach = 4;
+
+function getFateControlMove(player, fateMove, ok, canTake) {
+    // Towards a place its Fate counts when it controls it: the nearest one a fleet can take, with enough
+    // ships to control it. Or ships from two places together; or the Imperial ships away from one
+    // where only they stop it. { from, to, count, why, goal } or null
+    const n = player.number;
+    const needs = {};
+    getSystemIds().filter(id => ok(id) && fateMove.test(id)).forEach(id => {
+        const need = getShipsToControl(player, id);
+        // Fresh Blight hits them in a Crisis: enough to stand it
+        if (Number.isFinite(need)) { needs[id] = getBlight(id).fresh > 0 ? Math.max(need, Math.min(need + getBlight(id).fresh, 4)) : need; }
+    });
+    const spare = from => Math.min(canTake(from), Math.max(getShips(from, n).fresh - getHeldFresh(player, from, "fate", null), 0));
+    const leaves = (from, to, count) => getUncoveredWorth(player, from, to, count, 0, "for its Fate") > 0 || isFleetReturn(player, from, to) || isJourneyMade(from, to);
+    const cost = route => route.moves + (getBlight(route.to).fresh > 0 ? 0.5 : 0) + needs[route.to] * 0.1;
+    const routes = getFleetRoutes(player, fateMoveReach, spare, (id, count) => needs[id] != null && count >= needs[id], ok).sort((a, b) => cost(a) - cost(b));
+    for (const route of routes) {
+        // One more than it needs where a Rival is
+        const count = Math.min(route.count, needs[route.to] + (getMostRivalFresh(player, route.to) > 0 ? 1 : 0)), to = route.path[1];
+        // Fewer ships may not get as far through a gate (its control is checked as they pass)
+        if (!getMoveDestinationsWithImperial(route.from, n, count).includes(to) || leaves(route.from, to, count)) { continue; }
+        return { from: route.from, to: to, count: count, why: route.moves == 1 ? fateMove.why : fateMove.why.replace(/ to (a|an) .*?, to control it/, " to " + getSystemName(route.to) + ", to control it") + " (on its way there)", ...(route.moves == 1 ? {} : { goal: route.to }) };
+    }
+    // From more than one place, each one Move away
+    for (const to of Object.keys(needs).sort((a, b) => needs[a] - needs[b])) {
+        const sources = getMoveSources(player, to).filter(from => spare(from) > 0 && !isSettledSpot(player, from) && !leaves(from, to, spare(from)));
+        if (sources.length > 1 && sources.reduce((total, from) => total + spare(from), 0) >= needs[to]) {
+            const from = sources.sort((a, b) => spare(b) - spare(a))[0];
+            return { from: from, to: to, count: spare(from), why: fateMove.why + " (more ships follow)" };
+        }
+    }
+    return getImperialClearMove(player, fateMove, ok, leaves);
+}
+
+function getImperialClearMove(player, fateMove, ok, leaves) {
+    // Where its ships are but the Imperial ships give control to the First Regent: it takes them away
+    // with some of its own, as many as they are (the Movement Law), and the rest control it
+    const n = player.number;
+    if (!canCommandEmpire(n)) { return null; }
+    // Its last card this chapter, when control counts: it needn't guard against next turn
+    const last = getBotCards(player).length == 0 || (getBotPlay(player) == null && getBotCards(player).length <= 1);
+    for (const from of getSystemIds().filter(id => fateMove.place(id) && isEmpireControlled(id) && getChapterController(id) != n)) {
+        const imperial = getImperial(from).fresh, fresh = getShips(from, n).fresh;
+        if (fresh - imperial <= getMostRivalFresh(player, from) || getMovableFresh(player, from) < imperial) { continue; }
+        const to = getMoveDestinationsWithImperial(from, n, imperial).filter(id => ok(id) && (last || !leaves(from, id, imperial)) && fateMove.hold(id) == 0 && !(fateMove.place(id) && !isEmpireControlled(id)))
+            .sort((a, b) => Number(getBlight(a).fresh > 0) - Number(getBlight(b).fresh > 0) || getBuildings(b, n).length - getBuildings(a, n).length)[0];
+        if (to == null) { continue; }
+        return { from: from, to: to, count: imperial, clearImperial: true, why: "for its Fate: to take the Imperial ships away, so it controls " + getSystemName(from) + " and not the First Regent" };
+    }
+    return null;
 }
 
 // The Pacifist's Witnesses: Loyal tokens that move with its ships

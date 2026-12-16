@@ -21,10 +21,10 @@
 
 const fateCharacters = {
     // The Founder: an idealist rebel
-    2: { name: "Idealist rebel", text: "bold in battle, goes after Regents once it's an Outlaw, spares buildings and heads for open space.",
+    2: { name: "Idealist rebel", text: "bold in battle, goes after Regents outside the Commonwealth once it's an Outlaw, spares buildings and heads for open space.",
         risk: 0.7, nerve: 1, spare: 0.5, roams: true,
-        target: (player, rival) => !isRegent(player) && isRegent(rival) ? 1.5 : 0,
-        hunts: (player, rival) => !isRegent(player) && isRegent(rival) ? "a Regent" : null,
+        target: (player, rival) => !isRegent(player) && isRegent(rival) && !areFellowMembers(player, rival) ? 1.5 : 0,
+        hunts: (player, rival) => !isRegent(player) && isRegent(rival) && !areFellowMembers(player, rival) ? "a Regent" : null,
         deal: (bot, other) => isCommonwealthMember(bot.number) && isCommonwealthMember(other.number)
             ? { required: -0.75, reason: "As the Founder, it's generous to Members of the Commonwealth." } : null },
     // The Advocate: a lobbyist
@@ -36,8 +36,10 @@ const fateCharacters = {
         risk: 0.7, nerve: 1, steady: 0.5, huntsFirst: true,
         hunts: (player, rival) => isRegent(player) && !isRegent(rival) ? "an Outlaw" : null },
     // The Pirate: an opportunist. The richest Rival it can raid, and the least guarded
-    12: { name: "Opportunist", text: "goes after whoever has the most to steal and the fewest ships guarding it, spares buildings to raid them again, roams, and drives a hard bargain.",
+    12: { name: "Opportunist", text: "travels to rob whoever has the most to steal and the fewest ships guarding it, before it builds or taxes, spares buildings to raid them again, and drives a hard bargain.",
         spare: 0.5, roams: true,
+        huntsFirst: player => wantsLoot(player),
+        hunts: (player, rival) => wantsLoot(player) && getLootWorth(player, rival) > 0 ? "with " + getStealableCount(rival) + " resource" + (getStealableCount(rival) == 1 ? "" : "s") + " to steal for its Hoard" : null,
         target: (player, rival) => {
             const held = getStealableCount(rival);
             if (held == 0 || !canRaidSomewhere(player, rival)) { return 0; }
@@ -51,6 +53,11 @@ const fateCharacters = {
         spite: 2,
         deal: (bot, other) => getLeader(bot) === other ? { required: 0.75, reason: "As the Peacekeeper, it asks more of the Power leader." } : { required: -0.25, reason: "As the Peacekeeper, it deals fairly." } }
 };
+
+function areFellowMembers(player, rival) {
+    // Both in the Commonwealth: each Member counts for the Founder's objective
+    return isCommonwealthMember(player.number) && isCommonwealthMember(rival.number);
+}
 
 function getStealableCount(player) {
     return preludeResources.reduce((total, resource) => total + (player[resource + "Value"] || 0), 0);
@@ -106,7 +113,34 @@ registerCampaignHook("hunts", (player, rival) => {
     return (character != null && character.hunts != null && character.hunts(player, rival)) || undefined;
 });
 
-registerCampaignHook("huntsFirst", player => (getCharacter(player) || {}).huntsFirst === true ? true : undefined);
+registerCampaignHook("huntsFirst", player => {
+    const first = (getCharacter(player) || {}).huntsFirst;
+    return first === true || (typeof first == "function" && first(player)) ? true : undefined;
+});
+
+// The Pirate's loot. Act II: every resource on its Hoard counts each chapter, and 2 more for each type it
+// has more of than every Rival. Act III: its grand ambitions need 2 on the Hoard
+function wantsLoot(player) {
+    return hasHoard(player) && (campaign.act == 2 || (campaign.act == 3 && getHoardCount(player) < 2));
+}
+
+function getLootWorth(player, rival) {
+    // What robbing this Rival is worth to its Hoard, 0 to 2: how much they have, and the types that would put it ahead
+    if (rival == null || typeof rival.number != "number" || getStealableCount(rival) == 0 || !hasHoard(player)) { return 0; }
+    // Sworn Guardians: nothing else can be stolen until that card has been
+    if ((rival.guildCards || []).includes(22)) { return 0; }
+    const leads = getHoardLeads(player);
+    const ahead = preludeResources.filter(resource => rival[resource + "Value"] > 0 && !leads.includes(resource) && getHoardLeads(player, { rival: rival, resource: resource }).includes(resource)).length;
+    return Math.min(getStealableCount(rival), 4) * 0.25 + Math.min(ahead, 2) * 0.5;
+}
+
+function isLootInReach(player) {
+    // A Rival it could rob this turn, or the Free building it's after
+    if (player.campaignTarget) { return player.campaignTarget.reason == "hoard"; }
+    return wantsLoot(player) && players.some(rival => rival !== player && getLootWorth(player, rival) > 0 && canRaidSomewhere(player, rival));
+}
+
+registerCampaignHook("huntWorth", (player, rival) => hasHoard(player) && wantsLoot(player) ? getLootWorth(player, rival) : undefined);
 
 function getCharacterDeal(bot, other) {
     // What it asks for in a Summit deal (negotiation.js getDealReasons), or null

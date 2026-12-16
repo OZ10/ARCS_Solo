@@ -43,6 +43,8 @@ const fateSteers = {
         notes: ["<b>Won't battle the Free States</b>: each Free city the Empire doesn't control advances its objective (Protect Freedom).",
             "<b>Wants the Commonwealth to win its ambition</b>: 2 for each Member."],
         avoidTargets: ["free"],
+        // Free cities of its own making (liberation.js)
+        plan: player => { const free = chooseFreeBuild(player); return free != null ? { build: { add: 0.5, reason: "a Free city " + (campaign.act == 2 ? "advances its objective" : "counts for its grand ambitions") } } : {}; },
         table: "<b>Founder of the Commonwealth:</b> when it declares an ambition the Members together would win, it places the Commonwealth marker there. <b>Membership</b>, the Commonwealth Ambition's scoring and <b>Call for Armistice</b> (Edict 25) are carried out by the app; Members who are bots don't battle the Free States. <span class=\"text-secondary\">The app counts the Free cities and the Members.</span>" } },
     // The Magnate (Act II): Monopolies
     3: { 2: {
@@ -134,11 +136,9 @@ const fateSteers = {
         notes: ["<b>Keeps its Hoard</b>: only those resources count for its objective, so it doesn't spend or trade them. It spends the ones in its slots as usual.",
             "<b>Raids more</b>, and battles Rivals holding resources first: what it steals goes on its Hoard (Grow Your Hoard)."],
         keepHoard: true,
-        plan: { battle: { add: 0.5, reason: "Stolen resources go on its Hoard" } },
-        target: (player, rival) => {
-            const held = preludeResources.reduce((total, resource) => total + rival[resource + "Value"], 0);
-            return held >= 2 ? 1 : 0;
-        },
+        // Only when there's something to steal where it can fight
+        plan: player => isLootInReach(player) ? { battle: { add: 0.5, reason: "Stolen resources go on its Hoard" } } : {},
+        target: (player, rival) => getLootWorth(player, rival) * 1.5,
         table: "<b>Pirate Hoard:</b> resources it steals go on the Hoard, 2 keys each. <b>Pirate Fleet:</b> it can roll raid dice with no defending buildings, for resources only. <span class=\"text-secondary\">The app keeps the Hoard on its panel and counts it at the end of the chapter.</span>" } },
     // The Blight Speaker (Act II): Blight near its ships
     13: { 2: {
@@ -168,7 +168,8 @@ const fateSteers = {
         keep: { weapons: 2 },
         avoid: ["battle"],
         cannotDeclare: ["warlord"],
-        plan: { move: { add: 0.5 }, build: { add: 0.25 } },
+        // A Tax that takes a Weapon counts every chapter it keeps it
+        plan: player => ({ move: { add: 0.5 }, ...(getCitiesToTax(player)[0] == "weapons" ? { tax: { add: 0.5, reason: "a Weapon for its Fate (Restrict the Weapons Supply)" } } : { build: { add: 0.25 } }) }),
         move: "ships to a Weapon planet, to control it",
         policy: (firstRegent, policy) => policy == "war" ? { value: -10, note: "Its Oath of Peace: it can't enforce or change to War" } : null,
         table: "<b>Oath of Peace:</b> it returns any Trophies except Blight, and gains no Power from Warlord. <b>Arsenal Keepers:</b> the Weapons it takes go there, frozen, 2 keys each. <span class=\"text-secondary\">The app does both.</span>" } },
@@ -293,7 +294,7 @@ const actThreeSteers = {
             "<b>Won't battle the Blight</b>, and moves its ships to systems with fresh Blight."],
         prefer: player => player.steerAnswers != null && player.steerAnswers.blightkin === true ? ["empath"] : [],
         plan: { move: { add: 0.5 }, build: { add: 0.25 } },
-        move: "ships to a system with fresh Blight",
+        move: "ships to a system with fresh Blight, to control it",
         table: "<b>Spore Guides:</b> Seed (instead of a Build) places a damaged Blight. <b>Blight Society:</b> it can repair and move Blight it controls." },
     22: { name: "Gate Wraith",
         notes: ["<b>Moves more</b>: it Catapults from a planet into its cluster's gate to collapse it (Collapse the Gates), while it has another starport, or with a Rival's starport it controls.",
@@ -486,7 +487,9 @@ function getSteerAvoidTargets(player) {
     const steer = getSteer(player);
     const own = steer == null ? [] : (steer.avoidTargets || []);
     // A Commonwealth Member keeps its Membership: no battles with the Free States (commonwealth.js)
-    return typeof isCommonwealthMember == "function" && isCommonwealthMember(player.number) && !own.includes("free") ? own.concat("free") : own;
+    return typeof isCommonwealthMember == "function" && isCommonwealthMember(player.number) && !own.includes("free") ? own.concat("free")
+        // Book of Liberation: it can't harm them (liberation.js)
+        : cannotHarmFree(player) && !own.includes("free") ? own.concat("free") : own;
 }
 
 function getMostHeldResource(player) {
