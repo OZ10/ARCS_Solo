@@ -2234,11 +2234,132 @@ header, .footerstyle {
   background-color: rgb(22.0356506239%, 38.449197861%, 87.6898395722%);
 }
 
-.marketcard {
-  padding: 6px;
-  margin-bottom: 6px;
-  border-radius: 8px;
-  background-color: #f2f2f2;
+/* A card in the Court window: its colour, name and agents on one row; the rest once tapped */
+.courtcard {
+  display: flex;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #f2f3f5;
+}
+.courtcardhot {
+  box-shadow: 0 0 0 2px #2f7d5b;
+}
+.courtband {
+  flex: none;
+  width: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 1.15rem;
+}
+.courtmain {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 6px 8px 10px;
+}
+.courthead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  cursor: pointer;
+}
+.courtname {
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+  line-height: 1.15;
+}
+.courtname small {
+  display: block;
+  font-weight: 400;
+  color: #5b6573;
+}
+.courtpips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.courtpip {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+.courthead .btn {
+  flex: none;
+  white-space: nowrap;
+}
+.courtmore {
+  flex: none;
+  border: 0;
+  background: none;
+  color: #5b6573;
+  padding: 6px 4px;
+}
+.courtunder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid #dde1e6;
+  font-size: 0.9rem;
+  color: #3d4a5c;
+}
+.courtopen {
+  margin: 8px 4px 0 0;
+  padding-top: 4px;
+  border-top: 1px solid #dde1e6;
+}
+.courtlabel {
+  margin: 6px 0 4px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #5b6573;
+}
+.courtagents {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+.courtagents2,
+.courtagents4 {
+  grid-template-columns: repeat(2, 1fr);
+}
+.courtagents .marketcounter {
+  justify-content: space-between;
+}
+.courtagents .marketstep {
+  width: 32px;
+  height: 34px;
+}
+.courtshort {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  background: #fff3cd;
+  font-size: 0.92rem;
+}
+.courtshort span {
+  flex: 1;
+  line-height: 1.2;
+}
+.courtshort select {
+  flex: none;
+  width: 8rem;
 }
 
 .marketcounter {
