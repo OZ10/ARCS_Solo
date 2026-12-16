@@ -1243,7 +1243,7 @@ function showBattleResults() {
                             + "<button type=\"button\" class=\"btn btn-outline-secondary\" aria-label=\"One fewer " + want.name + "\" onclick=\"stepStolen(this, -1)\"><i class=\"bi bi-dash-lg\"></i></button>"
                             + "<b>0</b><button type=\"button\" class=\"btn btn-outline-secondary\" aria-label=\"One more " + want.name + "\" onclick=\"stepStolen(this, 1)\"><i class=\"bi bi-plus-lg\"></i></button></div></div>";
                     }
-                    return "<div class=\"stealrow\"><label class=\"flex-fill\" for=\"battleStolen" + index + "\">" + (want.golem ? "<i class=\"bi bi-gem\"></i> " : "") + want.name + " <small>(" + (want.golem ? want.note : "Guild card") + ")</small></label>"
+                    return "<div class=\"stealrow\"><label class=\"flex-fill\" for=\"battleStolen" + index + "\">" + (want.golem ? "<i class=\"bi bi-gem\"></i> " : want.icon != null ? getGameIcon(want.icon) + " " : "") + want.name + " <small>(" + (want.note || "Guild card") + ")</small></label>"
                         + "<input class=\"form-check-input m-0\" type=\"checkbox\" id=\"battleStolen" + index + "\" value=\"" + want.id + "\"></div>";
                 }).join("") + "</div>";
         }
@@ -1383,7 +1383,7 @@ function applyBattleResults() {
             const gateTypes = battle.destroyed.gateTypes || [];
             const counted = gateTypes.find(resource => defender["cities" + capitalise(resource) + "Value"] > 0);
             if (counted != null) { adjustCounter(defender, "cities" + capitalise(counted), -1); }
-            gateTypes.forEach(resource => provokeOutrage(attacker, resource));
+            gateTypes.forEach(resource => provokeOutrage(attacker, resource, "destroyed Player " + defender.number + "'s gate city"));
             cities.push("the gate city" + (gateTypes.length > 0 ? " (" + gateTypes.map(resource => preludeResourceNames[resource].toLowerCase()).join(", ") + ")" : ""));
             return;
         }
@@ -1396,7 +1396,7 @@ function applyBattleResults() {
         } else {
             adjustCounter(defender, "cities" + capitalise(resource), -1);
         }
-        provokeOutrage(attacker, resource);
+        provokeOutrage(attacker, resource, "destroyed Player " + defender.number + "'s city");
         cities.push(preludeResourceNames[resource].toLowerCase());
     });
 
@@ -1468,11 +1468,11 @@ function applyBattleResults() {
 
     // A Ransacked Vox card resolves once this window has closed: a bot's decision, or a human
     // player's window (#204)
-    // First, that the Court has been ransacked (#302)
+    // First, that the Court has been ransacked (#302), in one window with the city's Outrage (#305)
     const battleModal = document.getElementById("battleModal");
     if (ransacked != null) {
         const ransack = lastRansack;
-        queueLeaderWindow(() => showRansacked(attacker, defender.number, ransack));
+        if (!addRansackToOutrage(attacker, defender.number, ransack)) { queueLeaderWindow(() => showRansacked(attacker, defender.number, ransack)); }
         if (ransacked.type == "vox") {
             queueLeaderWindow(() => {
                 showVoxForPlayer(attacker, ransacked);

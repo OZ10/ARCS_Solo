@@ -666,27 +666,73 @@ function getRansackOptions(player, defender) {
 // What the last Ransack took: { card, own, taken: [{ number, count }], attached }
 let lastRansack = null;
 
-function showRansacked(player, rivalNumber, ransack) {
-    // The Court has been ransacked: who, which card, and what to do at the table (#302, the user's
-    // mock-up). For human players too, so everyone sees it
-    if (ransack == null) { return; }
-    const card = ransack.card;
+function getCourtTakenSteps(player, taken, kind) {
+    // What to do at the table with a Court card taken: the card, anything attached, the agents and the
+    // new card. kind: "trophies" (Ransacked) or "captives" (Secured)
+    const card = taken.card;
     const you = isYou(player);
+    const own = you ? "your" : player.isHuman ? "their" : "its";
     const agents = count => count + " agent" + (count == 1 ? "" : "s");
-    const step = (icon, html) => getTickStep(getStepLine("<i class=\"bi " + icon + "\"></i>", html));
-    const attached = ransack.attached || [];
-    showLeaderWindow(player, "The Court", "<div class=\"ransackhead mb-3\"><i class=\"bi bi-bank2\"></i><b>THE COURT HAS BEEN RANSACKED!</b></div>"
-        + "<p class=\"text-center mb-1\">" + (you ? "You" : "Player " + player.number) + " destroyed Player " + rivalNumber + "'s city, and " + (you ? "take" : "takes") + "</p>"
-        + "<div class=\"ransackcard" + (card.resource != null ? " card-" + card.resource : "") + "\">" + (card.resource != null ? getGameIcon(card.resource) + " " : "") + card.name + "</div>"
-        + "<div class=\"turnsection mt-3\"><div class=\"turnlabel\">On the table</div>"
-        + step("bi-box-arrow-in-down", card.type == "vox" ? "<b>Take the Vox card</b>: what it does comes next" : "<b>" + (you ? "Take the card" : "Give the card</b> to Player " + player.number + "<b>") + "</b>")
+    const step = (icon, html) => getTickStep(getStepLine(icon.startsWith("<") ? icon : "<i class=\"bi " + icon + "\"></i>", html));
+    const attached = taken.attached || [];
+    const first = card.council ? step("bi-arrow-repeat", "<b>Turn it to Decided</b>: it stays in the Court, and at the end of the round " + (you ? "you resolve" : "Player " + player.number + " resolves") + " it")
+        : taken.stays ? "<div class=\"small text-secondary\">" + card.name + " stays in the Court.</div>"
+        : card.type == "vox" ? step("bi-box-arrow-in-down", "<b>Take the Vox card</b>: what it does comes next")
+        : step("bi-box-arrow-in-down", "<b>" + (you ? "Take the card" : "Give the card") + "</b>" + (you ? "" : " to Player " + player.number) + (card.type == "lore" ? ", kept as Lore" : ""));
+    return first
         + (attached.length > 0 ? step("bi-paperclip", "<b>Also take</b> " + attached.join(", ")) : "")
-        + ransack.taken.map(item => step("bi-trophy-fill", "<b>" + agents(item.count) + "</b> from Player " + item.number + " " + (item.count == 1 ? "becomes " : "become ") + (you ? "your" : "its") + " <b>" + (item.count == 1 ? "Trophy" : "Trophies") + "</b>")).join("")
-        + (ransack.own > 0 ? step("bi-person-fill", "<b>" + agents(ransack.own) + "</b> of " + (you ? "yours" : "its own") + " " + (ransack.own == 1 ? "goes" : "go") + " back to " + (you ? "your" : "its") + " supply") : "")
-        + step("bi-plus-square", "<b>Draw a new card</b> for the Court, and add it in the Court window") + "</div>"
+        + (taken.lines || []).map(line => step("bi-info-circle", line)).join("")
+        + taken.taken.map(item => kind == "captives" ? step(getGameIcon("captives"), "<b>Capture " + agents(item.count) + "</b> from Player " + item.number)
+            : step("bi-trophy-fill", "<b>" + agents(item.count) + "</b> from Player " + item.number + " " + (item.count == 1 ? "becomes " : "become ") + own + " <b>" + (item.count == 1 ? "Trophy" : "Trophies") + "</b>")).join("")
+        + (taken.own > 0 ? step("bi-person-fill", "<b>" + agents(taken.own) + "</b> of " + (you ? "yours" : own + " own") + " " + (taken.own == 1 ? "goes" : "go") + " back to " + own + " supply") : "")
+        + getCourtRefillStep(player);
+}
+
+const courtRefillText = "<b>Draw a new card</b> for the Court, and add it in the Court window";
+
+function getCourtRefillStep(player) {
+    // The new card, with the Court window to add it in rather than a box to tick (#306, the user).
+    // Nothing once the Court is full
+    if (getMarketShortfall() == 0) { return ""; }
+    return "<div class=\"turnstep tickstep\" id=\"refillStep\"><span class=\"tickmark\"></span><div class=\"turnsteptext\">" + getStepLine("<i class=\"bi bi-plus-square\"></i>", courtRefillText)
+        + "</div><button type=\"button\" class=\"btn btn-primary btn-sm turnact\" id=\"refillCourt\" onclick=\"refillCourtFor(" + player.number + ")\"><i class=\"bi " + turnTools.court.icon + "\"></i> " + turnTools.court.name + "</button></div>";
+}
+
+function refillCourtFor(playerNumber) {
+    // To the Court window and back to this one, with the step done once the Court is full
+    leaveLeaderWindowFor(() => openCourt(playerNumber), () => {
+        const step = document.getElementById("refillStep");
+        if (step != null && getMarketShortfall() == 0) { step.outerHTML = getTickStep(getStepLine("<i class=\"bi bi-plus-square\"></i>", courtRefillText), true, "refillDone"); }
+    });
+}
+
+function getTakenCardHtml(card) {
+    return "<div class=\"ransackcard" + (card.resource != null ? " card-" + card.resource : "") + "\">" + (card.resource != null ? getGameIcon(card.resource) + " " : "") + card.name + "</div>";
+}
+
+function showRansacked(player, rivalNumber, ransack, outrages = []) {
+    // The Court has been ransacked: who, which card, and what to do at the table (#302, the user's
+    // mock-up). For human players too, so everyone sees it. The city's Outrage is in the same window (#305)
+    if (ransack == null) { if (outrages.length > 0) { showOutrage(outrages); } return; }
+    const you = isYou(player);
+    showLeaderWindow(player, outrages.length > 0 ? "Outrage, and the Court" : "The Court", (outrages.length > 0 ? getOutrageHtml(outrages) : "")
+        + "<div class=\"ransackhead mb-3\"><i class=\"bi bi-bank2\"></i><b>THE COURT HAS BEEN RANSACKED!</b></div>"
+        + "<p class=\"text-center mb-1\">" + (you ? "You" : "Player " + player.number) + (outrages.length > 0 ? " " : " destroyed Player " + rivalNumber + "'s city, and ") + (you ? "take" : "takes") + "</p>"
+        + getTakenCardHtml(ransack.card)
+        + "<div class=\"turnsection mt-3\"><div class=\"turnlabel\">On the table</div>" + getCourtTakenSteps(player, ransack, "trophies") + "</div>"
         + "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" id=\"ransackOk\" onclick=\"closeLeaderWindow()\">OK</button>");
-    const head = document.querySelector("#guildBody .ransackhead");
-    if (head != null && canAnimateTurn()) { head.animate([{ transform: "scale(0.6)", opacity: 0 }, { transform: "scale(1.06)", opacity: 1, offset: 0.7 }, { transform: "scale(1)", opacity: 1 }], { duration: 700, easing: "ease-out" }); }
+    popWindowHead();
+}
+
+function showSecured(player, secured) {
+    // A card secured, by a bot or a human player (#306, the user's mock-up): what to do at the table
+    const you = isYou(player);
+    showLeaderWindow(player, "The Court", "<div class=\"ransackhead securedhead mb-3\"><i class=\"bi bi-bank2\"></i><b>CARD SECURED</b></div>"
+        + "<p class=\"text-center mb-1\">" + (you ? "You" : "Player " + player.number) + " " + (secured.stays ? "secure" : "take") + (you ? "" : "s") + "</p>"
+        + getTakenCardHtml(secured.card)
+        + "<div class=\"turnsection mt-3\"><div class=\"turnlabel\">On the table</div>" + getCourtTakenSteps(player, secured, "captives") + "</div>"
+        + "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" id=\"securedOk\" onclick=\"closeLeaderWindow()\">OK</button>");
+    popWindowHead();
 }
 
 function ransackMarketCard(player, number) {
@@ -714,15 +760,40 @@ function ransackMarketCard(player, number) {
     return card;
 }
 
-function secureMarketCard(number) {
-    // The player takes the card: their agents go back and any Rival agents on it are captured
+function canCompleteSecure(player, step) {
+    // A bot's Secure step the turn window can do itself (#306): its card is there to secure now.
+    // Otherwise the Court window, as before
+    if (player == null || player.isHuman || step.action != "secure" || step.skip) { return false; }
+    if (step.applied) { return true; }
+    const entry = courtMarket.find(item => item.number == step.card);
+    return entry != null && canSecureEntry(entry, player);
+}
+
+function canCompleteCourtStep(player, step) {
+    return canCompleteInfluence(player, step) || canCompleteSecure(player, step);
+}
+
+function completeSecure(player, step) {
+    // Completed: it takes the card, then the windows that follow, then back to its turn (#306)
+    if (step.applied || !canCompleteSecure(player, step) || !isTurnWindowOpen()) { return; }
+    returnToTurnWindow = true;
+    closeTurnWindow(() => {
+        courtPlayer = player;
+        secureMarketCard(step.card, step);
+    });
+}
+
+function secureMarketCard(number, step = null) {
+    // The player takes the card: their agents go back and any Rival agents on it are captured.
+    // step: the bot's step it's for, when Completed is tapped (#306)
     const player = courtPlayer;
     const entry = courtMarket.find(card => card.number == number);
     const card = getCourtCard(number);
+    const courtModal = document.getElementById("courtModal");
     // A human player's Secure on their turn counts as an action (#186, boardhuman.js)
     countHumanSecure(player, card.name);
     // A bot's ticks off its next Secure step (#224)
-    countBotCourtStep(player, "secure", 1);
+    if (step != null) { step.applied = true; } else { countBotCourtStep(player, "secure", 1); }
     // A campaign card whose When Secured decides whether it's taken at all (Planet-Eater Loose,
     // campaign/fatevox.js): nothing is captured yet
     if (runCampaignHook("secureFirst", entry, player) === true) {
@@ -730,61 +801,47 @@ function secureMarketCard(number) {
         refreshTurnSummary();
         return;
     }
-    // A campaign's Librarians: the card that refills the Court may get a lore card (campaign/fatedeals.js)
-    if (typeof noteLibrariansSecure == "function") { noteLibrariansSecure(player); }
-    // A campaign's Court token: a Lord returns it and the Vassals' agents (Feudal Courts, campaign/fiefs.js)
-    const tokenLine = typeof beforeCourtTokenSecure == "function" ? beforeCourtTokenSecure(entry, player) : null;
-    if (tokenLine != null) { showMessageToast("Feudal Courts", tokenLine); }
-    // A campaign's Armistice attached: the agents move to other cards instead (campaign/commonwealth.js)
-    const armisticeLine = typeof beforeArmisticeSecure == "function" ? beforeArmisticeSecure(entry, player) : null;
-    if (armisticeLine != null) { showMessageToast("Armistice", armisticeLine); }
-    const captured = getRivalAgents(entry, player).reduce((total, agents) => total + agents, 0);
-    recordCapturedAgents(entry, player, "agentsCaptive");
-    // Guild cards attached to it come too (#176)
-    const attachedNames = takeAttachedCards(player, entry);
-    if (attachedNames.length > 0) { showMessageToast("Player " + player.number, "Takes the attached " + attachedNames.join(" and ") + " too."); }
-    // A campaign's own cards, such as the Imperial Council (campaignhooks.js)
-    if (runCampaignHook("secureCard", entry, player, captured) === true) {
+    const secured = { card: card, own: 0, taken: [], attached: [], lines: [], stays: false };
+    // Windows this opens, such as what a Vox card does, come after the card secured window
+    const after = collectLeaderWindows(() => {
+        // A campaign's Librarians: the card that refills the Court may get a lore card (campaign/fatedeals.js)
+        if (typeof noteLibrariansSecure == "function") { noteLibrariansSecure(player); }
+        // A campaign's Court token: a Lord returns it and the Vassals' agents (Feudal Courts, campaign/fiefs.js)
+        const tokenLine = typeof beforeCourtTokenSecure == "function" ? beforeCourtTokenSecure(entry, player) : null;
+        // A campaign's Armistice attached: the agents move to other cards instead (campaign/commonwealth.js)
+        const armisticeLine = typeof beforeArmisticeSecure == "function" ? beforeArmisticeSecure(entry, player) : null;
+        secured.lines = [["Feudal Courts", tokenLine], ["Armistice", armisticeLine]].filter(([, line]) => line != null).map(([name, line]) => "<b>" + name + "</b>: " + line);
+        const captured = getRivalAgents(entry, player).reduce((total, agents) => total + agents, 0);
+        secured.own = getMarketAgents(entry, player);
+        secured.taken = players.filter(other => other !== player && getMarketAgents(entry, other) > 0).map(other => ({ number: other.number, count: getMarketAgents(entry, other) }));
+        recordCapturedAgents(entry, player, "agentsCaptive");
+        // Guild cards attached to it come too (#176)
+        secured.attached = takeAttachedCards(player, entry);
+        // A campaign's own cards, such as the Imperial Council (campaignhooks.js)
+        if (runCampaignHook("secureCard", entry, player, captured) === true) {
+            adjustCounter(player, "captives", captured);
+            return;
+        }
+        removeFromMarket(number);
         adjustCounter(player, "captives", captured);
-        SaveAllSettings();
-        refreshTurnSummary();
-        showCourtWindow();
-        return;
-    }
-
-    removeFromMarket(number);
-    adjustCounter(player, "captives", captured);
-    const capturedText = captured > 0 ? ", capturing " + captured + " agent" + (captured == 1 ? "" : "s") : "";
-
-    const modalElement = document.getElementById("courtModal");
-    if (card.type == "guild") {
-        player.guildCards.push(number);
-        showGuildCardsRow(player);
-        showMessageToast("Player " + player.number, "Secured " + card.name + capturedText + ". Add its replacement to the market.");
-    } else if (player.isHuman && card.number == 28) {
-        // Outrage Spreads: choose the type, and the app carries it out for everyone (#119)
-        showMessageToast("Player " + player.number, "Secured " + card.name + capturedText + ". Add its replacement to the market.");
-        modalElement.addEventListener('hidden.bs.modal', () => showOutrageSpreads(player), { once: true });
-    } else if (player.isHuman) {
-        // The app carries out the card in its own window (#204)
-        showMessageToast("Player " + player.number, "Secured " + card.name + capturedText + ". Add its replacement to the market.");
-        modalElement.addEventListener('hidden.bs.modal', () => showVoxForPlayer(player, card), { once: true });
-    } else {
-        // What the bot does with a Vox card, once this window has closed
-        modalElement.addEventListener('hidden.bs.modal', () => {
-            showVoxCard(player, card);
-            bootstrap.Modal.getOrCreateInstance(document.getElementById("guildModal")).show();
-        }, { once: true });
-    }
-    // A campaign's Conspirator may refill the Court with its own Guild card (campaign/cfates.js)
-    runCampaignHook("afterSecure", player, card);
-
+        if (card.type == "guild") {
+            player.guildCards.push(number);
+            showGuildCardsRow(player);
+        } else {
+            // What a Vox card does: a bot's decision, or a human player's window (#119, #204)
+            queueLeaderWindow(() => {
+                showVoxForPlayer(player, card);
+                if (!player.isHuman) { bootstrap.Modal.getOrCreateInstance(document.getElementById("guildModal")).show(); }
+            });
+        }
+        // A campaign's Conspirator may refill the Court with its own Guild card (campaign/cfates.js)
+        runCampaignHook("afterSecure", player, card);
+    });
+    secured.stays = courtMarket.some(item => item.number == number);
     SaveAllSettings();
     refreshTurnSummary();
-    // The window stays open to add the replacement (#124), unless a Vox card's window follows
-    if (card.type == "vox") {
-        bootstrap.Modal.getOrCreateInstance(modalElement).hide();
-    } else {
-        showCourtWindow();
-    }
+    // The Court window closes: the next window has a Court button for the new card (#306)
+    queueLeaderWindow(() => showSecured(player, secured));
+    after.forEach(open => queueLeaderWindow(open));
+    if (courtModal.classList.contains("show")) { bootstrap.Modal.getOrCreateInstance(courtModal).hide(); }
 }

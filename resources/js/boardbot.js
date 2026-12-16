@@ -123,6 +123,29 @@ function getCityThreat(player, id) {
         .filter(from => from == id || canMove(from, id, number)).map(from => getShips(from, number).fresh)));
 }
 
+function getCityAttacker(player, id) {
+    // The Rival behind that threat: { number, count }, or null if none could battle it there
+    const list = getRivalNumbers(player).filter(number => canBattleIn(id, number, player.number)).map(number => ({ number: number, count: Math.max(0, ...getSystemsWithShips(number)
+        .filter(from => from == id || canMove(from, id, number)).map(from => getShips(from, number).fresh)) }));
+    return list.filter(item => item.count > 0).sort((a, b) => b.count - a.count)[0] || null;
+}
+
+function getUnguardedCity(player, ok = () => true) {
+    // A city of its own with no fresh ships, that a Rival could attack this turn (#307: not one no
+    // Rival can reach, or that the Truce Law shields), and it could send a ship to: the one worth most
+    return getBoardCities(player.number).map(city => city.system).filter(id => ok(id) && getShips(id, player.number).fresh == 0 && getCityThreat(player, id) > 0 && getMoveSources(player, id).length > 0)
+        .sort((a, b) => getCityWorth(player, b) - getCityWorth(player, a))[0] || null;
+}
+
+function getGuardWhy(player, id) {
+    // Who could attack it, and why the Truce Law doesn't stop them (#307, the user)
+    const by = getCityAttacker(player, id);
+    if (by == null) { return "to guard its city"; }
+    const imperial = getSystem(id).imperial != null ? getImperial(id) : { fresh: 0, damaged: 0 };
+    const truce = campaignMode && isRegentNumber(player.number) && isRegentNumber(by.number) && imperial.fresh + imperial.damaged == 0;
+    return "to guard its city: Player " + by.number + " could attack it with " + by.count + " ship" + (by.count == 1 ? "" : "s") + (truce ? ", as no Imperial ships are there to keep the truce" : "");
+}
+
 function getCityDefence(player, id) {
     return getShips(id, player.number).fresh + (campaignMode && isRegentNumber(player.number) && getSystem(id).imperial != null ? getImperial(id).fresh : 0);
 }
@@ -914,8 +937,8 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
         if (planet != null) { const found = move(planet, 1, null, "build"); if (found != null) { return { ...found, why: "to build a city" }; } }
         if (gate != null) { const found = toGate(); if (found != null) { return found; } }
     }
-    const unguarded = getBoardCities(player.number).map(city => city.system).find(id => ok(id) && getShips(id, player.number).fresh == 0 && getMoveSources(player, id).length > 0);
-    if (unguarded != null) { const found = move(unguarded, 1, getCityWorth(player, unguarded), "guard"); if (found != null) { return { ...found, why: "to guard its city" }; } }
+    const unguarded = getUnguardedCity(player, ok);
+    if (unguarded != null) { const found = move(unguarded, 1, getCityWorth(player, unguarded), "guard"); if (found != null) { return { ...found, why: getGuardWhy(player, unguarded) }; } }
     // Its cluster's gate, with 2 or more of its buildings there (the user)
     const home = getHomeGate(player);
     if (home != null && ok(home)) {
@@ -1008,7 +1031,7 @@ function getSettlerCount(player, id) {
 }
 
 function getMoveWhy(where) {
-    const why = { "to battle": "to set up the Battle", "to a Rival's city": "to take control of a Rival's city and tax it", "to build a city": "to build a city there", "to guard its city": "to guard its city, which has no ships" }[where.why];
+    const why = { "to battle": "to set up the Battle", "to a Rival's city": "to take control of a Rival's city and tax it", "to build a city": "to build a city there" }[where.why];
     return why || where.why;
 }
 
@@ -1609,10 +1632,20 @@ function completeBotStep(index) {
     if (step == null) { return; }
     // An Influence: its agent goes on the card (#301, market.js)
     completeInfluence(player, step);
+    // A Secure: the card, then its window (#306)
+    if (canCompleteSecure(player, step)) { completeSecure(player, step); return; }
     applyBotStep(player, step);
     syncPanelFromBoard(player);
     SaveAllSettings();
     renderTurn(player);
+    showWaitingWindows();
+}
+
+function showWaitingWindows() {
+    // A step that brought up a window, such as everyone's Outrage (#305): now, then back to its turn
+    if (!hasLeaderWindowsWaiting() || !isTurnWindowOpen()) { return; }
+    returnToTurnWindow = true;
+    closeTurnWindow();
 }
 
 function canCompleteBotStep(step) {
@@ -1631,10 +1664,13 @@ function completeBotGuildOffer(index) {
         closeTurnWindow(() => queueLeaderWindow(() => showRiflesWindow(index)));
         return;
     }
+    completeInfluence(player, offer);
+    if (canCompleteSecure(player, offer)) { completeSecure(player, offer); return; }
     applyBotStep(player, offer);
     syncPanelFromBoard(player);
     SaveAllSettings();
     renderTurn(player);
+    showWaitingWindows();
 }
 
 function getBotGuildSpent(player) {
@@ -1648,10 +1684,12 @@ function completeBotPreludeOffer(index) {
     const offer = getBotPreludeSpent(player)[index];
     if (offer == null) { return; }
     completeInfluence(player, offer);
+    if (canCompleteSecure(player, offer)) { completeSecure(player, offer); return; }
     applyBotStep(player, offer);
     syncPanelFromBoard(player);
     SaveAllSettings();
     renderTurn(player);
+    showWaitingWindows();
 }
 
 // A bot's Battle window: the counts from the battle system on the board, and its results back on it
@@ -1762,7 +1800,7 @@ function applyBattleToBoard(losses) {
                 const building = getBuildings(system, freeOwner).sort((a, b) => b.damaged - a.damaged)[0];
                 if (building != null) { removeBuilding(system, freeOwner, building.kind); }
                 // Destroying a Free city Provokes Outrage of its type (campaign rulebook p.15)
-                if (building != null && building.kind == "city") { getCityTypes(system).concat(isPlanet(system) ? [getPlanetResource(system)] : []).filter((resource, index, all) => resource != null && all.indexOf(resource) == index).forEach(resource => provokeOutrage(battle.attacker, resource)); }
+                if (building != null && building.kind == "city") { getCityTypes(system).concat(isPlanet(system) ? [getPlanetResource(system)] : []).filter((resource, index, all) => resource != null && all.indexOf(resource) == index).forEach(resource => provokeOutrage(battle.attacker, resource, "destroyed a Free city")); }
             }
             let damaged = battle.damagedBuildings;
             getBuildings(system, freeOwner).forEach(building => { building.damaged = damaged > 0; damaged--; });
@@ -1770,6 +1808,8 @@ function applyBattleToBoard(losses) {
         const done = (battle.attacker.turnPlan || []).find(item => item.action == "battle" && item.where != null && item.where.system == system && !item.applied);
         if (done != null) { done.applied = true; }
         syncPanelFromBoard(battle.attacker);
+        // Its Battles still to come, with nothing left to fight there (#308)
+        rethinkBotBattles(battle.attacker);
         return;
     }
     const defender = battle.defender.number;
@@ -1827,12 +1867,25 @@ function rethinkBotBattles(player) {
     // somewhere else, or another Rival worth it; otherwise Secure, then Move, if its card allows;
     // otherwise skip it (#228, the user)
     if (player == null || player.isHuman || !Array.isArray(player.turnPlan)) { return; }
-    const steps = player.turnPlan.filter(step => step.action == "battle" && !step.applied && !step.skip && step.where != null && typeof step.where.battle == "number");
+    const steps = player.turnPlan.filter(step => step.action == "battle" && !step.applied && !step.skip && step.where != null && step.where.battle != null);
     if (steps.length == 0) { return; }
-    const hasPieces = (id, number) => getShips(id, number).fresh + getShips(id, number).damaged > 0 || getBuildings(id, number).length > 0;
-    const canStillFight = (id, number) => getShips(id, player.number).fresh + getShips(id, player.number).damaged > 0 && hasPieces(id, number) && canBattleIn(id, player.number, number);
+    // A campaign's own targets too: the Blight, the Empire and the Free States (#308)
+    const coming = id => getBotPreludeSpent(player).concat(player.turnPlan).some(step => !step.applied && !step.skip && step.action != "battle" && step.where != null && (step.where.to == id || step.where.kind == "placeShips" || step.where.kind == "gateShips"));
+    const before = JSON.stringify(player.turnPlan);
+    const isSpecial = target => typeof target != "number";
+    const specialGone = { blight: "no Blight is left", empire: "no Imperial ships are left", free: "no Free buildings are left" };
+    const hasPieces = (id, number) => isSpecial(number) ? isSpecialTargetIn(id, { kind: number }) : getShips(id, number).fresh + getShips(id, number).damaged > 0 || getBuildings(id, number).length > 0;
+    // Its own ships there, or Imperial ships alone with Imperial Officers
+    const canStillFight = (id, number) => getBattlePlacesFor(player, isSpecial(number) ? { campaignDefender: number } : getPlayer(number)).includes(id) && (isSpecial(number) || canBattleIn(id, player.number, number));
     // Where its ships already are, at good odds
     const findBattle = number => {
+        // Enough ships for it there, and for the same reason it went after it (findSpecialTargetSystem)
+        if (isSpecial(number)) {
+            const target = player.campaignTarget != null && player.campaignTarget.kind == number ? player.campaignTarget : { kind: number };
+            return getBattlePlacesFor(player, { campaignDefender: number }).filter(id => getShips(id, player.number).fresh >= getSpecialTargetNeeded(id, target)
+                && (target.resource == null || getPlanetResource(id) == target.resource)
+                && !(target.reason == "clear" && (isGate(id) || getEmptySlotCount(id) == 0)) && !(target.reason == "threat" && getBuildings(id, player.number).length == 0))[0] || null;
+        }
         const rival = getPlayer(number);
         const id = rival != null ? getBattleSystem(player, number) : null;
         return id != null && isFavourableBattle(getBattleOdds(player, rival, id)) ? id : null;
@@ -1840,7 +1893,9 @@ function rethinkBotBattles(player) {
     steps.forEach(step => {
         const was = step.where;
         if (canStillFight(was.system, was.battle)) { return; }
-        const gone = "nothing of Player " + was.battle + "'s is left at " + getSystemName(was.system);
+        // Its ships are still on their way there
+        if (coming(was.system)) { return; }
+        const gone = (!isSpecial(was.battle) ? "nothing of Player " + was.battle + "'s is left" : hasPieces(was.system, was.battle) ? "it has no ships left" : specialGone[was.battle]) + " at " + getSystemName(was.system);
         // The same Rival somewhere else
         let system = findBattle(was.battle), number = was.battle;
         // Or another Rival: in a campaign only one worth battling (getUsefulRivalBattle)
@@ -1850,6 +1905,8 @@ function rethinkBotBattles(player) {
             const other = others.find(rival => findBattle(rival.number) != null);
             if (other != null) { system = findBattle(other.number); number = other.number; }
         }
+        // No longer after the Blight, the Empire or the Free States, unless there are more it can fight
+        if (isSpecial(was.battle)) { player.campaignTarget = system != null && isSpecial(number) && player.campaignTarget != null ? { ...player.campaignTarget, system: system } : null; }
         if (system != null) {
             step.where = { system: system, battle: number };
             step.text = "Battle (" + gone + (number == was.battle ? ", so here instead" : ", so Player " + number + " instead") + ")";
@@ -1877,7 +1934,7 @@ function rethinkBotBattles(player) {
         if (step.action != "battle") { step.text = step.text.replace("nothing better to do with this action", "instead of a Battle: " + gone); return; }
         Object.assign(step, { where: null, skip: true, text: "No Battle: " + gone + ", and nowhere else is worth a battle, so skip this action" });
     });
-    SaveAllSettings();
+    if (JSON.stringify(player.turnPlan) != before) { SaveAllSettings(); }
 }
 
 // Each player has 15 ships: those not on the board or held as Rivals' Trophies are in its supply

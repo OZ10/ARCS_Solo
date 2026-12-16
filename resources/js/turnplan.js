@@ -148,7 +148,9 @@ function getMoveReasons(player) {
     // it has cities left to place, then guarding one of its cities
     let reasons = getMoveGoals(player);
     if (getUncoveredCities(player) < maxCities && player.hasSlotForCity !== true) { reasons.push("towards a planet with an open building slot that no one controls, to build there later"); }
-    reasons.push("to guard one of its cities with no ships");
+    // Only a city a Rival could attack (#307)
+    if (getUnguardedCity(player) != null) { reasons.push("to guard one of its cities a Rival could attack"); }
+    if (reasons.length == 0) { reasons.push("to spread its ships out"); }
     return reasons.filter((reason, index) => reasons.indexOf(reason) == index);
 }
 

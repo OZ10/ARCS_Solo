@@ -409,11 +409,19 @@ function applyRuthlessHit(player, system, owner, kind) {
     if (typeof owner == "number") { syncPanelFromBoard(getPlayer(owner)); }
     if (kind != "city") { return "hit: the " + kind + " is destroyed" + laws(); }
     // A city destroyed: Outrage of its type, and a Rival's Ransacks the Court
-    getCityTypes(system).concat(isPlanet(system) ? [getPlanetResource(system)] : []).filter((resource, index, all) => all.indexOf(resource) == index).forEach(resource => provokeOutrage(player, resource));
+    getCityTypes(system).concat(isPlanet(system) ? [getPlanetResource(system)] : []).filter((resource, index, all) => all.indexOf(resource) == index).forEach(resource => provokeOutrage(player, resource, "destroyed " + (typeof owner != "number" ? "a Free" : owner != player.number ? "Player " + owner + "'s" : isYou(player) ? "your own" : "their own") + " city"));
     const rival = typeof owner == "number" && owner != player.number ? getPlayer(owner) : null;
-    if (rival != null && isMarketKnown() && getRansackOptions(player, rival).length > 0) { queueLeaderWindow(() => showRuthlessRansack(player, rival)); }
+    if (rival != null && isMarketKnown() && getRansackOptions(player, rival).length > 0) {
+        // The Outrage is in one window with the Ransack, once its card is chosen (#305)
+        ruthlessOutrage = takeOutrageNotes();
+        queueLeaderWindow(() => showRuthlessRansack(player, rival));
+        // Closed without choosing: the Outrage all the same
+        queueLeaderWindow(() => { const notes = ruthlessOutrage; ruthlessOutrage = []; if (notes.length > 0) { showOutrage(notes); } });
+    }
     return "hit: the city is destroyed, you Provoke Outrage" + (rival != null ? " and Ransack the Court" : "") + laws();
 }
+
+let ruthlessOutrage = [];
 
 function showRuthlessRansack(player, rival) {
     showLeaderWindow(player, "Ransack the Court", "<p class=\"mb-2\">You destroyed Player " + rival.number + "'s city (Overseer, Ruthless): take a Court card with their agents on it. Their agents there become your Trophies.</p><div class=\"d-grid gap-2\">"
@@ -424,8 +432,9 @@ function confirmRuthlessRansack(playerNumber, number, rivalNumber) {
     const card = ransackMarketCard(getPlayer(playerNumber), number);
     closeLeaderWindow();
     // That the Court has been ransacked (#302), then what a Vox card does
-    const player = getPlayer(playerNumber), ransack = lastRansack;
-    queueLeaderWindow(() => showRansacked(player, rivalNumber, ransack));
+    const player = getPlayer(playerNumber), ransack = lastRansack, outrages = ruthlessOutrage;
+    ruthlessOutrage = [];
+    queueLeaderWindow(() => showRansacked(player, rivalNumber, ransack, outrages));
     if (card != null && card.type == "vox") { queueLeaderWindow(() => showVoxForPlayer(player, card)); }
 }
 
