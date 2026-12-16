@@ -54,6 +54,7 @@ function hasTargetsIn(id, rival) {
 function isSpecialTargetIn(id, option) {
     if (option.kind == "free") { return getBuildings(id, freeOwner).some(building => option.resource == null || getPlanetResource(id) == option.resource); }
     if (option.kind == "blight") { return hasBlight(id); }
+    if (option.reason == "freeCity" && typeof isHeldFreeCity == "function") { return isHeldFreeCity(id); }
     return hasImperialShips(id);
 }
 
@@ -107,12 +108,14 @@ function noteMovedThisPlan(where) {
     if (where == null || where.to == null) { return; }
     if (where.from != null) { movedThisPlan.journeys = (movedThisPlan.journeys || []).concat(where.from + ">" + where.to); }
     // On the way somewhere to battle: they don't settle where they stop (isSettledSpot)
-    if (/battle/i.test(where.why || "")) { movedThisPlan.passing = (movedThisPlan.passing || []).concat(where.to); return; }
+    // Nor on the way to a place its Fate wants, further away
+    if (/battle/i.test(where.why || "") || where.goal != null) { movedThisPlan.passing = (movedThisPlan.passing || []).concat(where.to); return; }
     movedThisPlan[where.to] = (movedThisPlan[where.to] || 0) + (where.count || 0);
 }
 
 function isJourneyMade(from, to) {
-    return (movedThisPlan.journeys || []).includes(from + ">" + to);
+    // Nor the other way: one ship there and another back changes nothing
+    return (movedThisPlan.journeys || []).some(journey => journey == from + ">" + to || journey == to + ">" + from);
 }
 
 // Fleet intents (#287): why its ships went where they are, kept across turns, so a Move next turn
@@ -172,6 +175,12 @@ function getGuardWhy(player, id) {
     return "to guard its city: Player " + by.number + " could attack it with " + by.count + " ship" + (by.count == 1 ? "" : "s") + (truce ? ", as no Imperial ships are there to keep the truce" : "");
 }
 
+function getCityThreatAlone(player, id) {
+    // The same with no Imperial ships there
+    if (!campaignMode || !hasImperialShips(id)) { return getCityThreat(player, id); }
+    return withBoardCopy(() => { setImperial(id, 0, 0); return getCityThreat(player, id); });
+}
+
 function getCityDefence(player, id) {
     return getShips(id, player.number).fresh + (campaignMode && isRegentNumber(player.number) && getSystem(id).imperial != null ? getImperial(id).fresh : 0);
 }
@@ -187,8 +196,11 @@ function noteFleetIntent(player, where) {
     // they came from (a reason to go back must be new: a bigger gap there than when they left)
     if (player.isHuman || where == null || where.from == null || where.to == null) { return; }
     const act = getCurrentActNumber();
-    const kept = (player.fleetIntents || []).filter(intent => intent.act == act && intent.round >= roundNumber - 1 && intent.to != where.from);
-    kept.push({ from: where.from, to: where.to, count: where.count || 0, kind: where.hunt ? "hunt" : getMoveKind(where.why), gapFrom: getCityGap(player, where.from), round: roundNumber, act: act });
+    const kept = (player.fleetIntents || []).filter(intent => intent.act == act && intent.round >= roundNumber - 1)
+        // Those that moved on no longer count there; any left behind still do
+        .map(intent => intent.to != where.from ? intent : { ...intent, count: Math.min(intent.count, getShips(where.from, player.number).fresh) })
+        .filter(intent => intent.to != where.from || intent.count > 0);
+    kept.push({ from: where.from, to: where.to, count: where.count || 0, kind: where.hunt ? "hunt" : getMoveKind(where.why), gapFrom: getCityGap(player, where.from), round: roundNumber, act: act, ...(where.goal != null ? { goal: where.goal } : {}) });
     player.fleetIntents = kept;
 }
 
@@ -203,11 +215,12 @@ function isFleetIntentLive(player, intent) {
         // While there's a Rival it's after: it carries on next turn
         case "approach": return getHuntedRivals(player).length > 0;
         case "hunt": return getPrey(player).length > 0;
-        case "defend": return getBuildings(id, player.number, "city").length > 0 && getCityThreat(player, id) > 0;
+        // The threat there without the Imperial ships it brought: they'd leave with it
+        case "defend": return getBuildings(id, player.number, "city").length > 0 && getCityThreatAlone(player, id) > 0;
         case "guard": return getBuildings(id, player.number, "city").length > 0;
         case "gate": return getGateHoldValue(player, id).count > 0 || getHomeGate(player) == id;
         case "shelter": return hasImperialShips(id);
-        case "fate": { const fate = typeof getFateMoveTarget == "function" ? getFateMoveTarget(player) : null; return fate != null && fate.test(id); }
+        case "fate": { const fate = typeof getFateMoveTarget == "function" ? getFateMoveTarget(player) : null; return fate != null && (fate.test(intent.goal || id) || (fate.hold != null && fate.hold(id) > 0)); }
         case "tax": return getBuildings(id, null, "city").some(city => city.owner != player.number);
         case "build": return getBuildings(id, player.number).length == 0 && getEmptySlotCount(id) > 0;
         default: return false;
@@ -225,12 +238,19 @@ function getHeldFresh(player, from, kind, to) {
     return Math.min(held, getShips(from, player.number).fresh);
 }
 
+function getFateHoldCount(player, from, fate = undefined) {
+    // Its fresh ships that stay to keep control of a place its campaign Fate counts (campaign/fateboard.js)
+    if (!campaignMode || typeof getFateMoveTarget != "function") { return 0; }
+    const target = fate !== undefined ? fate : getFateMoveTarget(player);
+    return target == null || target.hold == null ? 0 : Math.min(target.hold(from), getShips(from, player.number).fresh);
+}
+
 function isFleetReturn(player, from, to) {
     // Ships here that came from to, for a reason that still holds: going straight back undoes it
     return (player.fleetIntents || []).some(intent => intent.to == from && intent.from == to && isFleetIntentLive(player, intent));
 }
 
-function getUncoveredWorth(player, from, to, count, damaged = 0) {
+function getUncoveredWorth(player, from, to, count, damaged = 0, why = "") {
     // What leaving with these ships would expose: the worth of its best city (getCityWorth) that it
     // holds now and wouldn't after they've gone (#287: 2c → 2 Gate for its Fate left 2c to a Rival
     // fleet, and the next turn it came back to defend it). 0 if nothing
@@ -239,8 +259,12 @@ function getUncoveredWorth(player, from, to, count, damaged = 0) {
     if (cities.length == 0) { return 0; }
     const before = {};
     cities.forEach(id => { before[id] = getCityGap(player, id); });
+    // The Imperial ships it takes with it leave the city too: their protection goes with them (1a and 1c,
+    // back and forth every turn, #287)
+    const escort = getImperialEscort(player, { from: from, to: to, count: count, damaged: damaged, why: why });
     return withBoardCopy(() => {
         moveShips(from, to, player.number, count, Math.min(damaged, getShips(from, player.number).damaged));
+        if (escort != null) { moveImperial(from, to, escort.fresh, escort.damaged); }
         return Math.max(0, ...cities.filter(id => before[id] <= 0 && getCityGap(player, id) > 0).map(id => getCityWorth(player, id)));
     });
 }
@@ -486,17 +510,47 @@ function canBattlePrey(player) {
     return getPrey(player).some(item => hasFavourableBattle(player, item.rival));
 }
 
+function getJoinFleetMove(player, ok, canTake, prey) {
+    // A Fate that hunts (getPrey): a ship on its own, with no building of its there, to a bigger group of
+    // its ships one Move away, the one nearest the Rival worth most to it
+    const n = player.number;
+    const best = prey.slice().sort((a, b) => (runCampaignHook("huntWorth", player, b.rival) || 0) - (runCampaignHook("huntWorth", player, a.rival) || 0))[0];
+    const places = getSystemIds().filter(id => hasTargetsIn(id, best.rival) && canBattleIn(id, n, best.rival.number));
+    if (places.length == 0) { return null; }
+    const far = id => Math.min(...places.map(place => getSystemDistance(id, place)));
+    const options = getSystemsWithShips(n).filter(from => getShips(from, n).fresh == 1 && canTake(from) == 1 && getBuildings(from, n).length == 0 && !hasRivalPieces(from, player)
+        && getHeldFresh(player, from, "hunt", null) == 0)
+        .flatMap(from => getMoveDestinationsWithImperial(from, n).filter(to => ok(to) && getShips(to, n).fresh >= 2 && far(to) <= far(from) + 1 && !isFleetReturn(player, from, to) && !isJourneyMade(from, to))
+            .map(to => ({ from: from, to: to })));
+    const found = options.sort((a, b) => far(a.to) - far(b.to) || getShips(b.to, n).fresh - getShips(a.to, n).fresh)[0];
+    return found == null ? null : { ...found, count: 1, hunt: true, why: "to join its fleet there, to go after Player " + best.rival.number + " together" };
+}
+
+function canMoveAndBattle(player, play) {
+    // This turn's card, with its prelude, lets it Move in and then Battle
+    const spent = getBotPreludeSpent(player);
+    const battles = play.actions.includes("battle") || spent.some(offer => offer.converts || offer.action == "battle");
+    return battles && play.count + spent.filter(offer => offer.action == "move" || offer.action == "battle").length >= 2;
+}
+
 function getApproachMove(player, ok, canTake, prey = null) {
     // Closer to a Rival it's after, for a battle next turn or later: until it's one Move away. null when
     // it already is, or with no fleet that could fight them. prey: only these (getPrey)
     const count = from => Math.min(canTake(from), getShips(from, player.number).fresh - getHeldFresh(player, from, prey != null ? "hunt" : "approach", null));
     const hunted = prey || getHuntedRivals(player);
-    if (hunted.length == 0 || hunted.some(item => canFightNow(player, item.rival) || hasFavourableBattle(player, item.rival, true))) { return null; }
-    const best = hunted.map(item => ({ ...item, route: getBattleRoute(player, item.rival, approachMoves, ok, count) })).filter(item => item.route != null && item.route.moves > 1
+    // In a campaign, a Rival worth more to its Fate may be further away (the Pirate)
+    const worth = item => runCampaignHook("huntWorth", player, item.rival) || 0;
+    if (hunted.length == 0 || hunted.some(item => canFightNow(player, item.rival))) { return null; }
+    // One Move away, but this card can't Move and Battle too: a Fate that hunts Moves in now, when it can Battle later
+    const play = getBotPlay(player);
+    const moveIn = prey != null && play != null && !canMoveAndBattle(player, play) && (getBotCards(player).some(card => card.actions.includes("battle")) || getBotSpendable(player, "weapons") > 0);
+    if (!moveIn && hunted.some(item => hasFavourableBattle(player, item.rival, true))) { return null; }
+    const best = hunted.map(item => ({ ...item, route: getBattleRoute(player, item.rival, approachMoves, ok, count) })).filter(item => item.route != null && (moveIn || item.route.moves > 1)
         && !isFleetReturn(player, item.route.from, item.route.path[1]))
-        .sort((a, b) => a.route.moves - b.route.moves || b.route.count - a.route.count)[0];
+        .sort((a, b) => (a.route.moves - worth(a)) - (b.route.moves - worth(b)) || b.route.count - a.route.count)[0];
     if (best == null) { return null; }
     const first = getFirstRouteMove(player, best.rival, best.route, ", " + best.reason);
+    if (best.route.moves == 1) { first.why = "into position to battle Player " + best.rival.number + " at " + getSystemName(best.route.to) + ", " + best.reason; }
     return prey != null ? { ...first, hunt: true } : first;
 }
 
@@ -830,13 +884,18 @@ function getNextBoardMove(player) {
     });
 }
 
+// How many board copies deep: 0 when it's the real board
+let boardCopies = 0;
+
 function withBoardCopy(work) {
     // Runs work on a copy of the board, then puts the real one back
     // Flagship boards (campaign/flagships.js) are on the players, so they're copied too
     const real = board;
     const flagships = players.map(player => player.flagship != null ? JSON.stringify(player.flagship) : null);
     board = JSON.parse(JSON.stringify(real));
+    boardCopies++;
     try { return work(); } finally {
+        boardCopies--;
         board = real;
         players.forEach((player, index) => { if (flagships[index] != null) { player.flagship = JSON.parse(flagships[index]); } });
     }
@@ -913,6 +972,8 @@ function getImperialEscort(player, where, to = where.to) {
     const own = (where.count || 0) + (where.damaged || 0);
     if (own == 0) { return null; }
     const throughGate = !canMove(where.from, to, player.number) && canMove(where.from, to, player.number, null, true);
+    // A place its Fate counts only while it controls it: not with Imperial ships, which give it to the First Regent
+    if (!throughGate && !where.clearImperial && runCampaignHook("leavesImperial", player, where) === true) { return null; }
     if (!throughGate && isGoingToHarmRegent(player, where, to)) { return null; }
     const there = getImperial(where.from);
     // Imperial Officers ignores the Movement Law: all of them
@@ -920,19 +981,20 @@ function getImperialEscort(player, where, to = where.to) {
     // With its buildings there, one stays only when there are 2 or more: take one, leave one (the user).
     // Its own ship can guard them; the Imperial ships go where they help. Not when only Imperial ships
     // get it through the gate
-    const keep = getBuildings(where.from, player.number).length > 0 && there.fresh + there.damaged >= 2 && !throughGate ? 1 : 0;
+    // Nor when it's taking them away so that it controls the place, not the First Regent
+    const keep = !where.clearImperial && getBuildings(where.from, player.number).length > 0 && there.fresh + there.damaged >= 2 && !throughGate ? 1 : 0;
     const fresh = Math.min(Math.max(there.fresh - keep, 0), most);
     const damaged = Math.min(Math.max(there.damaged - Math.max(keep - there.fresh, 0), 0), most - fresh);
     return fresh + damaged > 0 ? { fresh: fresh, damaged: damaged } : null;
 }
 
-function getImperialShelterMove(player, ok) {
+function getImperialShelterMove(player, ok, stays = () => false) {
     // Its ships on their own, where a Rival fleet that could reach them outnumbers them and no Imperial
     // ships protect them: next door to Imperial ships, as the guide's "cower behind Imperial ships"
     if (!campaignMode || !isRegentNumber(player.number)) { return null; }
     const n = player.number;
     const reach = getRivalReach(player);
-    const alone = getSystemsWithShips(n).filter(id => getMovableFresh(player, id) > 0 && !hasImperialShips(id) && getBuildings(id, n).length == 0 && (reach[id] || 0) > getShips(id, n).fresh);
+    const alone = getSystemsWithShips(n).filter(id => getMovableFresh(player, id) > 0 && !stays(id) && !hasImperialShips(id) && getBuildings(id, n).length == 0 && (reach[id] || 0) > getShips(id, n).fresh);
     for (const from of alone) {
         const to = getMoveDestinationsWithImperial(from, n).find(id => ok(id) && hasImperialShips(id) && !hasRivalPlayerPieces(id, player) && !isJourneyMade(from, id));
         if (to == null) { continue; }
@@ -984,13 +1046,15 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
     // Guards stay on its cities (#207): enough to hold one a Rival fleet could reach, at least 1
     // otherwise; on other buildings 1 when it holds resources worth raiding
     const reach = getRivalReach(player);
+    // Where its Fate wants it (campaign/fateboard.js)
+    const fateMove = typeof getFateMoveTarget == "function" ? getFateMoveTarget(player) : null;
     const guards = from => {
         const fresh = getShips(from, player.number).fresh;
         // A campaign: more willing to leave buildings unguarded, to chase its Fate and ambitions while
         // its Rivals do the same (the user, #259). One of its own ships stays on a city when it has more
         // than one there; none on other buildings. A city a Rival fleet threatens is defended separately
         // Settlers on an open planet stay, as many as it sent there to build: only the extra ships go (#281)
-        if (campaignMode) { return Math.max(getBuildings(from, player.number, "city").length > 0 && fresh > 1 ? 1 : 0, getSettlerCount(player, from)); }
+        if (campaignMode) { return Math.max(getBuildings(from, player.number, "city").length > 0 && fresh > 1 ? 1 : 0, getSettlerCount(player, from), getFateHoldCount(player, from, fateMove)); }
         if (getBuildings(from, player.number, "city").length > 0) { return Math.min(fresh, Math.max(1, reach[from] > 0 ? reach[from] + 1 : 0)); }
         return holdsLoot && getBuildings(from, player.number).length > 0 && fresh > 1 ? 1 : 0;
     };
@@ -1010,7 +1074,7 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
         };
         for (const from of getMoveSources(player, to).filter(source => !isSettledSpot(player, source) && spare(source) > 0 && !isJourneyMade(source, to))) {
             const taking = count == null ? spare(from) : Math.min(count, spare(from));
-            const lost = getUncoveredWorth(player, from, to, taking);
+            const lost = getUncoveredWorth(player, from, to, taking, 0, kind == "fate" ? "for its Fate" : "");
             if (lost > 0 && !(kind == "defend" && worth != null && worth > lost)) { continue; }
             return { from: from, to: to, count: taking };
         }
@@ -1019,7 +1083,9 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
     // Defending one of its cities a Rival's fleet could reach, with enough to hold it, or a real fight:
     // 2 ships or more, at least half what it's short (#287: 1 ship sent to face 2 left it no safer, and
     // its Fate's Move undone). 4 against 6 still defends
-    const cityThreats = getThreatenedCities(player);
+    const controlFirst = fateMove != null && fateMove.control && runCampaignHook("controlFirst", player) === true;
+    const counts = id => fateMove.place(id);
+    const cityThreats = !controlFirst ? getThreatenedCities(player) : getThreatenedCities(player).sort((a, b) => counts(b.id) - counts(a.id));
     const defend = item => {
         const found = move(item.id, item.gap + 1, getCityWorth(player, item.id), "defend");
         const enough = found != null && (found.count >= item.gap || (found.count >= 2 && found.count * 2 >= item.gap));
@@ -1041,6 +1107,10 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
         return null;
     };
     const gate = gates[0] || null;
+    if (controlFirst && !(defended != null && counts(defended.item.id))) {
+        const where = getFateControlMove(player, fateMove, ok, canTake);
+        if (where != null) { return where; }
+    }
     if (threatened != null) {
         const found = defended != null ? defended.found : null;
         const direct = found != null && found.held;
@@ -1048,11 +1118,17 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
         if (found != null) { const { held, ...where } = found; return { ...where, why: "to defend its city there from a Rival fleet in reach" }; }
     }
     if (gate != null) { const held = holdGate(); if (held != null) { return held; } }
+    // Rivals its Fate hunts first (getPrey): its fleets don't hide from them, only a ship on its own
+    const prey = getPrey(player);
+    const hunt = prey.length > 0 ? getApproachMove(player, ok, canTake, prey) : null;
+    if (hunt != null) { return hunt; }
+    // Those on their own join its fleet, to battle together later, rather than hide
+    const join = prey.length > 0 ? getJoinFleetMove(player, ok, canTake, prey) : null;
+    if (join != null) { return join; }
     // Outnumbered on its own: next to the Imperial ships for their protection (a Regent, campaign, #259)
-    const shelter = getImperialShelterMove(player, ok);
+    const shelter = getImperialShelterMove(player, ok, from => getFateHoldCount(player, from, fateMove) > 0 || (prey.length > 0 && getShips(from, player.number).fresh >= 2));
     if (shelter != null) { return shelter; }
     // Where its Fate wants it (campaign/fateboard.js, #85): its Flagship with an escort, or ships to the place
-    const fateMove = typeof getFateMoveTarget == "function" ? getFateMoveTarget(player) : null;
     if (fateMove != null && fateMove.flagship) {
         const from = typeof getFlagshipSystem == "function" ? getFlagshipSystem(player) : null;
         // Already where its Fate wants it: the Flagship stays, for its prelude next turn (a Clue, a
@@ -1081,6 +1157,10 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
         // The Gate Wraith collapses the gate it Catapults into, with all its fresh ships there (campaign/gatewraith.js)
         if (to != null && fateMove.breakGate) { return { from: fateMove.from, to: to, count: getShips(fateMove.from, player.number).fresh, why: fateMove.why, breakGate: to }; }
         if (to != null) { return { from: fateMove.from, to: to, count: canTake(fateMove.from) > 0 ? canTake(fateMove.from) : getShips(fateMove.from, player.number).fresh, why: fateMove.why }; }
+    } else if (fateMove != null && fateMove.control) {
+        // To take control of a place: enough ships, from further away too (campaign/fateboard.js)
+        const where = getFateControlMove(player, fateMove, ok, canTake);
+        if (where != null) { return where; }
     } else if (fateMove != null) {
         // Only where it gets its Fate further: with a count of its objective (the Blight Speaker's Blight
         // with its ships), one that raises it (#287: 2c → 2 Gate left 2 damaged Blight for 1)
@@ -1091,10 +1171,6 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
             return { ...found, why: fateMove.why };
         }
     }
-    // Hunting comes before taxing and building (getPrey)
-    const prey = getPrey(player);
-    const hunt = prey.length > 0 ? getApproachMove(player, ok, canTake, prey) : null;
-    if (hunt != null) { return hunt; }
     // A Rival's city it doesn't control, only with enough fresh ships to control it once they're
     // there: more than any Rival's (#209). Otherwise it can't tax it, so the Move is no use
     const controlsAfter = (id, found) => getShips(id, player.number).fresh + found.count > Math.max(0, ...getRivalNumbers(player).map(number => getShips(id, number).fresh));
@@ -1271,6 +1347,7 @@ function getBotBuildText(where) {
     // e.g. "Build a starport as its Ship Crane Upgrade", "Build a ship at its Flagship at 2 ⬢",
     // "Build a ship at the Free starport at 4 ▲"
     if (where.kind == "flagshipPiece") { return "Build " + where.text; }
+    if (where.kind == "freeBuilding") { return "Build a Free " + where.building + " at " + getSystemName(where.system); }
     if (where.kind == "ship") {
         const free = !where.atFlagship && getBoardBuildings(where.player != null ? where.player : -1, "starport").length == 0 && getBuildings(where.system, freeOwner, "starport").length > 0;
         return "Build a ship at " + (where.atFlagship ? "its Flagship at " : free ? "the Free starport at " : "") + getSystemName(where.system);
@@ -1291,6 +1368,9 @@ function getBotFlagshipShipPlace(player) {
 function chooseBoardBuild(player) {
     // { system, kind, resource }: what the Build window would choose, at a place on the board
     const choice = getBuildChoice(player, getBoardSlotResources(player));
+    // Book of Liberation: a Free city (campaign/liberation.js)
+    const freeBuild = typeof chooseFreeBuild == "function" ? chooseFreeBuild(player) : null;
+    if (freeBuild != null) { return freeBuild; }
     // A campaign Flagship (campaign/flagships.js, rulebook p.22): cities and starports go on its board,
     // an Upgrade or Armor wherever its Flagship's planet allows one (its only way to add buildings: the
     // map's slots don't count for it), otherwise a ship at its Flagship or a starport
@@ -1380,6 +1460,8 @@ function applyBoardStep(player, where) {
             setPlayerResource(player, resource, Math.max(player[resource + "Value"] - 1, 0));
         }
     }
+    // Book of Liberation (campaign/liberation.js)
+    if (where.kind == "freeBuilding") { buildFreeBuilding(player, where.system, where.building, isBuiltDamaged(where.system, player.number, where.building)); }
     if (where.kind == "ship") { addShips(where.system, player.number, 1, isBuiltDamaged(where.system, player.number, "ship")); noteShipBuiltAt(player, where.atFlagship ? "flagship" : where.system); }
     // On its Flagship board (campaign/flagships.js)
     // (The panel follows when the step is completed: syncPanelFromBoard)
@@ -1464,7 +1546,7 @@ function placeBoardPlan(player, plan) {
                 else { step.text = "No Move: the board has nowhere useful to go, so skip this action"; }
             } else if (step.action == "build") {
                 where = chooseBoardBuild(player);
-                if (where != null) { step.text = step.text.replace(/^Build/, getBotBuildText(where)); }
+                if (where != null) { step.text = (where.kind == "freeBuilding" ? step.text : step.text.replace(/ [(]a Free city [^)]*[)]/, "")).replace(/^Build/, getBotBuildText(where)); }
                 // Nowhere left: say so (#227: each starport builds one ship a turn)
                 else { step.text = "No Build: the board has nowhere left to build this turn (each starport builds one ship a turn), so skip this action"; }
             } else if (step.action == "battle" && targetNumber != null) {
@@ -1572,7 +1654,7 @@ function getFallbackMove(player, used = []) {
             const rival = distance(to, rivalPieces), port = distance(to, ownPorts);
             const kind = unguarded(to) ? 3 : openGate(to) ? 2 : Math.min(distance(from, rivalPieces) - rival, 99) > 0 ? 1 : (port == 0 && !ownPorts.includes(from) ? 0 : -1);
             // Not ships held where they are for a reason (#287)
-            return { from: from, to: to, count: getShips(from, n).fresh - Math.max(kind >= 2 ? 0 : guard(from), getHeldFresh(player, from, "other", to)), kind: kind, rival: rival };
+            return { from: from, to: to, count: getShips(from, n).fresh - Math.max(kind >= 2 ? 0 : guard(from), getHeldFresh(player, from, "other", to), getFateHoldCount(player, from)), kind: kind, rival: rival };
         }))
         .filter(option => option.kind >= 0 && option.count > 0);
     options.sort((a, b) => b.kind - a.kind || a.rival - b.rival || b.count - a.count);
@@ -1649,7 +1731,7 @@ function fillIdleSteps(player, plan) {
             });
             if (where != null && !builtAt.includes(where.system + where.kind)) {
                 builtAt.push(where.system + where.kind);
-                Object.assign(step, { action: "build", where: where, skip: false, text: (where.kind == "ship" ? "Build a ship at " : "Build a " + where.kind + " at ") + getSystemName(where.system) + " (" + nothingBetter + ")" });
+                Object.assign(step, { action: "build", where: where, skip: false, text: (where.kind == "ship" ? "Build a ship at " + getSystemName(where.system) : getBotBuildText(where)) + " (" + nothingBetter + ")" });
                 return;
             }
         }

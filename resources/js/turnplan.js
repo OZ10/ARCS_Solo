@@ -116,6 +116,7 @@ function isTaxWorthTaking(player, planned) {
     const empty = getEmptySlots(player);
     if (planned < empty) { return true; }
     const next = targets[planned];
+    if (next != null && takesNoSlot(player, next)) { return true; }
     return next != null && isTaxResourceWanted(player, next) && planned - empty < getReplaceableCount(player);
 }
 
@@ -125,7 +126,7 @@ function getCitiesToTax(player) {
     const targets = hasLeader(player, 13) ? getAnarchistTaxTargets(player, ruledOut)
         : getTaxTargets(player).filter(resource => getResourceSupply(resource) > 0 && !ruledOut.includes(resource) && isOutragedTaxWorthIt(player, resource));
     // Its slots full: only a resource it's chasing or its plan needs, swapped for one it doesn't (#255, #293)
-    return getEmptySlots(player) > 0 ? targets : targets.filter(resource => canTaxToReplace(player, resource));
+    return getEmptySlots(player) > 0 ? targets : targets.filter(resource => takesNoSlot(player, resource) || canTaxToReplace(player, resource));
 }
 
 function isOutragedTaxWorthIt(player, resource) {
@@ -133,7 +134,8 @@ function isOutragedTaxWorthIt(player, resource) {
     // p.17). So only when it's chasing that ambition, or holds a card to declare it (#193)
     if (!(player.outraged || []).includes(resource)) { return true; }
     const ambition = preludeAmbitions[resource];
-    if (ambition == null) { return false; }
+    // Or one its campaign Fate counts, such as the Peacekeeper's Weapons
+    if (ambition == null) { return runCampaignHook("keepsResource", player, resource) === true; }
     if (getResourceNeed(player, resource) == 2) { return true; }
     return !declaredAmbitions.includes(ambition) && canDeclareAmbition(player) && holdsAmbitionCard(player, ambition);
 }
@@ -479,7 +481,7 @@ function getActionPlanScore(player, action, focus) {
                 if (targets.length == 0) { return { score: planImpossible }; }
                 // Which one, so the player needn't work it out from its panel (#273, the user)
                 const lose = getResourceToLose(player);
-                reason = "its resource slots are full: it returns " + (lose != null ? "1 " + preludeResourceNames[lose] + ", which it needs least" : "one it isn't chasing an ambition with");
+                if (!takesNoSlot(player, targets[0])) { reason = "its resource slots are full: it returns " + (lose != null ? "1 " + preludeResourceNames[lose] + ", which it needs least" : "one it isn't chasing an ambition with"); }
             }
             if (action != focus && targets.length == 0 && !player.startingCity) { return { score: planImpossible }; }
             if (targets.length > 0) { score += getResourceNeed(player, targets[0]) * weights.taxPerNeed; }
@@ -754,7 +756,7 @@ function getTurnPlan(player) {
             if ((player.outraged || []).includes(details.resource)) {
                 const ambition = preludeAmbitions[details.resource];
                 // Not which card it holds to declare it (#236)
-                reason = (reason ? reason + "; " : "") + "it's Outraged in " + getResourceWord(details.resource) + ", so it can't spend it, but it counts for " + capitalise(ambition);
+                reason = (reason ? reason + "; " : "") + "it's Outraged in " + getResourceWord(details.resource) + ", so it can't spend it, but it counts for " + (ambition != null ? capitalise(ambition) : "its Fate");
             }
         }
         if (pick.action == "tax" && reason == rivalTaxReason) {

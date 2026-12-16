@@ -91,7 +91,7 @@ function getHumanActionNote(player, type) {
             const places = getHumanBattlePlaces(player).map(place => ({ system: place.system, who: place.rivals.map(rival => "Player " + rival) }));
             if (campaignOn) {
                 getAttackSystems(player).forEach(id => {
-                    const found = Object.keys(kinds).filter(kind => (kind != "empire" || !isRegent(player)) && isSpecialTargetIn(id, { kind: kind })).map(kind => kinds[kind]);
+                    const found = Object.keys(kinds).filter(kind => (kind != "empire" || !isRegent(player)) && !(kind == "free" && typeof cannotHarmFree == "function" && cannotHarmFree(player)) && isSpecialTargetIn(id, { kind: kind })).map(kind => kinds[kind]);
                     if (found.length == 0) { return; }
                     const place = places.find(item => item.system == id);
                     if (place != null) { place.who = place.who.concat(found); } else { places.push({ system: id, who: found }); }
@@ -265,6 +265,7 @@ function undoBoardAction(index) {
         if (action.kind == "ship") { removeShips(action.system, number, 1, action.damaged); }
         // Off its Flagship board (campaign/flagships.js)
         else if (action.kind == "flagshipPiece") { player.flagship.slots[action.slot][action.part] = null; renderFlagshipSection(player); }
+        else if (action.kind == "freeBuilding") { undoFreeBuilding(player, action); }
         else if (action.cloud) {
             // Cloud Cities: that city outside the slots, and the resource it cost back
             const buildings = getSystem(action.system).buildings;
@@ -328,6 +329,8 @@ function getHumanBuildOptions(player) {
             options.push({ system: system, kind: "ship", flagship: true, damaged: isBuiltDamaged(system, number, "ship") });
         }
     }
+    // Book of Liberation: Free buildings (campaign/liberation.js)
+    if (typeof getFreeBuildOptions == "function") { options.push(...getFreeBuildOptions(player)); }
     return options;
 }
 
@@ -349,7 +352,7 @@ function getHumanBuildHtml(player) {
                 : option.cloud ? "Cloud Cities: costs 1 " + preludeResourceNames[getPlanetResource(option.system)] : isGate(option.system) ? (option.kind == "city" ? "Gate Stations" : "Gate Ports") + ": 1 per gate" : getEmptySlotCount(option.system) + " empty slot" + (getEmptySlotCount(option.system) == 1 ? "" : "s")) + (option.damaged ? " &middot; damaged: a Rival controls it" : ""),
             "humanBuild(" + option.index + ")", "humanOption" + option.index, option.system);
     const grid = items => items.length > 0 ? "<div class=\"d-grid gap-2\">" + items.join("") + "</div>" : "";
-    const others = options.filter(option => option.kind != "flagshipPiece" && !option.flagship && !free(option)).map(button);
+    const others = options.filter(option => option.kind != "flagshipPiece" && option.kind != "freeBuilding" && !option.flagship && !free(option)).map(button);
     const frees = options.filter(free).map(button);
     let html = "";
     if (typeof hasFlagship == "function" && hasFlagship(player)) {
@@ -371,6 +374,8 @@ function getHumanBuildHtml(player) {
     // Why a kind isn't offered: 5 cities and 5 starports each
     const none = [["city", "cities"], ["starport", "starports"]].filter(([kind]) => !hasBuildingLeft(player, kind)).map(([, name]) => name);
     if (html != "" && none.length > 0) { html += "<div class=\"small text-secondary mt-2\" id=\"buildNoneLeft\">You have no " + none.join(" or ") + " left to build.</div>"; }
+    // Book of Liberation's Free buildings (campaign/liberation.js)
+    if (typeof getFreeBuildHtml == "function") { html += getFreeBuildHtml(player, options.filter(option => option.kind == "freeBuilding")); }
     return html;
 }
 
@@ -458,7 +463,7 @@ function getHumanTaxOptions(player) {
     const options = getTaxableCities(player.number).filter(city => !taxed.includes(city.system + ":" + city.owner)).filter(unique);
     // Overseer (Ruthless): once a turn, a city taxed this turn again, hitting it
     if (canUseRuthless(player) && taxed.length > 0) {
-        getTaxableCities(player.number).filter(city => !city.slot && taxed.includes(city.system + ":" + city.owner)).filter(unique)
+        getTaxableCities(player.number).filter(city => !city.slot && !(city.owner == freeOwner && typeof cannotHarmFree == "function" && cannotHarmFree(player)) && taxed.includes(city.system + ":" + city.owner)).filter(unique)
             .forEach(city => options.push({ ...city, ruthless: true }));
     }
     return options;
@@ -562,6 +567,15 @@ function humanBuild(index) {
         const name = flagshipSlots.find(slot => slot.key == option.slot).name + " " + (option.part == "armor" ? "Armor" : "Upgrade");
         recordBoardAction(player, { action: "build", system: option.system, kind: "flagshipPiece", slot: option.slot, part: option.part, build: option.build,
             text: "A " + (option.damaged ? "damaged " : "") + option.build + " as your " + name });
+        closeHumanBoardAction();
+        return;
+    }
+    // Book of Liberation (campaign/liberation.js)
+    if (option.kind == "freeBuilding") {
+        const cleared = buildFreeBuilding(player, option.system, option.building, option.damaged);
+        if (cleared == null) { return; }
+        recordBoardAction(player, { action: "build", system: option.system, kind: "freeBuilding", building: option.building, damaged: option.damaged, cleared: cleared,
+            text: "A " + (option.damaged ? "damaged " : "") + "Free " + option.building + " at " + getSystemName(option.system) + (cleared.resource != null ? ": your " + preludeResourceNames[cleared.resource] + " Outrage is cleared" : "") });
         closeHumanBoardAction();
         return;
     }
@@ -1080,6 +1094,8 @@ function getBattlePlacesFor(attacker, defender) {
     // The Free States, the Blight or the Empire in a campaign (#85 stage 7b). Imperial ships attack
     // the Blight and the Free States too, never the Empire (#296)
     if (defender.campaignDefender != null) {
+        // Book of Liberation: they can't harm Free buildings (campaign/liberation.js)
+        if (defender.campaignDefender == "free" && typeof cannotHarmFree == "function" && cannotHarmFree(attacker)) { return []; }
         const imperial = defender.campaignDefender == "empire" ? [] : imperialOnly;
         return [...new Set(getAttackSystems(attacker).concat(imperial))].filter(id => isSpecialTargetIn(id, { kind: defender.campaignDefender }));
     }

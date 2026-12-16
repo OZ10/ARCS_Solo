@@ -304,7 +304,7 @@ function getPlannedBuild(player) {
 
 function showPlannedBuild(step) {
     const where = step.where;
-    const headline = where.kind == "ship" ? "Build a ship at its starport at " + getSystemName(where.system) : "Build a " + where.kind + " at " + getSystemName(where.system);
+    const headline = where.kind == "ship" ? "Build a ship at its starport at " + getSystemName(where.system) : where.kind == "freeBuilding" ? getBotBuildText(where) : "Build a " + where.kind + " at " + getSystemName(where.system);
     document.getElementById("buildBody").innerHTML = "<div class=\"battleroll\">" + headline + "</div>"
         + (where.reason ? "<div class=\"fst-italic mb-2\">" + where.reason + "</div>" : "")
         + "<div class=\"small text-muted mb-3\">" + (isControlledByOther(where.system, build.player.number) ? "A Rival controls that system, so it's built damaged." : "From its plan, on the board.") + "</div>"
@@ -316,7 +316,7 @@ function getBotBuildChoices(player) {
     // Everything it can build now, as the human player's Build window lists them (boardhuman.js), as
     // board steps. Not Overseer's Ruthless second ship
     return getHumanBuildOptions(player).filter(option => !option.ruthless).map(option => ({ kind: option.kind, system: option.system, cloud: option.cloud || undefined,
-        atFlagship: option.flagship || undefined, slot: option.slot, part: option.part, build: option.build, damaged: option.damaged }));
+        atFlagship: option.flagship || undefined, slot: option.slot, part: option.part, build: option.build, building: option.building, damaged: option.damaged }));
 }
 
 function skipPlannedBuild() {
@@ -325,8 +325,8 @@ function skipPlannedBuild() {
     const choices = getBotBuildChoices(build.player);
     const text = where => where.kind == "flagshipPiece" ? "A " + where.build + " on its Flagship board"
         : where.kind == "ship" ? "A ship at " + (where.atFlagship ? "its Flagship at " : "its starport at ") + getSystemName(where.system)
-        : "A " + where.kind + " at " + getSystemName(where.system);
-    const sub = where => (where.kind == "ship" ? "One per starport each turn" : where.cloud ? "Cloud Cities, outside the slots" : where.kind == "flagshipPiece" ? "As an Upgrade or Armor" : "Empty slot; it has pieces there")
+        : "A " + (where.kind == "freeBuilding" ? "Free " + where.building : where.kind) + " at " + getSystemName(where.system);
+    const sub = where => (where.kind == "ship" ? "One per starport each turn" : where.cloud ? "Cloud Cities, outside the slots" : where.kind == "flagshipPiece" ? "As an Upgrade or Armor" : where.kind == "freeBuilding" ? "Book of Liberation" : "Empty slot; it has pieces there")
         + (where.damaged ? " &middot; damaged: a Rival controls it" : "");
     document.getElementById("buildBody").innerHTML = tagPlayerNames("<div class=\"battleroll\">What did it build instead?</div><div class=\"fst-italic mb-2\">Everything Player " + build.player.number + " can build now. The app adds it to its board and panel.</div>"
         + (choices.length > 0 ? "<div class=\"d-grid gap-2\">" + choices.map((where, index) => "<button type=\"button\" class=\"btn btn-outline-secondary text-start\" id=\"botBuildElse" + index + "\" onclick=\"builtSomethingElse(" + index + ")\">" + text(where) + "<small class=\"d-block opacity-75\">" + sub(where) + "</small></button>").join("") + "</div>"
@@ -342,7 +342,7 @@ function builtSomethingElse(index) {
     if (step != null) { step.applied = true; }
     applyBoardStep(build.player, where);
     syncPanelFromBoard(build.player);
-    finishBuild(where.kind == "flagshipPiece" ? "a " + where.build + " on its Flagship board" : where.kind == "ship" ? "a ship at " + getSystemName(where.system) : "a " + where.kind + " at " + getSystemName(where.system));
+    finishBuild(where.kind == "flagshipPiece" ? "a " + where.build + " on its Flagship board" : where.kind == "ship" ? "a ship at " + getSystemName(where.system) : "a " + (where.kind == "freeBuilding" ? "Free " + where.building : where.kind) + " at " + getSystemName(where.system));
 }
 
 function builtPlanned() {
@@ -352,7 +352,7 @@ function builtPlanned() {
     applyBoardStep(build.player, step.where);
     step.applied = true;
     syncPanelFromBoard(build.player);
-    finishBuild(step.where.kind == "ship" ? "a ship at " + getSystemName(step.where.system) : "a " + step.where.kind + " at " + getSystemName(step.where.system));
+    finishBuild(step.where.kind == "ship" ? "a ship at " + getSystemName(step.where.system) : "a " + (step.where.kind == "freeBuilding" ? "Free " + step.where.building : step.where.kind) + " at " + getSystemName(step.where.system));
 }
 
 function finishBuild(what) {
