@@ -102,16 +102,16 @@ registerCampaignHook("courtSize", () => openingCourtCards[players.length] + (get
 
 registerCampaignHook("isCardClosed", entry => entry.number == councilNumber && entry.decided === true);
 
-registerCampaignHook("courtRow", (entry, row) => {
+registerCampaignHook("courtRow", (entry, row, more) => {
+    // more: its other controls, only while the card is open (market.js getCourtCardRow)
     // Guild cards attached by Recover (Guild Investigators, #176), and the Council's side
     if (courtSetup) { return undefined; }
-    addAttachedRows(entry, row);
+    addAttachedRows(entry, row, more);
     // The Council's side, to set by hand if it was secured or petitioned on the table without the
     // app (#169). While Decided, bots don't influence or secure it
-    if (entry.number != councilNumber) { return undefined; }
+    if (entry.number != councilNumber || more == null) { return undefined; }
     const side = (decided, label) => "<button type=\"button\" class=\"btn btn-outline-secondary btn-sm" + (isCouncilDecided() == decided ? " active" : "") + "\" onclick=\"setCouncilSide(" + decided + ")\">" + label + "</button>";
-    row.insertAdjacentHTML("beforeend", "<div class=\"brseg councilside mb-1\">" + side(false, "In Session") + side(true, "Decided") + "</div>"
-        + (isCouncilDecided() ? "<div class=\"small text-secondary text-center mb-1\">Decided: no one can influence or secure it until it's In Session again.</div>" : ""));
+    more.insertAdjacentHTML("afterbegin", "<div class=\"brseg councilside\">" + side(false, "In Session") + side(true, "Decided") + "</div>");
     return undefined;
 });
 
@@ -125,19 +125,19 @@ function getAttachableCards() {
         && getGuildCardHolder(card.number) == null && !attached.includes(card.number)).sort(byCardName);
 }
 
-function addAttachedRows(entry, row) {
+function addAttachedRows(entry, row, more) {
+    // What's attached is always shown, in the card it comes with
     (entry.attached || []).forEach(number => {
         const card = getCourtCard(number);
         if (card == null) { return; }
-        row.insertAdjacentHTML("beforeend", "<div class=\"d-flex align-items-center gap-1 mb-1 ps-3\"><i class=\"bi bi-arrow-return-right text-secondary\"></i>"
-            + "<span class=\"guildchip" + (card.resource != null ? " guild-" + card.resource : "") + "\">" + card.name + "</span><span class=\"small text-secondary\">attached</span>"
-            + "<button type=\"button\" class=\"btn btn-outline-secondary btn-sm py-0 ms-auto\" aria-label=\"Detach " + card.name + "\" onclick=\"detachCourtCard(" + entry.number + ", " + number + ")\"><i class=\"bi bi-x-lg\"></i></button></div>");
+        row.insertAdjacentHTML("beforeend", "<div class=\"courtunder\"><i class=\"bi bi-paperclip\"></i> Comes with " + getCardChip(number) + "</div>");
+        if (more != null) { more.insertAdjacentHTML("afterbegin", "<button type=\"button\" class=\"btn btn-outline-secondary btn-sm text-start\" onclick=\"detachCourtCard(" + entry.number + ", " + number + ")\"><i class=\"bi bi-x-lg\"></i> Detach " + card.name + "</button>"); }
     });
     // Attaching: while someone holds Guild Investigators, to a card with no agents
     const recover = players.some(player => (player.guildCards || []).includes(204));
     const noAgents = Object.values(entry.agents || {}).every(count => count == 0);
-    if (!recover || !noAgents || entry.number == councilNumber) { return; }
-    row.insertAdjacentHTML("beforeend", "<select class=\"form-select form-select-sm mt-1\" aria-label=\"Attach a Guild card\" onchange=\"attachCourtCard(" + entry.number + ", this.value)\">"
+    if (more == null || !recover || !noAgents || entry.number == councilNumber) { return; }
+    more.insertAdjacentHTML("afterbegin", "<select class=\"form-select form-select-sm\" aria-label=\"Attach a Guild card\" onchange=\"attachCourtCard(" + entry.number + ", this.value)\">"
         + "<option value=\"\">Attach a Guild card from the discard pile&hellip;</option>"
         + getAttachableCards().map(card => "<option value=\"" + card.number + "\">" + card.name + " (" + preludeResourceNames[card.resource] + ")</option>").join("") + "</select>");
 }

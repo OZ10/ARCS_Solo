@@ -385,6 +385,7 @@ function getMarketReminder(player) {
 }
 
 function openCourt(playerNumber) {
+    courtCardOpen = null;
     courtPlayer = getPlayer(playerNumber);
 
     const header = document.querySelector("#courtModal .modal-header");
@@ -463,37 +464,6 @@ function refreshTurnSummary() {
     updateCardCounts();
 }
 
-function getCourtAdviceHtml(player) {
-    // What a bot would do with what's in the market
-    if (player.isHuman || !isMarketKnown()) { return ""; }
-    // On its turn, what its plan says: the next Secure and Influence steps not yet done, and their
-    // cards (#223, #226). Once they're done, nothing more
-    const plan = getCourtPlanSteps(player);
-    if (plan != null) {
-        // Its prelude's Secure or Influence first, as countBotCourtStep counts them (#290)
-        const steps = getBotPreludeSpent(player).filter(offer => offer.action == "secure" || offer.action == "influence")
-            .map(offer => { if (offer.card == null) { offer.card = getPreludeCourtCard(offer); } return offer; }).concat(plan);
-        const next = action => steps.find(step => step.action == action && !step.applied && step.card != null);
-        const entryFor = step => step == null ? null : courtMarket.find(entry => entry.number == step.card) || null;
-        const plannedSecure = entryFor(next("secure"));
-        const plannedInfluence = entryFor(next("influence"));
-        const secureNow = plannedSecure != null && canSecureEntry(plannedSecure, player) ? plannedSecure : null;
-        return getCourtAdviceRows(player, secureNow, plannedInfluence != null && !hasNoAgents(player) ? plannedInfluence : null,
-            steps.some(step => (step.action == "secure" || step.action == "influence") && !step.applied && !step.skip) ? null : "Its plan has no Secure or Influence left this turn.");
-    }
-    const secure = canBotTakeAction(player, "secure") ? getCardsToSecure(player)[0] : null;
-    const influence = canBotTakeAction(player, "influence") ? getCardsToInfluence(player)[0] : null;
-    return getCourtAdviceRows(player, secure, influence, null);
-}
-
-function getPreludeCourtCard(offer) {
-    // The Court card a bot's prelude Secure or Influence names ("Influence Lesser Regent, from the lead
-    // card"), for saves from before its offers kept the card's number (#290). null if none in the Court
-    const match = courtMarket.map(entry => getCourtCard(entry.number)).filter(card => card != null && offer.text.startsWith((offer.action == "secure" ? "Secure " : "Influence ") + card.name))
-        .sort((a, b) => b.name.length - a.name.length)[0];
-    return match != null ? match.number : null;
-}
-
 function canCompleteInfluence(player, step) {
     // A bot's Influence step the turn window can do itself (#301): its card is in the Court, open to
     // it, and it has an agent left. Otherwise the Court window, as before
@@ -537,33 +507,90 @@ function getCourtPlanSteps(player) {
     return player.turnPlan;
 }
 
-function getCourtAdviceRows(player, secure, influence, emptyNote) {
-    const describe = entry => {
-        const reason = getMarketReason(player, entry);
-        return getCourtCard(entry.number).name + (reason ? " (" + reason + ")" : "");
-    };
+// The card opened in the Court window, showing its other controls, or null
+let courtCardOpen = null;
 
-    // Each with a button that does it for you, as + or the card's Secure would
-    const row = (text, button) => "<div class=\"d-flex align-items-center gap-2\"><span class=\"flex-fill\">" + text + "</span>" + button + "</div>";
-    const button = (id, label, icon, onclick) => "<button type=\"button\" class=\"btn btn-sm btn-primary py-0 text-nowrap\" id=\"" + id + "\" onclick=\"" + onclick + "\"><i class=\"bi " + icon + "\"></i> " + label + "</button>";
-    let lines = [];
-    if (secure != null) { lines.push(row("<b>Secure:</b> " + describe(secure), button("courtAdviceSecure", "Secure", "bi-check-lg", "secureMarketCard(" + secure.number + ")"))); }
-    if (influence != null) { lines.push(row("<b>Influence:</b> " + describe(influence), button("courtAdviceAgent", "Add agent", "bi-plus-lg", "changeMarketAgents(" + influence.number + ", " + player.number + ", 1)"))); }
-    if (lines.length == 0) { lines.push(emptyNote || "Nothing worth doing here this turn."); }
-    return "<div class=\"alert alert-secondary py-2 px-3 small mb-2 d-grid gap-1\" id=\"courtAdvice\">" + lines.join("") + "</div>";
+const courtBandColours = { materials: "#9b59b6", fuel: "#d4a017", weapons: "#8e1b1b", relics: "#3aa6c9", psionics: "#e0609a" };
+
+function getCourtCardRow(entry) {
+    // A card in the Court window (the user's mock-ups, 2026-12-16): its colour and name, the agents on it
+    // and the one thing a human player would do. Everything else shows once it's tapped
+    const card = getCourtCard(entry.number);
+    const player = courtPlayer;
+    const open = !courtSetup && courtCardOpen == entry.number;
+    const canSecure = !courtSetup && canSecureEntry(entry, player);
+    const row = document.createElement("div");
+    row.id = "courtCard_" + entry.number;
+    row.classList.add("courtcard");
+    row.classList.toggle("courtcardhot", canSecure && player.isHuman);
+    const band = card.council ? "#5b2a86" : courtBandColours[card.resource] || "#8a8a8a";
+    row.innerHTML = "<div class=\"courtband\" style=\"background:" + band + "\">" + (card.council ? getGameIcon("imperial") : card.resource != null ? getGameIcon(card.resource) : "<i class=\"bi " + (card.type == "lore" ? "bi-journal-text" : "bi-megaphone-fill") + "\"></i>") + "</div>";
+    const main = document.createElement("div");
+    main.classList.add("courtmain");
+    row.appendChild(main);
+
+    const button = (id, kind, label, run) => {
+        const element = document.createElement("button");
+        element.type = "button";
+        element.id = id;
+        element.className = "btn btn-sm " + kind;
+        element.innerHTML = label;
+        element.onclick = run;
+        return element;
+    };
+    const head = document.createElement("div");
+    head.classList.add("courthead");
+    head.innerHTML = "<div class=\"courtname\">" + card.name.replace(" (Decided)", "") + (card.council && entry.decided ? "<small>Decided: closed until it's In Session</small>" : "") + "</div>"
+        + "<div class=\"courtpips\">" + players.filter(other => getMarketAgents(entry, other) > 0).map(other => "<span class=\"courtpip playertag" + getPlayerColour(other) + "\" aria-label=\"Player " + other.number + ": " + getMarketAgents(entry, other) + "\"><i class=\"bi bi-person-fill\"></i>" + getMarketAgents(entry, other) + "</span>").join("") + "</div>";
+    const remove = () => button("courtRemove_" + entry.number, "btn-outline-secondary text-start", "<i class=\"bi bi-box-arrow-up\"></i>" + (courtSetup ? "" : " Take this card out of the Court"), () => removeMarketCard(entry.number));
+    if (courtSetup) {
+        const out = remove();
+        out.setAttribute("aria-label", "Take " + card.name + " out of the Court");
+        head.appendChild(out);
+    } else {
+        // For a human player: a bot's steps have Completed in its turn window
+        if (player.isHuman && canSecure) { head.appendChild(button("courtSecure_" + entry.number, "btn-primary", "Secure", () => secureMarketCard(entry.number))); }
+        else if (player.isHuman && !isMarketCardClosed(entry) && !isCardBlockedFor(entry, player) && getAgentsLeft(player) !== 0) {
+            head.appendChild(button("courtInfluence_" + entry.number, "btn-outline-primary", "<i class=\"bi bi-person-plus-fill\"></i> Influence", () => changeMarketAgents(entry.number, player.number, 1)));
+        }
+        head.insertAdjacentHTML("beforeend", "<button type=\"button\" class=\"courtmore\" aria-expanded=\"" + open + "\" aria-label=\"" + (open ? "Less" : "More") + " for " + card.name + "\"><i class=\"bi bi-chevron-" + (open ? "up" : "down") + "\"></i></button>");
+        head.onclick = event => {
+            if (event.target.closest("button:not(.courtmore)") != null) { return; }
+            courtCardOpen = open ? null : entry.number;
+            showCourtWindow();
+        };
+    }
+    main.appendChild(head);
+
+    // Its other controls, once opened: everyone's agents in their colours, then what else can be done
+    const more = document.createElement("div");
+    more.classList.add("courtopen");
+    if (open) {
+        more.innerHTML = "<div class=\"courtlabel\">Agents</div><div class=\"courtagents courtagents" + players.length + "\">" + players.map(other => "<div class=\"marketcounter playertag" + getPlayerColour(other) + "\">"
+            + "<button type=\"button\" class=\"marketstep\" aria-label=\"One agent fewer for Player " + other.number + "\" onclick=\"changeMarketAgents(" + entry.number + ", " + other.number + ", -1)\"><i class=\"bi bi-dash-lg\"></i></button>"
+            + "<span class=\"marketagents\" id=\"marketAgents_" + entry.number + "_" + other.number + "\">" + getMarketAgents(entry, other) + "</span>"
+            + "<button type=\"button\" class=\"marketstep\" aria-label=\"One agent more for Player " + other.number + "\" onclick=\"changeMarketAgents(" + entry.number + ", " + other.number + ", 1)\"><i class=\"bi bi-plus-lg\"></i></button></div>").join("") + "</div>"
+            + "<div class=\"courtlabel\">More</div><div class=\"d-grid gap-2 courtmorelist\"></div>";
+        const list = more.querySelector(".courtmorelist");
+        if (!player.isHuman && canSecure) { list.appendChild(button("courtSecure_" + entry.number, "btn-primary", "Secure it for Player " + player.number, () => secureMarketCard(entry.number))); }
+        list.appendChild(remove());
+    }
+    // In a campaign: cards attached, the Imperial Council's side, Court tokens (campaignhooks.js)
+    runCampaignHook("courtRow", entry, main, open ? more.querySelector(".courtmorelist") : null);
+    if (open) { main.appendChild(more); }
+    return row;
 }
 
 function showCourtWindow() {
     const body = document.getElementById("courtBody");
-    body.innerHTML = getCourtAdviceHtml(courtPlayer);
-
+    body.innerHTML = "";
 
     const shortfall = getMarketShortfall();
     const hintText = courtSetup
         ? "Add the " + openingCourtCards[players.length] + " cards dealt to the Court, so the bots can plan around them."
         : (!isMarketKnown()
             ? "Add the cards in the market, and the app can track them and everyone's agents."
-            : (shortfall > 0 ? "The market is " + shortfall + " card" + (shortfall == 1 ? "" : "s") + " short: add " + (shortfall == 1 ? "the replacement" : "the replacements") + " below." : ""));
+            : "");
     if (hintText != "") {
         const hint = document.createElement("div");
         hint.classList.add("small", "text-muted", "mb-2");
@@ -572,49 +599,7 @@ function showCourtWindow() {
         body.appendChild(hint);
     }
 
-    courtMarket.forEach(entry => {
-        const card = getCourtCard(entry.number);
-        const row = document.createElement("div");
-        row.classList.add("marketcard");
-
-        const heading = document.createElement("div");
-        heading.classList.add("d-flex", "align-items-center", "gap-1", "mb-1");
-        heading.innerHTML = "<span class=\"guildchip" + (card.resource != null ? " guild-" + card.resource : "") + "\">" + card.name + "</span><span class=\"ms-auto\"></span>";
-
-        if (canSecureEntry(entry, courtPlayer)) {
-            const secure = document.createElement("button");
-            secure.type = "button";
-            secure.classList.add("btn", "btn-primary", "btn-sm", "py-0");
-            secure.innerHTML = "Secure";
-            secure.onclick = () => secureMarketCard(entry.number);
-            heading.appendChild(secure);
-        }
-        const remove = document.createElement("button");
-        remove.type = "button";
-        remove.classList.add("btn", "btn-outline-secondary", "btn-sm", "py-0");
-        remove.setAttribute("aria-label", "Take " + card.name + " out of the market");
-        remove.innerHTML = "<i class=\"bi bi-x-lg\"></i>";
-        remove.onclick = () => removeMarketCard(entry.number);
-        heading.appendChild(remove);
-        row.appendChild(heading);
-        // In a campaign, the Imperial Council's side (campaignhooks.js)
-        runCampaignHook("courtRow", entry, row);
-
-        // Everyone's agents on the card, in their colours
-        const agents = document.createElement("div");
-        agents.classList.add("d-flex", "flex-wrap", "gap-1", "justify-content-center");
-        players.forEach(player => {
-            const counter = document.createElement("div");
-            counter.classList.add("marketcounter", "playertag" + getPlayerColour(player));
-            counter.innerHTML = "<button type=\"button\" class=\"marketstep\" aria-label=\"One agent fewer for Player " + player.number + "\" onclick=\"changeMarketAgents(" + entry.number + ", " + player.number + ", -1)\"><i class=\"bi bi-dash-lg\"></i></button>"
-                + "<span class=\"marketagents\" id=\"marketAgents_" + entry.number + "_" + player.number + "\">" + getMarketAgents(entry, player) + "</span>"
-                + "<button type=\"button\" class=\"marketstep\" aria-label=\"One agent more for Player " + player.number + "\" onclick=\"changeMarketAgents(" + entry.number + ", " + player.number + ", 1)\"><i class=\"bi bi-plus-lg\"></i></button>";
-            agents.appendChild(counter);
-        });
-        // No one has any agents yet when the Court is being set up
-        if (!courtSetup) { row.appendChild(agents); }
-        body.appendChild(row);
-    });
+    courtMarket.forEach(entry => body.appendChild(getCourtCardRow(entry)));
 
     // Add a card, until the market is full: any Court card not held by anyone or already in the market
     const available = getCourtPool().filter(isCourtCardFree).sort(byCardName);
@@ -629,7 +614,17 @@ function showCourtWindow() {
         + (lore.length > 0 ? "<optgroup label=\"Guild and Vox\">" + others.map(option).join("") + "</optgroup><optgroup label=\"Lore (shuffled in at setup)\">" + lore.map(option).join("") + "</optgroup>" : others.map(option).join(""));
     add.onchange = () => { if (add.value != "") { addToMarket(add.value); } };
     const isFull = courtMarket.length >= getCourtSize();
-    if (!isFull) { body.appendChild(add); }
+    if (!isFull && !courtSetup && shortfall > 0) {
+        // Short of a card: it stands out, with the list as its button
+        const need = document.createElement("div");
+        need.id = "courtShort";
+        need.classList.add("courtshort");
+        need.innerHTML = "<i class=\"bi bi-plus-square\"></i><span><b>" + shortfall + " card" + (shortfall == 1 ? "" : "s") + " short</b>: draw the new card" + (shortfall == 1 ? "" : "s") + "</span>";
+        add.classList.remove("mt-2");
+        add.options[0].innerHTML = "Add card&hellip;";
+        need.appendChild(add);
+        body.appendChild(need);
+    } else if (!isFull) { body.appendChild(add); }
 
     // At setup, until it's full: or the app can deal the cards (#136)
     if (courtSetup && !isFull) {
