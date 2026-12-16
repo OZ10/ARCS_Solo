@@ -239,7 +239,7 @@ function applyEmpathyForAll() {
     const lines = [];
     [[battle.attacker, defenderHarmed], [battle.defender, attackerHarmed]].forEach(([player, harmed]) => {
         if (!harmed || player == null || typeof player.number != "number" || player.isNeutral || !(player[resource + "Value"] > 0)) { return; }
-        provokeOutrage(player, resource);
+        provokeOutrage(player, resource, { card: "Empathy for All" });
         lines.push("Empathy for All: Player " + player.number + " harmed pieces at a " + preludeResourceNames[resource] + " planet while holding " + preludeResourceNames[resource] + ", and Provokes " + preludeResourceNames[resource] + " Outrage.");
     });
     return lines;

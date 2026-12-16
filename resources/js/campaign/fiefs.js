@@ -76,7 +76,7 @@ function applyFeudalLaw() {
     const lines = [];
     [[attacker, defenderHarmed], [defender, attackerHarmed]].forEach(([player, harmed]) => {
         if (!harmed) { return; }
-        types.forEach(resource => provokeOutrage(player, resource));
+        types.forEach(resource => provokeOutrage(player, resource, { card: "Feudal Law" }));
         lines.push("Feudal Law: Player " + player.number + " harmed " + (player.number == relation.lord ? "a Vassal" : "their Lord") + " in Cluster " + relation.cluster + " and Provokes Outrage of " + types.map(resource => preludeResourceNames[resource]).join(", ") + ".");
     });
     return lines;
@@ -326,7 +326,13 @@ function applyLordCard(fief, lord, entry, choice) {
     whenWindowsClosed(() => setTimeout(() => {
         courtPlayer = lord;
         secureMarketCard(entry.number);
-        openCourt(lord.number);
-        whenWindowsClosed(() => setTimeout(showLordsGainPower, 0));
+        // Its windows (#306), then the Court if it still needs its new card, then the next Fief
+        let asked = false;
+        const carryOn = () => whenWindowsClosed(() => setTimeout(() => {
+            if (hasLeaderWindowsWaiting() || isAnyWindowOpen()) { carryOn(); return; }
+            if (!asked && getMarketShortfall() > 0) { asked = true; openCourt(lord.number); carryOn(); return; }
+            showLordsGainPower();
+        }, 0));
+        carryOn();
     }, 0));
 }

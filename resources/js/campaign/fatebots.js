@@ -173,7 +173,7 @@ function applyFateSetups(act) {
         // Act III setups' Outrage (#292): the Redeemer's Relics, the Guardian's Fuel and Material,
         // discarding those resources and Guild cards. Once
         if (act == 3 && state.setupOutrage !== act) {
-            (fateSetupOutrage[state.fate] || []).forEach(resource => provokeOutrage(player, resource));
+            (fateSetupOutrage[state.fate] || []).forEach(resource => provokeOutrage(player, resource, false));
             state.setupOutrage = act;
         }
         // Their Edicts: Reach Rejects Overlord (65), Rebuke of the Keepers (70)
@@ -609,7 +609,7 @@ function afterOutrageProvoked(player, resource) {
     const planets = getSystemIds().filter(id => isPlanet(id) && getPlanetResource(id) == resource);
     if (count == 0 || planets.length == 0) { return; }
     // A human player chooses where, once the windows open now have closed (mock-up M4)
-    if (player.isHuman) { player.sycophantsTurn = turn; whenWindowsClosed(() => showSycophantsWindow(player.number, resource)); return; }
+    if (player.isHuman) { player.sycophantsTurn = turn; queueLeaderWindow(() => showSycophantsWindow(player.number, resource)); return; }
     const n = player.number;
     const rivals = id => players.filter(other => other !== player).reduce((total, other) => total + getShips(id, other.number).fresh, 0) + getImperial(id).fresh;
     const score = id => (getShips(id, n).fresh + count > rivals(id) ? 3 : 0) + (getBuildings(id, n).length > 0 ? 2 : 0) + (getChapterController(id) == n ? -1 : 0) - rivals(id) * 0.5;
@@ -742,11 +742,12 @@ registerCampaignHook("seizeByOutrage", player => {
 
 function partisanOutrage(playerNumber, resource) {
     const player = getPlayer(playerNumber);
-    provokeOutrage(player, resource);
+    provokeOutrage(player, resource, "seized the initiative (Partisan Seizing)");
     campaign.partisanSeize = { player: playerNumber, resource: resource, round: roundNumber, turn: turnNumber };
     SaveAllSettings();
     closeCampaignWindow();
-    whenWindowsClosed(() => finishPlay(player));
+    // After the Outrage window (#305)
+    queueLeaderWindow(() => finishPlay(player));
 }
 
 registerCampaignHook("botClaim", (player, cards, actionToPlay) => {
@@ -776,7 +777,7 @@ registerCampaignHook("botClaim", (player, cards, actionToPlay) => {
     if (!hasFate(player, 6) && actionCards.length == 0) { return false; }
     const actionCard = getLowestCardtoPlay(actionCards.length > 0 ? actionCards : cards);
     playCard(player, actionCard, actionToPlay, actionCard.name == playedCardList[0].name ? "COPY" : "PIVOT");
-    provokeOutrage(player, resource);
+    provokeOutrage(player, resource, "seized the initiative (Partisan Seizing)");
     hasInitiativeBeenClaimedThisTurn = true;
     changeInitiative(player);
     campaign.partisanSeize = { player: player.number, resource: resource, round: roundNumber, turn: turnNumber };

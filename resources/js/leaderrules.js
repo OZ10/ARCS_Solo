@@ -31,12 +31,44 @@ function addLeaderNote(player, title, note) {
 let leaderWindows = [];
 let leaderWindowsRunning = false;
 
-function queueLeaderWindow(open) {
+// Windows queued while this is a list are put in it instead (collectLeaderWindows)
+let leaderWindowsKept = null;
+
+function queueLeaderWindow(open, later = false) {
+    // later: not before what's happening now is done, so it can be added to (slots.js noteOutrage)
+    if (leaderWindowsKept != null) { leaderWindowsKept.push(open); return; }
     leaderWindows.push(open);
+    if (!leaderWindowsRunning) {
+        leaderWindowsRunning = true;
+        if (later) { setTimeout(() => whenWindowsClosed(runLeaderWindows), 0); } else { whenWindowsClosed(runLeaderWindows); }
+    }
+}
+
+function collectLeaderWindows(work) {
+    // The windows work would queue, for the caller to queue after its own
+    const kept = [];
+    leaderWindowsKept = kept;
+    try { work(); } finally { leaderWindowsKept = null; }
+    return kept;
+}
+
+function leaveLeaderWindowFor(open, onReturn) {
+    // From a window with things still to do, to another and back: it's put back as it was, ticks and all
+    const body = document.getElementById("guildBody"), title = document.getElementById("guildTitle").innerHTML;
+    const header = document.querySelector("#guildModal .modal-header").className;
+    const content = [...body.childNodes];
+    leaderWindows.unshift(open, () => {
+        document.getElementById("guildTitle").innerHTML = title;
+        document.querySelector("#guildModal .modal-header").className = header;
+        body.replaceChildren(...content);
+        if (onReturn != null) { onReturn(); }
+        bootstrap.Modal.getOrCreateInstance(document.getElementById("guildModal")).show();
+    });
     if (!leaderWindowsRunning) {
         leaderWindowsRunning = true;
         whenWindowsClosed(runLeaderWindows);
     }
+    closeLeaderWindow();
 }
 
 function runLeaderWindows() {

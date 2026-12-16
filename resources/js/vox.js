@@ -84,7 +84,7 @@ function chooseOutrageSpreads(resource) {
 function confirmOutrageSpreads() {
     const resource = outrageSpreadsChoice;
     if (resource == null) { return; }
-    players.forEach(other => provokeOutrage(other, resource));
+    players.forEach(other => provokeOutrage(other, resource, { card: "Outrage Spreads" }));
     SaveAllSettings();
     showMessageToast("Outrage Spreads", "Everyone Provokes " + preludeResourceNames[resource] + " Outrage");
     bootstrap.Modal.getOrCreateInstance(document.getElementById("guildModal")).hide();
@@ -222,7 +222,7 @@ function showVoxCard(player, card) {
             showVoxDecision(player, card, preludeResourceNames[best.resource] + " Outrage", "Rivals hold " + best.rivals + " of these, and it holds " + best.own + ". Everyone discards their resources and Guild cards of this type.", [
                 { label: "Don't", run: close },
                 { label: "Provoke Outrage", run: () => {
-                    players.forEach(other => provokeOutrage(other, best.resource));
+                    players.forEach(other => provokeOutrage(other, best.resource, { card: "Outrage Spreads" }));
                     finishVox(player, "Everyone Provokes " + preludeResourceNames[best.resource] + " Outrage");
                 } }
             ]);

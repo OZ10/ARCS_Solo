@@ -323,7 +323,7 @@ function applyFateBoardStep(player, where) {
             removeToken(system, "hammer");
             addToken(system, "brokenWorld", null);
             const resource = getPlanetResource(system);
-            players.forEach(other => provokeOutrage(other, resource));
+            players.forEach(other => provokeOutrage(other, resource, { card: "Break World" }));
             getBuildings(system).slice().forEach(building => removeBuilding(system, building.owner, building.kind));
             advanceObjective(player, 6, "used Break World (Crush a Planet into Dust)");
             players.forEach(other => { if (typeof other.number == "number") { syncPanelFromBoard(other); } });

@@ -45,12 +45,98 @@ function getResourceToLose(player) {
     return held.sort((a, b) => (getResourceKeepLevel(player, a) - getResourceKeepLevel(player, b)) || (player[b + "Value"] - player[a + "Value"]))[0];
 }
 
-function provokeOutrage(player, resource) {
+// Outrage provoked, for its window (#305, the user's mock-ups): everything provoked in the same moment
+// is in one window, whoever provoked it. { player, resource, count, cards, isNew, reason }
+let outrageNotes = [];
+// A Rival's city destroyed in battle Ransacks the Court too: the same window ({ player, rival, ransack })
+let outrageRansack = null;
+
+function takeOutrageNotes() {
+    const notes = outrageNotes;
+    outrageNotes = [];
+    return notes;
+}
+
+function noteOutrage(note) {
+    outrageNotes.push(note);
+    if (outrageNotes.length > 1) { return; }
+    queueLeaderWindow(() => {
+        const notes = takeOutrageNotes(), ransacked = outrageRansack;
+        outrageRansack = null;
+        if (notes.length > 0) { showOutrage(notes, ransacked); }
+    }, true);
+}
+
+function addRansackToOutrage(player, rivalNumber, ransack) {
+    // Whether the Outrage window that's coming shows the Ransack too
+    if (outrageNotes.length == 0 || ransack == null) { return false; }
+    outrageRansack = { player: player, rival: rivalNumber, ransack: ransack };
+    return true;
+}
+
+function getResourceCountText(resource, count) {
+    // "1 Relic", "2 Psionics", "3 Fuel"
+    return count + " " + preludeResourceNames[resource] + (count == 1 || resource == "fuel" ? "" : "s");
+}
+
+function getOutrageHtml(notes) {
+    const step = (icon, html) => getTickStep(getStepLine(icon.startsWith("<") ? icon : "<i class=\"bi " + icon + "\"></i>", html));
+    const own = player => isYou(player) ? "your" : player.isHuman ? "their" : "its";
+    const keyOf = note => JSON.stringify(note.reason || null);
+    // The same type again for the same player has nothing more to do
+    const list = notes.filter((note, index) => !notes.slice(0, index).some(other => other.player === note.player && other.resource == note.resource));
+    return "<div class=\"ransackhead outragehead mb-3\"><i class=\"bi bi-fire\"></i><b>OUTRAGE!</b></div>" + [...new Set(list.map(keyOf))].map(key => {
+        const group = list.filter(note => keyOf(note) == key);
+        const reason = JSON.parse(key);
+        const who = [...new Set(group.map(note => note.player))];
+        const types = [...new Set(group.map(note => note.resource))];
+        const one = who.length == 1;
+        const everyone = !one && who.length == players.length;
+        const name = one ? (isYou(who[0]) ? "You" : "Player " + who[0].number) : everyone ? "Everyone" : who.map(player => "Player " + player.number).join(" and ");
+        const provokes = (one && !isYou(who[0])) || everyone ? "provokes" : "provoke";
+        const intro = reason == null ? name + " " + provokes
+            : typeof reason == "string" ? name + " " + reason + ", and " + provokes
+            : "<b>" + reason.card + "</b>: " + (name == "Everyone" || name == "You" ? name.toLowerCase() : name) + " " + provokes;
+        const sections = who.map(player => {
+            const rows = group.filter(note => note.player === player).map(note => {
+                const type = preludeResourceNames[note.resource];
+                const todo = (note.isNew ? step("bi-person-fill", "<b>Place 1 agent</b> " + (one && !isYou(player) ? "of Player " + player.number + " " : "") + "on " + own(player) + " " + type + " Outrage slot") : "")
+                    + (note.count > 0 ? step(getGameIcon(note.resource), "<b>Return " + getResourceCountText(note.resource, note.count) + "</b> to the supply") : "")
+                    + note.cards.map(card => step("bi-x-square", "<b>Discard</b> " + card)).join("");
+                return todo != "" ? todo : "<div class=\"small text-secondary\">Already has " + type + " Outrage, and nothing of that type to lose.</div>";
+            }).join("");
+            return "<div class=\"turnsection mt-3\"><div class=\"turnlabel\">" + (one ? "On the table" : "Player " + player.number) + "</div>" + rows + "</div>";
+        }).join("");
+        const fresh = group.filter(note => note.isNew);
+        const names = [...new Set(fresh.map(note => getResourceCountText(note.resource, 2).slice(2)))].join(" or ");
+        const note = fresh.length == 0 ? "" : one ? (isYou(who[0]) ? "You" : who[0].isHuman ? "They" : "It") + " can't spend " + names + " in " + own(who[0]) + " Prelude any more."
+            : "No one can spend " + names + " in their Prelude while they have that Outrage.";
+        return "<p class=\"text-center mb-1\">" + intro + "</p>" + types.map(resource => "<div class=\"ransackcard card-" + resource + "\">" + getGameIcon(resource) + " " + preludeResourceNames[resource] + " Outrage</div>").join("")
+            + sections + (note != "" ? "<p class=\"small text-secondary mt-2 mb-3\">" + note + "</p>" : "");
+    }).join("");
+}
+
+function showOutrage(notes, ransacked = null) {
+    if (ransacked != null) { showRansacked(ransacked.player, ransacked.rival, ransacked.ransack, notes); return; }
+    showLeaderWindow(notes[0].player, "Outrage", getOutrageHtml(notes) + "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" id=\"outrageOk\" onclick=\"closeLeaderWindow()\">OK</button>");
+    popWindowHead();
+}
+
+function popWindowHead() {
+    // The heading of a window something has just happened in
+    const head = document.querySelector("#guildBody .ransackhead");
+    if (head != null && canAnimateTurn()) { head.animate([{ transform: "scale(0.6)", opacity: 0 }, { transform: "scale(1.06)", opacity: 1, offset: 0.7 }, { transform: "scale(1)", opacity: 1 }], { duration: 700, easing: "ease-out" }); }
+}
+
+function provokeOutrage(player, resource, reason) {
+    // reason, for its window (#305): what they did ("destroyed a Free city"), { card } for a card or
+    // Law that says so, or false for none, where another window already says what to do
     // Rulebook p.16: discard all resources and Guild cards of that type, except a card that says
     // to keep it, and that resource can no longer be spent for its Prelude action
     // A campaign's Guild Loyalty (the Advocate, Act III) keeps them all (campaign/acttwo.js)
     const keepAll = typeof keepsGuildCardsOnOutrage == "function" && keepsGuildCardsOnOutrage(player);
     const lost = keepAll ? [] : getPlayerGuildCards(player).filter(card => card.resource == resource && !card.keepOnOutrage).map(card => card.number);
+    const note = { player: player, resource: resource, count: player[resource + "Value"] || 0, cards: lost.map(number => getCourtCard(number).name), isNew: !(player.outraged || []).includes(resource), reason: reason };
     setPlayerResource(player, resource, 0);
     player.guildCards = player.guildCards.filter(number => !lost.includes(number));
     showGuildCardsRow(player);
@@ -60,6 +146,7 @@ function provokeOutrage(player, resource) {
         if (player.outrageAgents != null) { delete player.outrageAgents[resource]; }
     }
     showOutrageRow(player);
+    if (reason !== false) { noteOutrage(note); }
     // A campaign card that acts on it, such as Sycophants (campaign/fatebots.js)
     if (typeof afterOutrageProvoked == "function") { afterOutrageProvoked(player, resource); }
 }

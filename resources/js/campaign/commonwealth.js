@@ -470,7 +470,7 @@ function applyHarmLaws(player, system, harmed) {
     const lines = [];
     const resource = getEmpathyResource(player, system);
     if (resource != null) {
-        provokeOutrage(player, resource);
+        provokeOutrage(player, resource, { card: "Empathy for All" });
         lines.push("Empathy for All: Player " + player.number + " harmed pieces at a " + preludeResourceNames[resource] + " planet while holding " + preludeResourceNames[resource] + ", and Provokes " + preludeResourceNames[resource] + " Outrage.");
     }
     if (harmsFreeCity(player, harmed)) {

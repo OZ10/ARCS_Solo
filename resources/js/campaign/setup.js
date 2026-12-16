@@ -141,7 +141,7 @@ function showOverlordSetupWindow(player, resource = null) {
 function applyOverlordSetup(number, resource, id) {
     const player = getPlayer(number);
     noSycophants = true;
-    provokeOutrage(player, resource);
+    provokeOutrage(player, resource, false);
     noSycophants = false;
     addShips(id, number, Math.min(2, getShipSupply(player)));
     syncPanelFromBoard(player);
@@ -303,7 +303,7 @@ function applyFateSetupsToBoard(act) {
         const resource = preludeResources.slice().sort((a, b) => getOutrageTypeCount(overlord, a) - getOutrageTypeCount(overlord, b)
             || getSystemIds().filter(id => isPlanet(id) && getPlanetResource(id) == b).length - getSystemIds().filter(id => isPlanet(id) && getPlanetResource(id) == a).length)[0];
         noSycophants = true;
-        provokeOutrage(overlord, resource);
+        provokeOutrage(overlord, resource, false);
         noSycophants = false;
         const planets = getSystemIds().filter(id => isPlanet(id) && getPlanetResource(id) == resource);
         const n = overlord.number;

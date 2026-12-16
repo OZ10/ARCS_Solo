@@ -241,10 +241,34 @@ registerCampaignHook("battleTargets", () => {
     return { fresh: battle.fresh * 2, damaged: battle.damaged * 2, limits: { interceptHits: 0 } };
 });
 
+function getFreeRaidTypes(system) {
+    if (system == null) { return []; }
+    return isPlanet(system) ? [getPlanetResource(system)] : getGateCityTypes(system);
+}
+
+function applyFreeRaid(attacker) {
+    // The resource raided from the Free States goes on its panel (#309). What happened, or null
+    const list = document.getElementById("battleStolenItems");
+    const taken = getRaidTakenItems().map(item => item.id).concat(list != null ? [...list.querySelectorAll("input:checked")].map(input => input.value) : []).filter(id => id.startsWith("free"));
+    if (taken.length == 0) { return null; }
+    const resource = taken[0].split(":")[1];
+    if (resource == null) { return "Add the resource it stole on its panel"; }
+    const name = preludeResourceNames[resource];
+    if (getResourceSupply(resource) == 0) { return "It stole nothing: there's no " + name + " left in the supply"; }
+    adjustCounter(attacker, resource, 1);
+    const returned = returnOverCapacity(attacker);
+    return "Stole 1 " + name + " from the Free States (take it from the supply)" + (returned != null ? ". " + returned : "");
+}
+
 registerCampaignHook("raidWants", (attacker, defender) => {
     if (defender.campaignDefender == null) { return undefined; }
     // The Free States: exactly 1 resource of the planet's type, for 1 key (rulebook p.15)
-    return defender.campaignDefender == "free" ? [{ id: "free", name: "1 resource of the planet's type", keys: 1, need: 1 }] : [];
+    // The board knows which (#309); a gate city counts as each of its types
+    if (defender.campaignDefender != "free") { return []; }
+    const types = getFreeRaidTypes(battle.boardSystem);
+    if (types.length == 0) { return [{ id: "free", name: "1 resource of the planet's type", note: "1 key", keys: 1, need: 1 }]; }
+    const wants = types.map(resource => ({ id: "free:" + resource, name: preludeResourceNames[resource], icon: resource, note: "the planet's type, 1 key", keys: 1, need: Math.max(getResourceNeed(attacker, resource), 1) })).sort((a, b) => b.need - a.need);
+    return attacker.isHuman ? wants : wants.slice(0, 1);
 });
 
 // The Blight's 24 tokens (campaign rulebook p.4). "If you must place Blight but the supply is empty,
@@ -327,8 +351,8 @@ registerCampaignHook("applyBattle", losses => {
         const outrage = going.some(building => building.kind == "city") && isPlanet(system) ? " Destroying the Free city Provokes " + preludeResourceNames[getPlanetResource(system)] + " Outrage." : "";
         if (losses.defenderBuildings > 0) { lines.push(losses.defenderBuildings + " Free building" + (losses.defenderBuildings == 1 ? "" : "s") + " destroyed, taken as Trophies." + outrage); }
         if (losses.attackerShips > 0) { lines.push(losses.attackerShips + " of its ships destroyed"); }
-        const stolenList = document.getElementById("battleStolenItems");
-        if (getRaidTakenItems().length > 0 || (stolenList != null && stolenList.querySelector("input:checked") != null)) { lines.push("Add the resource it stole on its panel"); }
+        const raided = applyFreeRaid(attacker);
+        if (raided != null) { lines.push(raided); }
     } else {
         adjustCounter(attacker, "trophies", losses.defenderShips);
         noteBlightTrophies(attacker, losses.defenderShips);

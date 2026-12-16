@@ -160,7 +160,8 @@ function answerCaptiveRelease(answer) {
     if (answer == "outrage") {
         const cost = getOutrageTypeCount(survivalist, resource);
         const already = (survivalist.outraged || []).includes(resource);
-        provokeOutrage(survivalist, resource);
+        // Its own window says what to do at the table
+        provokeOutrage(survivalist, resource, false);
         state.notes.push(chose + " Player " + survivalist.number + " Provokes " + name + " Outrage" + (survivalist.isHuman ? "." : (already ? ": it already has it." : cost == 0 ? ": it has nothing of that type to lose." : ".")));
         state.lines.push(getStepLine(getGameIcon(resource), getPlayerTag(survivalist) + " <b>Provokes " + name + " Outrage</b>" + (cost > 0 ? ": discard its " + name + " and " + name + " Guild cards" : (already ? " (it has it already)" : ": nothing to discard"))));
     } else {

@@ -173,7 +173,6 @@ registerCampaignHook("secureCard", (entry, player, captured) => {
     const card = getCourtCard(entry.number);
     // Passage Storms stays in the Court (campaign/gatewraith.js)
     if (card == null || card.number < councilNumber || card.number == 362) { return undefined; }
-    const capturedText = captured > 0 ? ", capturing " + captured + " agent" + (captured == 1 ? "" : "s") : "";
     if (card.council) {
         // It stays in the Court, Decided, and is resolved at the end of the round (rulebook p.14)
         entry.decided = true;
@@ -181,7 +180,6 @@ registerCampaignHook("secureCard", (entry, player, captured) => {
         campaign.councilSecuredBy = player.number;
         // Where the round had got to, so an Event played after it gives no actions (events.js)
         campaign.councilSecuredAt = discardPile.length;
-        showMessageToast("Player " + player.number, "Secured the Imperial Council" + capturedText + ". It's now Decided: at the end of the round, Player " + player.number + " resolves it.");
         return true;
     }
     // Council Intrigue: the agents its securer had on it, which it may move (campaign/campvox.js)
@@ -189,12 +187,11 @@ registerCampaignHook("secureCard", (entry, player, captured) => {
     // Empire Falls: the same, to move (campaign/fatevox.js)
     if (card.number == 330) { intrigueAgents = getMarketAgents(entry, player); }
     removeFromMarket(card.number);
-    showMessageToast("Player " + player.number, "Secured " + card.name + capturedText + ". Add its replacement to the market.");
     // Its When Secured, for bots and human players alike, as the base game's Vox cards (vox.js, #173, #267)
     if (card.type == "vox") {
         const show = () => { showVoxForPlayer(player, card); if (!player.isHuman) { bootstrap.Modal.getOrCreateInstance(document.getElementById("guildModal")).show(); } };
-        const court = document.getElementById("courtModal");
-        if (court.classList.contains("show")) { court.addEventListener('hidden.bs.modal', show, { once: true }); } else { show(); }
+        // After the card secured window (#306)
+        queueLeaderWindow(show);
     }
     return true;
 });

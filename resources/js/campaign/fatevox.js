@@ -987,7 +987,8 @@ registerCampaignHook("secureFirst", (entry, player) => {
     const card = getCourtCard(347);
     const show = () => { showVoxForPlayer(player, card); if (!player.isHuman) { bootstrap.Modal.getOrCreateInstance(document.getElementById("guildModal")).show(); } };
     const court = document.getElementById("courtModal");
-    if (court.classList.contains("show")) { court.addEventListener('hidden.bs.modal', show, { once: true }); bootstrap.Modal.getOrCreateInstance(court).hide(); } else { show(); }
+    queueLeaderWindow(show);
+    if (court.classList.contains("show")) { bootstrap.Modal.getOrCreateInstance(court).hide(); }
     return true;
 });
 
@@ -1023,7 +1024,7 @@ function applyPlanetEaterCrisis(dice, gone = []) {
     const name = preludeResourceNames[resource];
     // Outrage discards that type's Guild cards (slots.js provokeOutrage): name them
     const lost = players.map(player => ({ player: player, cards: getPlayerGuildCards(player).filter(card => card != null && card.resource == resource && !card.keepOnOutrage) })).filter(item => item.cards.length > 0);
-    players.forEach(player => provokeOutrage(player, resource));
+    players.forEach(player => provokeOutrage(player, resource, { card: "Planet-Eater Loose" }));
     const destroyed = getBuildings(id).slice().map(building => {
         removeBuilding(id, building.owner, building.kind);
         return (typeof building.owner == "number" ? "Player " + building.owner + "'s " : "a Free ") + building.kind;
