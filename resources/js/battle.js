@@ -555,7 +555,7 @@ function battleStep(field, change) {
     // lose them all once it has rolled
     // Before the battle it needs at least one attacking ship, fresh or damaged
     // Imperial ships attacking can be the only ships (Imperial Officers, #238)
-    const minimum = (field == "ships" && battle.start == null && !(battle.attackerDamaged > 0) && getImperialAttacking() == 0) ? 1 : 0;
+    const minimum = (field == "ships" && battle.start == null && !(battle.attackerDamaged > 0) && getImperialAttacking() == 0 && getFlagshipDice() == 0) ? 1 : 0;
     // Each fresh count and its damaged one (#195)
     const pairs = { ships: "attackerDamaged", fresh: "damaged", freshBuildings: "damagedBuildings", impAttFresh: "impAttDamaged", impDefFresh: "impDefDamaged", judgeFresh: "judgeDamaged" };
     const damagedOf = pairs[field];
@@ -755,6 +755,11 @@ function isBuildingRaidAllowed(hasBuildings) {
         return hasBuildings || flagship != null;
     }
     return hasBuildings || battle.noBuildings;
+}
+
+function hasAttackersLeft() {
+    // Ships to roll dice with, or its Flagship's starports
+    return getAttackingShipsLeft() + getFlagshipDice() > 0;
 }
 
 function getFlagshipDice() {
@@ -1020,12 +1025,12 @@ function clearBattleDecision() {
         : (battle.start == null
             ? "Set up the battle, then choose the dice."
             // Damaged ships roll dice too (rulebook p.14)
-            : (getAttackingShipsLeft() == 0
+            : (!hasAttackersLeft()
                 ? "It has no ships left. Done battling updates the values."
                 : "To attack again, choose the dice. Otherwise, Done battling updates the values."));
     document.getElementById("battleAdvice").innerHTML = "<div class=\"text-muted\">" + advice + "</div>";
     document.getElementById("chooseBattleDice").innerHTML = isHuman ? "Start battle" : "Choose dice";
-    showHideElement([document.getElementById("chooseBattleDice")], !(battle.start != null && (isHuman || getAttackingShipsLeft() == 0)));
+    showHideElement([document.getElementById("chooseBattleDice")], !(battle.start != null && (isHuman || !hasAttackersLeft())));
     showHideElement([document.getElementById("battleDone")], battle.start != null);
 }
 

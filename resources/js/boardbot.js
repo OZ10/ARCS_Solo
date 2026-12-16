@@ -22,7 +22,31 @@ function hasRivalPlayerPieces(id, player) {
     // Other players' ships and buildings (Free ones too), and the Empire's ships for an Outlaw. Not
     // Blight: a planet with Blight is open space to build on (#259, the user)
     return getRivalShipCount(id, player.number) > 0 || getBuildings(id).some(building => building.owner != player.number)
-        || (isOutlawNumber(player.number) && hasImperialShips(id));
+        || (isOutlawNumber(player.number) && hasImperialShips(id))
+        // A campaign's Flagship is a ship too
+        || players.some(other => other !== player && hasFlagshipAt(id, other.number));
+}
+
+// A campaign's Flagships in battles (campaign rulebook pp.23-25). Without one, these change nothing
+
+function getFlagshipDiceAt(player, id) {
+    // The dice its Flagship adds attacking here: 1 for each fresh starport on its board
+    return player != null && player.flagship != null && typeof getFlagshipFreshStarports == "function" && hasFlagshipAt(id, player.number) ? getFlagshipFreshStarports(player) : 0;
+}
+
+function getFlagshipInterceptsAt(player, id) {
+    // The hits its Flagship deals on an intercept, defending here: only with a Defense Array
+    return getFlagshipDiceAt(player, id) > 0 && player.flagship.slots.defense.upgrade != null ? getFlagshipDiceAt(player, id) : 0;
+}
+
+function getAttackSystems(player) {
+    // Where it can attack from: systems with its ships, or its Flagship alone with dice to roll
+    return getSystemIds().filter(id => { const ships = getShips(id, player.number); return ships.fresh + ships.damaged + getFlagshipDiceAt(player, id) > 0; });
+}
+
+function hasTargetsIn(id, rival) {
+    // Something of this Rival's to battle here: ships, buildings, or their Flagship's Upgrades and Armor
+    return hasShipsOrBuildings(id, rival.number) || isFlagshipTarget(id, rival);
 }
 
 // The campaign's own targets on the board (#85 stage 7b): the Free States, the Blight and the Empire
@@ -108,7 +132,7 @@ function getMoveKind(why) {
     if (/Rival's city/i.test(text)) { return "tax"; }
     if (/guard its city/i.test(text)) { return "guard"; }
     if (/heading out/i.test(text)) { return "expand"; }
-    if (/build/i.test(text)) { return "build"; }
+    if (/build|out to open space/i.test(text)) { return "build"; }
     return "other";
 }
 
@@ -236,9 +260,10 @@ function getExposedBuildings(player, rival) {
     // In a campaign, not where it can't battle them (the Truce Law), nor a Regent's with Imperial ships
     // there against an Outlaw: they defend it (the user, 2026-11-27)
     const guarded = id => campaignMode && getSystem(id).imperial != null && hasImperialShips(id) && isOutlawNumber(player.number) && isRegentNumber(rival.number);
-    return getSystemIds().filter(id => getBuildings(id, rival.number).length > 0 && getShips(id, rival.number).fresh + getShips(id, rival.number).damaged == 0
+    // A Flagship on its own too, unless it intercepts (a Defense Array)
+    return getSystemIds().filter(id => hasTargetsIn(id, rival) && getShips(id, rival.number).fresh + getShips(id, rival.number).damaged == 0 && getFlagshipInterceptsAt(rival, id) == 0
         && canBattleIn(id, player.number, rival.number) && !guarded(id)
-        && (getShips(id, player.number).fresh > 0 || getOfficersImperial(player, id, true) > 0 || getMoveSources(player, id).length > 0));
+        && (getShips(id, player.number).fresh > 0 || getFlagshipDiceAt(player, id) > 0 || getOfficersImperial(player, id, true) > 0 || getMoveSources(player, id).length > 0));
 }
 
 // Battles worth fighting (#198): one die per attacking ship, fresh or damaged (rulebook p.14)
@@ -255,7 +280,9 @@ function getOfficersImperial(player, id, freshOnly = false) {
 function getBattleOdds(player, rival, id, extra = 0) {
     // { mine, theirs, theirFresh }: its ships there (plus extra moving in) against the Rival's
     const ships = getShips(id, player.number), theirs = getShips(id, rival.number);
-    const odds = { mine: ships.fresh + ships.damaged + extra, theirs: theirs.fresh + theirs.damaged, theirFresh: theirs.fresh };
+    // A Flagship of its own there adds dice, and one of theirs with a Defense Array hits back
+    const intercepts = getFlagshipInterceptsAt(rival, id);
+    const odds = { mine: ships.fresh + ships.damaged + getFlagshipDiceAt(player, id) + extra, theirs: theirs.fresh + theirs.damaged + intercepts, theirFresh: theirs.fresh + intercepts };
     // In a campaign, Imperial ships there take a side (the user, 2026-11-27): they defend a Regent
     // against an Outlaw, and join a Regent's attack on an Outlaw, 1 for each of its own ships. All
     // of them with Imperial Officers (#296)
@@ -293,7 +320,8 @@ function getUsefulRivalBattle(player) {
         const held = canRaidSomewhere(player, rival) ? chased.find(resource => rival[resource + "Value"] + getStealableIconCount(rival, resource) > 0) : null;
         if (held != null) { return { rival: rival, reason: "Player " + rival.number + " holds " + preludeResourceNames[held] + ", which it's chasing" }; }
         if (rival === leader) { return { rival: rival, reason: "to slow the leader, Player " + rival.number }; }
-        if (getExposedBuildings(player, rival).length > 0) { return { rival: rival, reason: "Player " + rival.number + "'s building in reach has no ships guarding it" }; }
+        const exposed = getExposedBuildings(player, rival);
+        if (exposed.length > 0) { return { rival: rival, reason: "Player " + rival.number + "'s " + (exposed.some(id => getBuildings(id, rival.number).length > 0) ? "building" : "Flagship") + " in reach has no ships guarding it" }; }
         if (getLoyalCities(player, rival).length > 0) { return { rival: rival, reason: "Player " + rival.number + "'s city it can destroy for little Outrage" }; }
         if (steer != null && (steer.add || 0) > 0) { return { rival: rival, reason: steer.reason || "for its Fate" }; }
     }
@@ -325,9 +353,9 @@ function canRaidSomewhere(player, rival) {
     // A system it could battle them in this turn where raid dice work: its ships there, or able to move in
     if (rival == null || typeof rival.number != "number") { return false; }
     return getSystemIds().some(id => canRaidIn(id, rival, player)
-        && (getShips(id, rival.number).fresh + getShips(id, rival.number).damaged > 0 || getBuildings(id, rival.number).length > 0)
+        && hasTargetsIn(id, rival)
         && canBattleIn(id, player.number, rival.number)
-        && (getShips(id, player.number).fresh > 0 || getOfficersImperial(player, id, true) > 0 || getMoveSources(player, id).length > 0));
+        && (getShips(id, player.number).fresh > 0 || getFlagshipDiceAt(player, id) > 0 || getOfficersImperial(player, id, true) > 0 || getMoveSources(player, id).length > 0));
 }
 
 function wantsToRaid(player, rival) {
@@ -354,8 +382,8 @@ function canFightNow(player, rival) {
     return getSystemIds().some(id => {
         const mine = getShips(id, player.number);
         // Imperial Officers: the Imperial ships there are enough (#296)
-        if (mine.fresh + mine.damaged + getOfficersImperial(player, id) == 0) { return false; }
-        if (!(getShips(id, rival.number).fresh + getShips(id, rival.number).damaged > 0 || getBuildings(id, rival.number).length > 0)) { return false; }
+        if (mine.fresh + mine.damaged + getFlagshipDiceAt(player, id) + getOfficersImperial(player, id) == 0) { return false; }
+        if (!hasTargetsIn(id, rival)) { return false; }
         if (!canBattleIn(id, player.number, rival.number)) { return false; }
         return isFavourableBattle(getBattleOdds(player, rival, id));
     });
@@ -364,17 +392,18 @@ function canFightNow(player, rival) {
 function hasFavourableBattle(player, rival, canMoveOverride = null) {
     // Somewhere it can battle this Rival at good odds: where its ships are, or with its biggest
     // fleet moved in first when it can Move (canMoveOverride: whether it can, if already known)
-    const hasPieces = id => (getShips(id, rival.number).fresh + getShips(id, rival.number).damaged > 0 || getBuildings(id, rival.number).length > 0)
+    const hasPieces = id => hasTargetsIn(id, rival)
         // The campaign's Truce Law, where that branch has it
         && canBattleIn(id, player.number, rival.number);
     const canMoveFirst = canMoveOverride != null ? canMoveOverride : getBotPlay(player) != null ? canBotTakeAction(player, "move")
         : getFleetMove(player) != null || getBotCards(player).some(card => card.actions.includes("move"));
     return getSystemIds().filter(hasPieces).some(id => {
-        if (isFavourableBattle(getBattleOdds(player, rival, id))) { return getShips(id, player.number).fresh + getShips(id, player.number).damaged + getOfficersImperial(player, id) > 0; }
+        if (isFavourableBattle(getBattleOdds(player, rival, id))) { return getShips(id, player.number).fresh + getShips(id, player.number).damaged + getFlagshipDiceAt(player, id) + getOfficersImperial(player, id) > 0; }
         if (!canMoveFirst) { return false; }
         // A Regent's fleet brings Imperial ships against an Outlaw: 1 for each of its own (#259)
         const withImperial = from => { const own = getShips(from, player.number).fresh; const imperial = campaignMode && isRegentNumber(player.number) && isOutlawNumber(rival.number) && canTakeImperial(from, player.number) ? Math.min(getImperial(from).fresh, own) : 0; return own + imperial; };
-        const fleet = Math.max(0, ...getMoveSources(player, id).map(withImperial));
+        // Its Flagship goes with them, and its dice
+        const fleet = Math.max(0, ...getMoveSources(player, id).map(from => withImperial(from) + getFlagshipDiceAt(player, from)));
         return fleet > 0 && isFavourableBattle(getBattleOdds(player, rival, id, fleet));
     });
 }
@@ -386,7 +415,7 @@ function hasRepeatableBattle(player) {
         if (rival === player) { return false; }
         if (!canBattleIn(id, player.number, rival.number)) { return false; }
         const odds = getBattleOdds(player, rival, id);
-        return odds.mine > 0 && isFavourableBattle(odds) && odds.theirs + getBuildings(id, rival.number).length >= 2;
+        return odds.mine > 0 && isFavourableBattle(odds) && odds.theirs + getBuildings(id, rival.number).length + (isFlagshipTarget(id, rival) ? getFlagshipPieces(rival).length : 0) >= 2;
     }));
 }
 
@@ -494,10 +523,11 @@ function getHomeGate(player) {
 function canReachRival(player, rival) {
     // Its fresh ships already with the Rival's pieces, or one Move away (if it can Move)
     // Not where the Truce Law shields a Rival Regent (#85, #180)
-    const hasPieces = id => (getShips(id, rival.number).fresh + getShips(id, rival.number).damaged > 0 || getBuildings(id, rival.number).length > 0) && canBattleIn(id, player.number, rival.number);
+    const hasPieces = id => hasTargetsIn(id, rival) && canBattleIn(id, player.number, rival.number);
     // Once its card is played, only that card (and its prelude) can Move it, not the rest of its hand (#188)
     const canMoveFirst = getBotPlay(player) != null ? canBotTakeAction(player, "move")
         : getFleetMove(player) != null || getBotCards(player).some(card => card.actions.includes("move"));
+    if (getAttackSystems(player).some(id => getFlagshipDiceAt(player, id) > 0 && hasPieces(id))) { return true; }
     return getSystemsWithShips(player.number).some(from => getShips(from, player.number).fresh > 0
         && (hasPieces(from) || (canMoveFirst && getMoveDestinationsWithImperial(from, player.number).some(hasPieces))));
 }
@@ -520,17 +550,18 @@ function getBoardFleet(player, canMoveFirst) {
         const moving = from != to && canTakeImperial(from, n) ? Math.min(getImperial(from).fresh, fresh) : 0;
         return there + moving;
     };
-    getSystemsWithShips(n).forEach(from => {
-        const fresh = getShips(from, n).fresh;
-        if (fresh == 0) { return; }
+    getAttackSystems(player).forEach(from => {
+        // Its Flagship's dice count, there or going with them
+        const fresh = getShips(from, n).fresh, dice = getFlagshipDiceAt(player, from);
+        if (fresh + dice == 0) { return; }
         if (hasRivalPieces(from, player)) {
-            const size = fresh + imperial(from, from, fresh);
+            const size = fresh + dice + imperial(from, from, fresh);
             if (size > best.size) { best = { size: size, from: from, to: from }; }
             return;
         }
-        if (canMoveFirst) {
+        if (canMoveFirst && fresh > 0) {
             getMoveDestinationsWithImperial(from, n).filter(id => hasRivalPieces(id, player)).forEach(to => {
-                const size = fresh + imperial(from, to, fresh);
+                const size = fresh + dice + imperial(from, to, fresh);
                 if (size > best.size) { best = { size: size, from: from, to: to }; }
             });
         }
@@ -691,11 +722,12 @@ function getBattleSystem(player, targetNumber) {
     const raid = rival != null && wantsToRaid(player, rival);
     // Imperial Officers: with the Imperial ships there too, even alone (#296)
     const imperial = id => rival != null && isOutlawNumber(targetNumber) ? getOfficersImperial(player, id) : 0;
-    const edge = id => getShips(id, player.number).fresh + getShips(id, player.number).damaged + imperial(id) - getShips(id, targetNumber).fresh - getShips(id, targetNumber).damaged
+    const edge = id => getShips(id, player.number).fresh + getShips(id, player.number).damaged + getFlagshipDiceAt(player, id) - getFlagshipInterceptsAt(rival, id) + imperial(id) - getShips(id, targetNumber).fresh - getShips(id, targetNumber).damaged
         + (getShips(id, targetNumber).fresh == 0 && getShips(id, targetNumber).damaged > 0 ? 2 : 0)
-        + (getBuildings(id, targetNumber).length > 0 && getShips(id, targetNumber).fresh + getShips(id, targetNumber).damaged == 0 ? exposedBuildingBonus : 0)
+        + ((getBuildings(id, targetNumber).length > 0 || isFlagshipTarget(id, rival)) && getShips(id, targetNumber).fresh + getShips(id, targetNumber).damaged == 0 ? exposedBuildingBonus : 0)
         + (raid && canRaidIn(id, rival) ? raidSystemBonus : 0);
-    return getSystemIds().filter(id => (getShips(id, player.number).fresh > 0 || imperial(id) > 0) && (getShips(id, targetNumber).fresh + getShips(id, targetNumber).damaged > 0 || getBuildings(id, targetNumber).length > 0)
+    if (rival == null) { return null; }
+    return getSystemIds().filter(id => (getShips(id, player.number).fresh > 0 || getFlagshipDiceAt(player, id) > 0 || imperial(id) > 0) && hasTargetsIn(id, rival)
         && canBattleIn(id, player.number, targetNumber))
         .sort((a, b) => edge(b) - edge(a))[0] || null;
 }
@@ -703,7 +735,16 @@ function getBattleSystem(player, targetNumber) {
 function chooseBoardMove(player, battleTarget, wantsCity, avoid = []) {
     // No more ships than its Leader lets it move at a time (Rebel, Disorganized: leaderrules.js)
     const where = chooseBoardMoveAny(player, battleTarget, wantsCity, avoid);
-    return where == null ? null : addDamagedShips(player, { ...where, count: Math.min(where.count, getLeaderMoveLimit(player)) });
+    return where == null ? null : keepFlagshipBack(player, addDamagedShips(player, { ...where, count: Math.min(where.count, getLeaderMoveLimit(player)) }));
+}
+
+function keepFlagshipBack(player, where) {
+    // Its Flagship normally goes with its ships. It stays where it has something to build (or tax from a
+    // gate), unless they go to battle or to shelter, or leave it alone where a Rival fleet could come
+    if (where == null || where.from == null || where.flagshipMove || where.noFlagship || where.breakGate != null || typeof isFlagshipSettled != "function" || !hasFlagshipAt(where.from, player.number)) { return where; }
+    if (["battle", "shelter"].includes(getMoveKind(where.why)) || !isFlagshipSettled(player)) { return where; }
+    const left = getShips(where.from, player.number).fresh - where.count;
+    return left > 0 || !(getRivalReach(player)[where.from] > 0) ? { ...where, noFlagship: true } : where;
 }
 
 function addDamagedShips(player, where) {
@@ -795,7 +836,7 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
     if (battleTarget != null) {
         // To the battle target's pieces, with its biggest fleet that can get there, unless it's
         // already with them
-        const theirs = id => getShips(id, battleTarget).fresh + getShips(id, battleTarget).damaged > 0 || getBuildings(id, battleTarget).length > 0;
+        const theirs = id => typeof battleTarget == "number" && hasTargetsIn(id, getPlayer(battleTarget));
         if (getBattleSystem(player, battleTarget) == null) {
             // Not ships held where they are for a reason (#287): a battle outranks most
             const options = getSystemsWithShips(player.number).filter(from => getMovableFresh(player, from) > 0 && !isSettledSpot(player, from))
@@ -889,7 +930,9 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
         const doneHere = from != null && getBotPreludeSpent(player).some(offer => offer.where != null && offer.where.system == from && typeof isFateBoardStep == "function" && isFateBoardStep(offer.where));
         if (from != null && (doneHere || !fateMove.test(from))) {
             const options = getMoveDestinationsWithImperial(from, player.number).filter(id => ok(id) && !isFleetReturn(player, from, id));
-            let to = options.find(id => fateMove.test(id)), why = fateMove.why;
+            // Of those, where it can also build its best Upgrade or Armor (campaign/flagships.js)
+            const rank = id => { const at = typeof getFlagshipBuildRank == "function" ? getFlagshipBuildRank(player, id) : -1; return at < 0 ? 99 : at; };
+            let to = options.filter(id => fateMove.test(id)).sort((a, b) => rank(a) - rank(b))[0], why = fateMove.why;
             if (to == null && typeof getSystemDistance == "function") {
                 // None in reach: a step towards the nearest, so it isn't stuck where it is
                 const goals = getSystemIds().filter(id => id != from && fateMove.test(id));
@@ -898,7 +941,7 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
                 to = options.filter(id => distance(id) < now).sort((a, b) => distance(a) - distance(b))[0] || null;
                 why = fateMove.why + " (on its way there)";
             }
-            if (to != null) { return { from: from, to: to, count: Math.min(getShips(from, player.number).fresh, 1), why: why }; }
+            if (to != null) { return { from: from, to: to, count: Math.min(getShips(from, player.number).fresh, 1), why: why, flagshipMove: true }; }
         }
     } else if (fateMove != null && fateMove.from != null) {
         // From where its Fate's token is, such as a Witness
@@ -935,8 +978,17 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
             if (found != null && found.count > 0 && controlsAfter(id, found)) { return { ...found, why: "to a Rival's city" }; }
         }
     }
+    // Its Flagship to a planet for its next Upgrade or Armor, or to a gate for its Control Array, with
+    // the ships there (campaign/flagships.js). A Fate that sends its Flagship places comes first
+    if (typeof getFlagshipBuildMove == "function" && !(fateMove != null && fateMove.flagship)) {
+        const from = getFlagshipSystem(player);
+        const where = from == null ? null : getFlagshipBuildMove(player, ok, canTake(from));
+        if (where != null) { return where; }
+    }
+    // With a Flagship, its cities don't go in the map's slots (campaign rulebook p.22)
+    const mapSlots = !(typeof hasFlagship == "function" && hasFlagship(player));
     if (wantsCity != null) {
-        const planet = getSystemIds().find(id => ok(id) && isPlanet(id) && getPlanetResource(id) == wantsCity && getEmptySlotCount(id) > 0 && !isControlledByOther(id, player.number) && getMoveSources(player, id).length > 0);
+        const planet = getSystemIds().find(id => mapSlots && ok(id) && isPlanet(id) && getPlanetResource(id) == wantsCity && getEmptySlotCount(id) > 0 && !isControlledByOther(id, player.number) && getMoveSources(player, id).length > 0);
         // Or a gate it may build a city on (Gate Stations) that counts as that type, where it has no
         // piece yet: first when it gives more types it has no city of than the planet would
         const newTypes = id => getGateCityTypes(id).filter(resource => !hasCityOfType(player, resource));
@@ -999,10 +1051,12 @@ function getExpansionMove(player, ok, move) {
     const targets = getExpansionTargets(player).filter(ok);
     if (targets.length == 0) { return null; }
     const name = id => getSystemName(id) + (hasBlight(id) ? " (with Blight)" : "");
+    // With a Flagship it can't build in the map's slots: it goes there to hold it
+    const flagship = typeof hasFlagship == "function" && hasFlagship(player), purpose = flagship ? ", to hold it" : ", to build there";
     // One Move away, with enough ships (any, without Blight, as the base game always did)
     for (const id of targets) {
         const found = move(id, getExpansionNeed(id), null, "build");
-        if (found != null && found.count >= (hasBlight(id) ? getExpansionNeed(id) : 1)) { return { ...found, why: "out to open space at " + name(id) + ", to build there" }; }
+        if (found != null && found.count >= (hasBlight(id) ? getExpansionNeed(id) : 1)) { return { ...found, why: "out to open space at " + name(id) + purpose }; }
     }
     // Two Moves away, in a campaign (the base game is as it was): the first, to a system it can reach
     // it from next turn, with the ships it needs there. Its biggest groups first, never from a spot
@@ -1015,7 +1069,7 @@ function getExpansionMove(player, ok, move) {
             const mid = getMoveDestinationsWithImperial(from, n).find(step => step != id && ok(step) && getMoveDestinations(step, n).includes(id));
             if (mid == null) { continue; }
             const found = move(mid, need, null, "expand");
-            if (found != null && found.from == from && found.count >= need) { return { ...found, why: "heading out to open space at " + name(id) + ", to build there next turn" }; }
+            if (found != null && found.from == from && found.count >= need) { return { ...found, why: "heading out to open space at " + name(id) + (flagship ? purpose : purpose + " next turn") }; }
         }
     }
     return null;
@@ -1027,6 +1081,8 @@ function isSettledSpot(player, id) {
     const ships = getShips(id, player.number);
     // Ships holding a gate that stops Rival Catapults to its buildings stay while that's so (the user)
     if (isGate(id)) { return getController(id) == player.number && getGateHoldValue(player, id).count > 0; }
+    // With a Flagship it can't build in the map's slots, so it has nothing to wait for (campaign rulebook p.22)
+    if (typeof hasFlagship == "function" && hasFlagship(player)) { return false; }
     // The base game, as it was
     if (!campaignMode) { return isPlanet(id) && getEmptySlotCount(id) > 0 && !hasRivalPieces(id, player) && ships.fresh + ships.damaged > 0 && ships.fresh + ships.damaged <= 2; }
     // A campaign: ships sent out to open space (#259) stay until they've built there, as many as it sent
@@ -1039,7 +1095,7 @@ function getSettlerCount(player, id) {
     // to build there, as many as it would send (#281: 3 ships at 2h, one more than it needed, all went
     // on to the next open planet each turn and never built). 0 anywhere else
     // A Free building there doesn't stop it building in the empty slot
-    if (!campaignMode || !isPlanet(id) || getEmptySlotCount(id) == 0 || getRivalShipCount(id, player.number) > 0 || isControlledByOther(id, player.number) || getBuildings(id, player.number).length > 0) { return 0; }
+    if (!campaignMode || (typeof hasFlagship == "function" && hasFlagship(player)) || !isPlanet(id) || getEmptySlotCount(id) == 0 || getRivalShipCount(id, player.number) > 0 || isControlledByOther(id, player.number) || getBuildings(id, player.number).length > 0) { return 0; }
     return Math.min(getShips(id, player.number).fresh, getExpansionNeed(id));
 }
 
@@ -1887,7 +1943,7 @@ function rethinkBotBattles(player) {
     const before = JSON.stringify(player.turnPlan);
     const isSpecial = target => typeof target != "number";
     const specialGone = { blight: "no Blight is left", empire: "no Imperial ships are left", free: "no Free buildings are left" };
-    const hasPieces = (id, number) => isSpecial(number) ? isSpecialTargetIn(id, { kind: number }) : getShips(id, number).fresh + getShips(id, number).damaged > 0 || getBuildings(id, number).length > 0;
+    const hasPieces = (id, number) => isSpecial(number) ? isSpecialTargetIn(id, { kind: number }) : hasTargetsIn(id, getPlayer(number));
     // Its own ships there, or Imperial ships alone with Imperial Officers
     const canStillFight = (id, number) => getBattlePlacesFor(player, isSpecial(number) ? { campaignDefender: number } : getPlayer(number)).includes(id) && (isSpecial(number) || canBattleIn(id, player.number, number));
     // Where its ships already are, at good odds

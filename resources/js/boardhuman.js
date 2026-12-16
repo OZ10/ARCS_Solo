@@ -90,7 +90,7 @@ function getHumanActionNote(player, type) {
             const campaignOn = typeof isSpecialTargetIn == "function" && typeof campaign != "undefined" && campaign != null;
             const places = getHumanBattlePlaces(player).map(place => ({ system: place.system, who: place.rivals.map(rival => "Player " + rival) }));
             if (campaignOn) {
-                getSystemsWithShips(number).forEach(id => {
+                getAttackSystems(player).forEach(id => {
                     const found = Object.keys(kinds).filter(kind => (kind != "empire" || !isRegent(player)) && isSpecialTargetIn(id, { kind: kind })).map(kind => kinds[kind]);
                     if (found.length == 0) { return; }
                     const place = places.find(item => item.system == id);
@@ -181,7 +181,7 @@ function isHumanActionPossible(player, type) {
             if (getHumanBattlePlaces(player).length > 0) { return true; }
             // In a campaign: the Blight, the Empire or the Free States where its ships are
             return typeof isSpecialTargetIn == "function" && typeof campaign != "undefined" && campaign != null
-                && getSystemsWithShips(n).some(id => ["blight", "empire", "free"].some(kind => (kind != "empire" || !isRegent(player)) && isSpecialTargetIn(id, { kind: kind })));
+                && getAttackSystems(player).some(id => ["blight", "empire", "free"].some(kind => (kind != "empire" || !isRegent(player)) && isSpecialTargetIn(id, { kind: kind })));
         }
         case "build": return getHumanBuildOptions(player).length > 0;
         case "repair": return getHumanRepairOptions(player).length > 0;
@@ -293,8 +293,8 @@ function undoBoardAction(index) {
 // What the board allows
 
 function getHumanBattlePlaces(player) {
-    // Systems with its ships and a Rival's pieces: [{ system, rivals }]
-    return getSystemsWithShips(player.number).map(id => ({ system: id, rivals: players.filter(other => other.number != player.number && hasShipsOrBuildings(id, other.number) && canHarmIn(id, player.number, other.number)).map(other => other.number) }))
+    // Systems with its ships (or its Flagship) and a Rival's pieces: [{ system, rivals }]
+    return getAttackSystems(player).map(id => ({ system: id, rivals: players.filter(other => other.number != player.number && hasTargetsIn(id, other) && canHarmIn(id, player.number, other.number)).map(other => other.number) }))
         .filter(place => place.rivals.length > 0);
 }
 
@@ -1081,11 +1081,11 @@ function getBattlePlacesFor(attacker, defender) {
     // the Blight and the Free States too, never the Empire (#296)
     if (defender.campaignDefender != null) {
         const imperial = defender.campaignDefender == "empire" ? [] : imperialOnly;
-        return [...new Set(getSystemsWithShips(attacker.number).concat(imperial))].filter(id => isSpecialTargetIn(id, { kind: defender.campaignDefender }));
+        return [...new Set(getAttackSystems(attacker).concat(imperial))].filter(id => isSpecialTargetIn(id, { kind: defender.campaignDefender }));
     }
     if (typeof defender.number != "number") { return []; }
     // Not where the Truce Law shields a Rival Regent
-    return [...new Set(getSystemsWithShips(attacker.number).concat(imperialOnly))].filter(id => (hasShipsOrBuildings(id, defender.number) || isFlagshipTarget(id, defender)) && canHarmIn(id, attacker.number, defender.number));
+    return [...new Set(getAttackSystems(attacker).concat(imperialOnly))].filter(id => hasTargetsIn(id, defender) && canHarmIn(id, attacker.number, defender.number));
 }
 
 function showBattleSystems() {
@@ -1133,7 +1133,8 @@ function fillBattleFromSystem(system) {
     // Fresh and damaged attacking ships both roll dice (rulebook p.14): no phantom fresh ship
     // Imperial Officers attacking with Imperial ships alone: none of its own (#238)
     const imperialAlone = mine.fresh + mine.damaged == 0 && getImperialSides().attack && hasImperialOfficers(attacker.number);
-    battle.ships = mine.fresh + mine.damaged > 0 || imperialAlone ? mine.fresh : 1;
+    // Nor a campaign's Flagship attacking alone
+    battle.ships = mine.fresh + mine.damaged > 0 || imperialAlone || getFlagshipDice() > 0 ? mine.fresh : 1;
     battle.fresh = ships.fresh;
     battle.damaged = ships.damaged;
     // Imperial ships there join a Regent (#238): a defender must use them all, and an attacker

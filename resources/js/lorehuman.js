@@ -51,7 +51,7 @@ function getHumanLorePlaces(player, kind) {
         }
         case "guide": {
             // Between a system with its fresh starport and one next to it, either way, anyone's ships
-            const ports = [...new Set(getBoardBuildings(n, "starport").filter(port => !port.damaged).map(port => port.system))];
+            const ports = getFreshPortSystems(player);
             const owners = id => players.filter(other => shipsOf(id, other.number) > 0);
             return ports.flatMap(port => getAdjacent(port).flatMap(next => owners(port).map(owner => ({ from: port, to: next, owner: owner }))
                 .concat(owners(next).map(owner => ({ from: next, to: port, owner: owner })))))
@@ -62,9 +62,9 @@ function getHumanLorePlaces(player, kind) {
             return getSystemIds().filter(id => getShips(id, n).fresh > 0).flatMap(id => rivals.filter(rival => shipsOf(id, rival.number) > 0)
                 .map(rival => ({ where: { kind: "martyr", system: id, rival: rival.number }, label: getSystemName(id), sub: "Destroy 1 of Player " + rival.number + "'s ships there, as a Trophy" })));
         case "rifles":
-            return getSystemIds().filter(id => getShips(id, n).fresh > 0).flatMap(from => getAdjacent(from).flatMap(at => rivals.filter(rival => shipsOf(at, rival.number) > 0 || getBuildings(at, rival.number).length > 0)
-                .map(rival => ({ where: { kind: "rifles", from: from, at: at, rival: rival.number, dice: getShips(from, n).fresh }, label: getSystemShortName(from) + " &rarr; " + getSystemShortName(at),
-                    sub: getShips(from, n).fresh + " skirmish " + (getShips(from, n).fresh == 1 ? "die" : "dice") + " at Player " + rival.number }))));
+            return getSystemIds().filter(id => getRifleDice(player, id) > 0).flatMap(from => getAdjacent(from).flatMap(at => rivals.filter(rival => shipsOf(at, rival.number) > 0 || getBuildings(at, rival.number).length > 0)
+                .map(rival => ({ where: { kind: "rifles", from: from, at: at, rival: rival.number, dice: getRifleDice(player, from) }, label: getSystemShortName(from) + " &rarr; " + getSystemShortName(at),
+                    sub: getRifleDice(player, from) + " skirmish " + (getRifleDice(player, from) == 1 ? "die" : "dice") + " at Player " + rival.number }))));
         default:
             return [];
     }

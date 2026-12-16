@@ -135,6 +135,65 @@ function chooseBotFlagshipBuild(player) {
         text: "a " + kind + " as its " + name + " " + (part == "armor" ? "Armor" : "Upgrade") };
 }
 
+// Where a bot takes its Flagship: to the planet its best Upgrade or Armor needs, or to a gate to tax with
+// its Control Array. It stays while it has something to do where it is
+
+function getFlagshipBuildRank(player, id) {
+    // The best Upgrade or Armor it could build there, as its place in flagshipBuildOrder, or -1. Not the
+    // Hull: any planet does for that
+    if (!hasFlagship(player) || !isPlanet(id) || !["city", "starport"].some(kind => hasBuildingLeft(player, kind))) { return -1; }
+    const type = getPlanetResource(id);
+    return flagshipBuildOrder.findIndex(([key, part]) => {
+        const slots = player.flagship.slots[key];
+        return key != "hull" && slots[part] == null && flagshipSlots.find(slot => slot.key == key)[part] == type
+            && (part != "armor" || (slots.upgrade != null && !slots.upgrade.damaged));
+    });
+}
+
+function getControlArrayGain(player, gate) {
+    // Cities its Control Array would let it tax from this gate, of types it needs, holding a card that
+    // Taxes. Not those it can tax anyway, nor a Rival Regent's under the Truce Law
+    if (!hasFlagship(player) || player.flagship.slots.control.upgrade == null || !isGate(gate) || gate == twistedPassageId) { return 0; }
+    if (!getBotCards(player).some(card => card.actions.includes("tax")) && !(getBotPlay(player) != null && canBotTakeAction(player, "tax"))) { return 0; }
+    const already = new Set(getTaxableCities(player.number).filter(city => !city.controlArray).map(city => city.system + ":" + city.owner));
+    return getSystemIds().filter(id => getCluster(id) == getCluster(gate)).flatMap(id => getBuildings(id, null, "city").filter(city => !already.has(id + ":" + city.owner)
+        && (typeof city.owner != "number" || canHarmIn(id, player.number, city.owner))
+        && getCityTypes(id).some(resource => getResourceNeed(player, resource) > 0 && getResourceSupply(resource) > 0))).length;
+}
+
+function isFlagshipSettled(player) {
+    // It has something to build where it is, or cities to tax from its gate
+    const here = getFlagshipSystem(player);
+    return here != null && (getControlArrayGain(player, here) > 0 || (getFlagshipBuildRank(player, here) >= 0 && !isControlledByOther(here, player.number)));
+}
+
+function getFlagshipBuildMove(player, ok, escort, options = null) {
+    // { from, to, count, why, flagshipMove }, or null. escort: the fresh ships that can go with it.
+    // options: where it can go, if not one normal Move
+    const n = player.number, from = getFlagshipSystem(player);
+    if (from == null || isFlagshipSettled(player)) { return null; }
+    const reach = getRivalReach(player);
+    // Never where a Rival controls (its pieces would be placed damaged), nor where a bigger Rival fleet
+    // could come for it
+    const open = id => id != from && !isControlledByOther(id, n) && (reach[id] || 0) <= escort + getShips(id, n).fresh + getFlagshipFreshStarports(player) + 1;
+    const reachable = (options || getMoveDestinationsWithImperial(from, n)).filter(id => ok(id) && open(id) && !isFleetReturn(player, from, id));
+    const go = (to, why) => ({ from: from, to: to, count: escort, why: why, flagshipMove: true });
+    const gates = reachable.map(id => ({ id: id, gain: getControlArrayGain(player, id) })).filter(item => item.gain > 0).sort((a, b) => b.gain - a.gain);
+    if (gates.length > 0) { return go(gates[0].id, "to tax from its gate with its Control Array: " + gates[0].gain + (gates[0].gain == 1 ? " city" : " cities") + " it needs"); }
+    const what = id => { const [key, part] = flagshipBuildOrder[getFlagshipBuildRank(player, id)]; return "its " + flagshipSlots.find(slot => slot.key == key).name + " " + (part == "armor" ? "Armor" : "Upgrade"); };
+    const planets = reachable.map(id => ({ id: id, rank: getFlagshipBuildRank(player, id) })).filter(item => item.rank >= 0)
+        .sort((a, b) => a.rank - b.rank || (reach[a.id] || 0) - (reach[b.id] || 0));
+    if (planets.length > 0) { return go(planets[0].id, "to build " + what(planets[0].id) + " there, on a " + preludeResourceNames[getPlanetResource(planets[0].id)] + " planet"); }
+    // None in reach: a step towards the nearest
+    const goals = getSystemIds().filter(id => id != from && getFlagshipBuildRank(player, id) >= 0 && !isControlledByOther(id, n));
+    if (goals.length == 0) { return null; }
+    const distance = id => Math.min(...goals.map(goal => getSystemDistance(id, goal)));
+    const step = reachable.filter(id => distance(id) < distance(from)).sort((a, b) => distance(a) - distance(b))[0];
+    if (step == null) { return null; }
+    const goal = goals.slice().sort((a, b) => getSystemDistance(step, a) - getSystemDistance(step, b))[0];
+    return go(step, "on its way to " + getSystemName(goal) + ", to build " + what(goal));
+}
+
 // Gaining one (rulebook p.22): Loyal buildings on the map become Free buildings of the same type
 
 function gainFlagship(player, system, pieces) {
@@ -203,16 +262,24 @@ function useSlipstream() {
 
 function getBotSlipstreamOffer(player, targetNumber, wantsCity) {
     // A bot's prelude: a Catapult from its Flagship's system, when the board has a useful Move there
-    // that needs it. Its ships only (the Flagship stays)
+    // that needs it: its Flagship alone to where its Fate or its next Upgrade wants it, or its ships only
+    // (the Flagship stays). Ships going to battle come first
     if (player.isHuman || !canUseSlipstream(player)) { return null; }
     const from = getFlagshipSystem(player);
-    if (getShips(from, player.number).fresh == 0) { return null; }
     const plain = getMoveDestinations(from, player.number);
     botSlipstream = { player: player.number, from: from };
-    let where;
-    try { where = chooseBoardMove(player, targetNumber, wantsCity); } finally { botSlipstream = null; }
-    if (where == null || where.from != from || plain.includes(where.to)) { return null; }
-    return { ...where, slipstream: true, noFlagship: true };
+    let where, alone = null;
+    try {
+        where = chooseBoardMove(player, targetNumber, wantsCity);
+        // A Catapult goes into a gate, so one next door will do; a planet next door is a normal Move
+        const options = getMoveDestinations(from, player.number, 0).filter(id => isGate(id) || !plain.includes(id));
+        const fateMove = getFateMoveTarget(player);
+        if (fateMove == null || !fateMove.flagship) { alone = getFlagshipBuildMove(player, () => true, 0, options); }
+        else if (where != null && where.flagshipMove && options.includes(where.to)) { alone = where; }
+    } finally { botSlipstream = null; }
+    const ships = where == null || where.from != from || where.flagshipMove || where.count == 0 || plain.includes(where.to) ? null : where;
+    if (ships != null && (alone == null || getMoveKind(ships.why) == "battle")) { return { ...ships, slipstream: true, noFlagship: true }; }
+    return alone == null ? null : { ...alone, count: 0, damaged: 0, slipstream: true };
 }
 
 // Hits: rightmost Armor first, then the rightmost Upgrade (rulebook p.24). A hit damages a fresh
