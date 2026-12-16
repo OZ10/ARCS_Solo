@@ -260,7 +260,7 @@ function canMoveThenDo(player, action) {
     const hand = getBotCards(player);
     return hand.some(card => card.actions.includes("move") && (card.actions.includes(action)
         || hand.some(other => other !== card && other.actions.includes(action))
-        || (action == "battle" && player.weaponsValue > 0)));
+        || (action == "battle" && getSpendable(player, "weapons") > 0)));
 }
 
 function hasSlotForRaid(player, resources) {

@@ -1068,6 +1068,11 @@ function confirmHumanMove() {
 
 // The Battle window: where, from the board
 
+function isFlagshipTarget(id, defender) {
+    // A campaign's Flagship alone in a system, with Upgrades or Armor to hit (campaign/flagships.js)
+    return typeof getFlagshipPieces == "function" && hasFlagshipAt(id, defender.number) && getFlagshipPieces(defender).length > 0;
+}
+
 function getBattlePlacesFor(attacker, defender) {
     if (attacker == null || defender == null) { return []; }
     // Imperial Officers: where Imperial ships are, even with none of its own ships (#238)
@@ -1080,7 +1085,7 @@ function getBattlePlacesFor(attacker, defender) {
     }
     if (typeof defender.number != "number") { return []; }
     // Not where the Truce Law shields a Rival Regent
-    return [...new Set(getSystemsWithShips(attacker.number).concat(imperialOnly))].filter(id => hasShipsOrBuildings(id, defender.number) && canHarmIn(id, attacker.number, defender.number));
+    return [...new Set(getSystemsWithShips(attacker.number).concat(imperialOnly))].filter(id => (hasShipsOrBuildings(id, defender.number) || isFlagshipTarget(id, defender)) && canHarmIn(id, attacker.number, defender.number));
 }
 
 function showBattleSystems() {
@@ -1096,9 +1101,9 @@ function showBattleSystems() {
     const system = battle.boardSystem;
     if (system != null && typeof hasFlagship == "function") {
         const notes = [battle.attacker, battle.defender].filter(player => player != null && typeof player.number == "number" && hasFlagship(player) && hasFlagshipAt(system, player.number)).map(player => player === battle.attacker
-            ? getPlayerTag(player) + "'s Flagship attacks too: " + getFlagshipFreshStarports(player) + " more dice (fresh starports). Its Upgrades and Armor take hits like ships."
-            : getPlayerTag(player) + "'s Flagship defends: its Upgrades and Armor take hits like buildings, and it intercepts only with a Defense Array.");
-        if (notes.length > 0) { holder.innerHTML += "<div class=\"small text-secondary w-100 text-center\">" + notes.join("<br>") + " Change its slots on the panel after the battle.</div>"; }
+            ? getPlayerTag(player) + "'s Flagship attacks too: " + getFlagshipFreshStarports(player) + " more dice (fresh starports). Its Upgrades and Armor take hits like ships: enter them with the results."
+            : getPlayerTag(player) + "'s Flagship defends: its Upgrades and Armor take hits like buildings: enter them with the results. It intercepts only with a Defense Array.");
+        if (notes.length > 0) { holder.innerHTML += "<div class=\"small text-secondary w-100 text-center\">" + notes.join("<br>") + "</div>"; }
     }
     // Feudal Law between a Lord and a Vassal in a Fief (campaign/fiefs.js)
     if (typeof getFeudalBattleNote == "function") { holder.innerHTML += tagPlayerNames(getFeudalBattleNote()); }

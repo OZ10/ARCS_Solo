@@ -367,7 +367,7 @@ function getPreludeOffers(player) {
 
     // What's left to spend, as offers are added
     let available = {};
-    preludeResources.forEach(resource => { available[resource] = player[resource + "Value"]; });
+    preludeResources.forEach(resource => { available[resource] = getSpendable(player, resource); });
 
     // What it keeps because a Rival could catch it in an ambition, and why: shown in the window
     const keeps = [];
@@ -385,7 +385,7 @@ function getPreludeOffers(player) {
         const outraged = (player.outraged || []).includes(resource);
         // Counting what it's already spending towards the same ambition (#203)
         const spentFor = other => preludeAmbitions[other] == null ? 0 : preludeResources.filter(item => preludeAmbitions[item] == preludeAmbitions[other])
-            .reduce((total, item) => total + player[item + "Value"] - available[item], 0);
+            .reduce((total, item) => total + getSpendable(player, item) - available[item], 0);
         const safeLead = other => {
             if (vital) { return true; }
             const risk = getLeadRisk(player, other, spentFor(other) + 1);
@@ -424,7 +424,7 @@ function getPreludeOffers(player) {
     const usefulIf = { materials: "Build or Repair, if there's a good spot", fuel: "Move, if there's a useful move", relics: "Secure, if there's a card worth securing" };
     const gives = { materials: "build", fuel: "move", relics: "secure" };
     // With a battle in mind, whether it has a way to battle this turn: its card, or a Weapon (#140)
-    const canBattle = play.actions.includes("battle") || (play.count > 0 && player.weaponsValue > 0);
+    const canBattle = play.actions.includes("battle") || (play.count > 0 && getSpendable(player, "weapons") > 0);
     // Raiding for a resource with every slot full: spending a spare resource frees one for it (#158)
     const raidFor = player.playReason != null && player.playReason.type == "chase" ? ambitionTaxResources[player.playReason.ambition.toUpperCase()] : null;
     const slotWhy = (raidFor != null && canBattle && getEmptySlots(player) == 0)
@@ -689,11 +689,11 @@ function getPreludeOffers(player) {
         // (Any resource when the discard itself pays, the ones it needs first)
         const needed = preludeResources.filter(resource => getResourceNeed(player, resource) == 2);
         const chased = discardPays && !players.some(other => other !== player && needed.some(resource => other[resource + "Value"] > 0)) ? preludeResources : needed;
-        const target = players.filter(other => other !== player).flatMap(other => chased.map(resource => ({ other: other, resource: resource, count: other[resource + "Value"] })))
+        const target = players.filter(other => other !== player).flatMap(other => chased.map(resource => ({ other: other, resource: resource, count: getSpendable(other, resource) })))
             // The leader first, unless another Rival holds clearly more (#200)
             .filter(option => option.count > 0).sort((a, b) => (b.count + (b.other === getLeader(player) ? 1.5 : 0)) - (a.count + (a.other === getLeader(player) ? 1.5 : 0)))[0];
         if (target != null) {
-            discard(getCourtCard(20), "steal 1 " + preludeResourceNames[target.resource] + " from Player " + target.other.number + " (take it off their panel)", { gains: { [target.resource]: 1 },
+            discard(getCourtCard(20), "steal 1 " + preludeResourceNames[target.resource] + " from Player " + target.other.number, { gains: { [target.resource]: 1 }, stealFrom: { player: target.other.number, resource: target.resource, count: 1 },
                 decided: true, why: "Player " + target.other.number + " holds " + target.count + " " + getResourceWord(target.resource) + ", which it needs for " + capitalise(preludeAmbitions[target.resource] || "warlord") + "." });
         }
     }
@@ -721,7 +721,7 @@ function getPreludeOffers(player) {
     // Cartels: giving up the supply to steal 1 is rarely worth it, but it might if chasing Tycoon.
     // The Rival with the most loses it
     guild.filter(card => card.holdsSupply != null).forEach(card => {
-        const rival = players.filter(other => other !== player && other[card.holdsSupply + "Value"] > 0)
+        const rival = players.filter(other => other !== player && getSpendable(other, card.holdsSupply) > 0)
             .sort((a, b) => b[card.holdsSupply + "Value"] - a[card.holdsSupply + "Value"])[0];
         if (rival != null && getEmptySlots(player) > 0 && (discardPays || (isAmbitionInPlay("tycoon") && isChasingAmbition(player, "tycoon") && wants(preludeChance.cartelSteal)))) {
             // The app takes it off their panel too (applyPrelude)
@@ -904,8 +904,12 @@ function showPreludeModal(player, step) {
     bootstrap.Modal.getOrCreateInstance(document.getElementById("preludeModal")).show();
 }
 
-function setPlayerResource(player, resource, value) {
+function setPlayerResource(player, resource, value, returned = false) {
+    // returned: one it had already, coming back (Undo)
+    const before = player[resource + "Value"] || 0;
     player[resource + "Value"] = Math.max(value, 0);
+    // What a campaign card holds of it (campaign/cardstores.js)
+    if (preludeResources.includes(resource)) { runCampaignHook("resourceChanged", player, resource, before, returned); }
     const input = document.getElementById(resource + "Value_" + player.number);
     if (input != null) { input.value = player[resource + "Value"]; }
     refreshPanelSections(player);
@@ -915,6 +919,8 @@ function applyPrelude(player, offers) {
     // Spend and gain the offers' resources and discard their Guild cards (undoLastCard puts them back)
     offers.forEach(offer => {
         Object.entries(offer.costs || {}).forEach(([resource, amount]) => setPlayerResource(player, resource, player[resource + "Value"] - amount));
+        // What it stole goes on its Pirate Hoard, in a campaign (a trade isn't stealing)
+        if (offer.stealFrom != null && offer.giveTo == null) { runCampaignHook("storeStolen", player, offer.stealFrom.resource, offer.stealFrom.count); }
         Object.entries(offer.gains || {}).forEach(([resource, amount]) => setPlayerResource(player, resource, player[resource + "Value"] + amount));
         // What it stole comes off the Rival's panel (a Cartel, Trade), and what it gave goes on (Trade)
         if (offer.stealFrom != null) { const rival = getPlayer(offer.stealFrom.player); if (rival != null) { setPlayerResource(rival, offer.stealFrom.resource, rival[offer.stealFrom.resource + "Value"] - offer.stealFrom.count); } }
@@ -1016,8 +1022,8 @@ function getPreludePayOptions(player, resource) {
     // it (your Loyal card for it ignores that); with that Loyal card, any other resource you hold,
     // Outraged or not (#237)
     const loyal = getLoyalCardFor(player, resource) != null;
-    const own = player[resource + "Value"] > 0 && (!(player.outraged || []).includes(resource) || loyal) ? [resource] : [];
-    return own.concat(loyal ? preludeResources.filter(other => other != resource && player[other + "Value"] > 0) : []);
+    const own = getSpendable(player, resource) > 0 && (!(player.outraged || []).includes(resource) || loyal) ? [resource] : [];
+    return own.concat(loyal ? preludeResources.filter(other => other != resource && getSpendable(player, other) > 0) : []);
 }
 
 function canSpendForPrelude(player, resource) {
@@ -1060,7 +1066,7 @@ function getGuildPreludeOptions(player) {
             option.use = { gains: { materials: 1, fuel: 1, weapons: 1 } };
         } else if (card.number == 24) {
             // Relic Fence: its window (the user's mock-ups, 2026-11-28)
-            if (!preludeResources.some(resource => resource != "relics" && player[resource + "Value"] > 0)) { return null; }
+            if (!preludeResources.some(resource => resource != "relics" && getSpendable(player, resource) > 0)) { return null; }
             option.note = "Keeps the card. Choose the resource to discard";
             option.use = { window: "fence" };
         } else if (isInterestCard(card) && !interestSteals(card)) {
@@ -1548,12 +1554,14 @@ function confirmGuildPrelude() {
             spent.stolen.push({ from: Number(number), resource: resource, count: count });
             gained += count;
         });
+        runCampaignHook("storeStolen", player, resource, gained - supply);
         add(player, resource, gained);
         spent.gains[resource] = gained;
     } else if (state.kind == "cartel") {
         const resource = getCourtCard(state.number).holdsSupply;
         const rival = getPlayer(state.rival);
         add(rival, resource, -1);
+        runCampaignHook("storeStolen", player, resource, 1);
         add(player, resource, 1);
         spent.gains[resource] = 1;
         spent.stolen.push({ from: rival.number, resource: resource, count: 1 });
@@ -1562,6 +1570,7 @@ function confirmGuildPrelude() {
         const item = target.items[state.item];
         if (item.resource != null) {
             add(target.rival, item.resource, -1);
+            runCampaignHook("storeStolen", player, item.resource, 1);
             add(player, item.resource, 1);
             spent.gains[item.resource] = 1;
             spent.stolen.push({ from: target.rival.number, resource: item.resource, count: 1 });
@@ -1602,11 +1611,12 @@ function undoPrelude(index) {
     if (spent.resource != null) {
         // What it was paid with comes back (a Loyal card, #237)
         const paid = spent.paidWith || spent.resource;
-        setPlayerResource(player, paid, player[paid + "Value"] + 1);
+        setPlayerResource(player, paid, player[paid + "Value"] + 1, true);
     } else if (spent.lore != null) {
         undoHumanLoreSpent(player, spent);
     } else {
         if (!spent.kept && !player.guildCards.includes(spent.guild)) { player.guildCards = player.guildCards.concat(spent.guild); }
+        (spent.stolen || []).filter(item => item.resource != null).forEach(item => runCampaignHook("storeStolen", player, item.resource, -item.count));
         Object.entries(spent.gains || {}).forEach(([resource, amount]) => setPlayerResource(player, resource, player[resource + "Value"] - amount));
         if (spent.union != null) { player.unionDraws = (player.unionDraws || []).filter(draw => draw.guild != spent.union.guild); }
         // Lesser Regent or a Liaison: its marker back to Available; a Liaison off the Court card
@@ -1621,11 +1631,11 @@ function undoPrelude(index) {
             if (at >= 0) { discardPile.splice(at, 1); }
         }
         // What it cost, and what was stolen, go back (guild prelude windows)
-        Object.entries(spent.costs || {}).forEach(([resource, amount]) => setPlayerResource(player, resource, player[resource + "Value"] + amount));
+        Object.entries(spent.costs || {}).forEach(([resource, amount]) => setPlayerResource(player, resource, player[resource + "Value"] + amount, true));
         (spent.stolen || []).forEach(item => {
             const rival = getPlayer(item.from);
             if (rival == null) { return; }
-            if (item.resource != null) { setPlayerResource(rival, item.resource, rival[item.resource + "Value"] + item.count); }
+            if (item.resource != null) { setPlayerResource(rival, item.resource, rival[item.resource + "Value"] + item.count, true); }
             if (item.guild != null) {
                 player.guildCards = player.guildCards.filter(held => held != item.guild);
                 if (!rival.guildCards.includes(item.guild)) { rival.guildCards = rival.guildCards.concat(item.guild); }
