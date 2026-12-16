@@ -409,6 +409,43 @@ header {
   border-left-color: #e0609a !important;
 }
 
+/* A system's name as a chip in a setup step (#304) */
+.syschip {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: #5f6773;
+  color: #fff;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.syschip.system-materials {
+  background: #7d3c98;
+}
+
+.syschip.system-fuel {
+  background: #e0b030;
+  color: #1f2328;
+}
+
+.syschip.system-weapons {
+  background: #8e1b1b;
+}
+
+.syschip.system-relics {
+  background: #1f7391;
+}
+
+.syschip.system-psionics {
+  background: #b0346f;
+}
+
+.setstep small .syschip {
+  margin-top: 3px;
+}
+
 .guildadd {
   border-left: none;
   padding: 1px 7px;

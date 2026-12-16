@@ -390,15 +390,14 @@ function removeToken(id, kind) {
 // A bot's ships in its Fate's setup (#85 stage 7d part 2b): making up its Loyal ships on the map,
 // scrapping some, or the Pirate's ship on each gate. A human player does theirs on the table
 // makeUp: Loyal ships on the map it makes up to (besides its Flagship); scrapBefore/After: ships scrapped;
-// covers: the sentence of its setup this does (setup.js getPlayerSetupRows, #304)
 // onePerSystem: at most 1 added to each system, Blight systems first (the Blight Speaker, confirmed by the user)
 const fateShipSetups = {
-    10: { act: 2, makeUp: 6, scrapAfter: 4, covers: "Make up 6" },
-    13: { act: 2, scrapBefore: 2, makeUp: 8, onePerSystem: true, covers: "Scrap 2 Loyal ships" },
-    14: { act: 2, makeUp: 8, covers: "Make up 8" },
-    15: { act: 2, makeUp: 8, covers: "Make up 8" },
-    16: { act: 2, makeUp: 8, covers: "Make up 8" },
-    12: { act: 2, gateShips: true, covers: "Place 1 ship" }
+    10: { act: 2, makeUp: 6, scrapAfter: 4 },
+    13: { act: 2, scrapBefore: 2, makeUp: 8, onePerSystem: true },
+    14: { act: 2, makeUp: 8 },
+    15: { act: 2, makeUp: 8 },
+    16: { act: 2, makeUp: 8 },
+    12: { act: 2, gateShips: true }
 };
 
 function getMakeUpPlaces(player, setup) {
@@ -414,26 +413,22 @@ function getMakeUpPlaces(player, setup) {
 }
 
 function applyBotFateShips(player, act) {
-    // Returns what to do on the table, or null if nothing
     const setup = fateShipSetups[getFateNumber(player)];
     if (setup == null || setup.act != act || player.isHuman) { return null; }
     const n = player.number;
     const lines = [];
     const shipsOn = id => getShips(id, n).fresh + getShips(id, n).damaged;
-    const listPlaces = counts => Object.entries(counts).map(([id, count]) => count + " at " + getSystemChip(id)).join(", ");
     const scrap = count => {
         // Where they matter least: no buildings of its own, fewest ships, damaged ones first
         let scrapped = 0;
-        const from = {};
         while (scrapped < count) {
             const id = getSystemIds().filter(other => shipsOn(other) > 0).sort((a, b) => getBuildings(a, n).length - getBuildings(b, n).length || shipsOn(a) - shipsOn(b))[0];
             if (id == null) { break; }
             removeShips(id, n, 1, getShips(id, n).damaged > 0);
-            from[id] = (from[id] || 0) + 1;
             scrapped++;
         }
         player.scrappedShips = (player.scrappedShips || 0) + scrapped;
-        if (scrapped > 0) { lines.push("scrap <b>" + scrapped + " ship" + (scrapped == 1 ? "" : "s") + "</b> (damaged first): " + listPlaces(from)); }
+        if (scrapped > 0) { lines.push("scrapped " + scrapped + " ship" + (scrapped == 1 ? "" : "s")); }
     };
     if (setup.scrapBefore) { scrap(setup.scrapBefore); }
     if (setup.makeUp) {
@@ -447,17 +442,18 @@ function applyBotFateShips(player, act) {
             added[id] = (added[id] || 0) + 1;
             index++;
         }
-        if (Object.keys(added).length > 0) { lines.push("make up its ships to <b>" + setup.makeUp + "</b>: " + listPlaces(added)); }
+        const list = Object.entries(added).map(([id, count]) => count + " at " + getSystemShortName(id));
+        if (list.length > 0) { lines.push("made up its ships to " + setup.makeUp + ": " + list.join(", ")); }
     }
     if (setup.scrapAfter) { scrap(setup.scrapAfter); }
     if (setup.gateShips) {
         // The Pirate: 1 ship on the gate of each cluster with no Loyal ships
         const gates = getClustersInPlay().filter(cluster => !getSystemIds().some(id => getCluster(id) == cluster && getShips(id, n).fresh + getShips(id, n).damaged > 0)).map(cluster => cluster + "g").filter(id => getSystem(id) != null);
         gates.forEach(id => { if (getShipSupply(player) > 0) { addShips(id, n, 1); } });
-        if (gates.length > 0) { lines.push("put <b>1 ship</b> at " + (gates.length > 1 ? "each of " : "") + gates.map(getSystemChip).join(" ")); }
+        if (gates.length > 0) { lines.push("placed 1 ship at " + gates.map(getSystemShortName).join(", ")); }
     }
     syncPanelFromBoard(player);
-    return lines.length > 0 ? capitalise(lines.join(", then ")) : null;
+    return lines.length > 0 ? "Player " + n + " " + lines.join(", then ") + ", on the app's board" : null;
 }
 
 // The Peacekeeper's Ceasefires (Act III): to harm anything in a cluster at Peace, other than Loyal

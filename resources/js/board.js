@@ -303,6 +303,11 @@ function getSystemName(id) {
     return "<span class=\"text-nowrap\"><span class=\"syslabel\"><b>" + getSystemShortName(id) + "</b> </span>" + getGameIcon(resource) + "<span class=\"resname\">&nbsp;" + preludeResourceNames[resource] + "</span></span>";
 }
 
+function getSystemChip(id) {
+    // A system's name on its planet's resource colour, grey for a gate, so it stands out in a step (#304)
+    return "<span class=\"syschip" + (isPlanet(id) ? " system-" + getPlanetResource(id) : "") + "\">" + getSystemName(id) + "</span>";
+}
+
 function sortSystemsInMapOrder(ids) {
     // Cluster by cluster, each as Gate, Arrow, Crescent, Hexagon (the user, 2026-11-27); the Twisted Passage last
     const rank = id => id == twistedPassageId ? 999 : getCluster(id) * 10 + (isGate(id) ? 0 : 1 + planetLetters.indexOf(id.slice(-1)));

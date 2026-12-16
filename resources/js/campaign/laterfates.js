@@ -144,7 +144,7 @@ const laterFates = {
             // app's Blight Crises (campaign/endofround.js)
             auto: [{ reason: "for the lower of its Captives and Bunkers, for each ambition won (Keep the People Safe)", amount: player => getCampaignPlayer(player).keepSafe || 0 },
                 { reason: "Blight Crises at planets with a Bunker (Protect Against the Blight)", amount: player => getCampaignPlayer(player).bunkerCrises || 0 }] } },
-    19: { act3: { start: startByCount(16, 14, 12), setup: "You may Resettle. Provoke Relic Outrage. Gain Ire of the Keepers (02). Add Rebuke of the Keepers (03). Put Relic Fence (04) on top of the Court deck. With 2 players, return the Relics on Keeper.",
+    19: { act3: { start: startByCount(16, 14, 12), setup: "You may Resettle. Provoke Relic Outrage (the app has done it on the panel). Gain Ire of the Keepers (02). Add Rebuke of the Keepers (03). Put Relic Fence (04) on top of the Court deck. With 2 players, return the Relics on Keeper.",
             text: "<b>Subdue the Keepers:</b> after scoring, if you won Keeper or it wasn't declared, 3. <b>Shatter the Relics:</b> after scoring, if you won any ambitions, scrap any Relics you have, 2 for each.",
             auto: [{ reason: "won Keeper, or it wasn't declared (Subdue the Keepers)", amount: player => wonOrNotDeclared(player, "keeper") ? 3 : 0 },
                 // A bot scraps all its Relics (#292): the app takes them off its panel
@@ -152,7 +152,7 @@ const laterFates = {
             // A human player says how many: the app takes them off the panel
             ask: [{ text: "You won an ambition: how many Relics do you scrap?", per: 2, when: player => player.isHuman && getAmbitionsWonThisChapter(player) > 0 && player.relicsValue > 0,
                 reason: "Relics scrapped (Shatter the Relics)", max: player => player.relicsValue, apply: (player, answer) => setPlayerResource(player, "relics", Math.max(player.relicsValue - answer, 0)) }] } },
-    20: { act3: { start: startByCount(20, 18, 16), setup: "You may Resettle. Provoke Outrage of Fuel and Material. With 2 players, return the Material and Fuel on the ambition boxes. Put the Edenguard ambition tile by Tycoon. Gain Green Vault (02) and Ire of the Tycoons (03). Add Edenguard Ambition (04).",
+    20: { act3: { start: startByCount(20, 18, 16), setup: "You may Resettle. Provoke Outrage of Fuel and Material (the app has done it on the panel). With 2 players, return the Material and Fuel on the ambition boxes. Put the Edenguard ambition tile by Tycoon. Gain Green Vault (02) and Ire of the Tycoons (03). Add Edenguard Ambition (04).",
             text: "<b>Give Back to the Land:</b> at the end of a chapter, if you win Tyrant or it's not declared, 1 for each Material or Fuel in your Captives. <b>Guard the Reach's Splendor:</b> at the end of a chapter, if you win Edenguard or it's not declared, 1 for each Material and Fuel planet you control.",
             // Its planets from the board (#292). Green Vault's Captives only a human player uses, and says
             auto: [{ reason: "Material and Fuel planets it controls, having won Edenguard or with it not declared (Guard the Reach's Splendor)",
@@ -164,7 +164,7 @@ const laterFates = {
             // From the board (#292), like the Guardian's planets
             auto: [{ reason: "systems it controls with fresh Blight, having won Blightkin or with it not declared (Live in the Garden)",
                 amount: player => wonOrNotDeclared(player, "blightkin") ? getSystemsControlledBy(player.number).filter(id => getBlight(id).fresh > 0).length : 0 }] } },
-    22: { act3: { start: startByCount(24, 21, 18), setup: "You may Resettle. Gain Catapult Overdrive (02) and Breaking Gates & Placing Passages (03). Put a Passage token on any gate (step 3 of card 03). Roll the event die and put it in the middle of the map. Place The Dead Live (04). Add Passages & the Twisted Passage (05). Put Passage Storms (06) on top of the Court deck.",
+    22: { act3: { start: startByCount(24, 21, 18), setup: "You may Resettle. Gain Catapult Overdrive (02) and Breaking Gates & Placing Passages (03); put a Passage token on any gate (step 3 of card 03). Roll the event die and put it in the middle of the map. Place The Dead Live (04). Add Passages & the Twisted Passage (05). Put Passage Storms (06) on top of the Court deck.",
             text: "<b>Collapse the Gates:</b> for each ambition you win, 1 for each Passage token on the map. <b>Control the Twisted Passage:</b> at the end of a chapter, before scoring, 1 for each Passage token if you control the Twisted Passage.",
             // Control is checked from the board after the Crises, before the Dead Live's ships come back (campaign/gatewraith.js)
             auto: [{ reason: "for the Passages on the map (Collapse the Gates)", amount: player => boardObjectiveCounts.passages() * getAmbitionsWonThisChapter(player) },
