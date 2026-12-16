@@ -385,6 +385,8 @@ function getActionPlanScore(player, action, focus) {
             // A Move into position for its Battle ranks with the Battle (#294), an ambition's too
             moveForBattle = best != null && best.why == "to battle";
             if (moveForBattle) { helps = chasing("warlord") || chasing("tyrant"); }
+            // So does a Move closer to a Rival its Fate hunts first
+            if (best != null && best.hunt) { moveForBattle = true; helps = true; }
             // #294 extras: defending or guarding its buildings, or sheltering from a Rival fleet
             situation = actionPriority.extras && best != null && /^to (defend|guard|hold|shelter)/.test(best.why);
             break;
@@ -419,6 +421,8 @@ function getActionPlanScore(player, action, focus) {
                 const useful = getUsefulRivalBattle(player);
                 helps = useful != null && (/which it's chasing$/.test(useful.reason) || (/slow the leader/.test(useful.reason) && isLeaderNearTarget(useful.rival)));
             }
+            // A Rival its Fate hunts first (the Admiral and Outlaws)
+            if (!helps && !player.campaignTarget && canBattlePrey(player)) { helps = true; }
             if (hasManyShips(player)) { score += weights.battleManyShips; if (reason == "") { reason = "lots of ships on the board"; } }
             // Because it can: a fleet big enough for the Battle actions it has (#125), or its last card
             if (hasAttackFleet(player)) {
