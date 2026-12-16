@@ -12,10 +12,11 @@ function getDifficulty() {
     return difficultyLevels[botDifficulty] || difficultyLevels[defaultDifficulty];
 }
 
-function getBotPersonality() {
-    // The battle personality at this difficulty
+function getBotPersonality(player = null) {
+    // The battle personality at this difficulty and, in a campaign, with its Fate's character (#299)
     const level = getDifficulty();
-    return { ...defaultBotPersonality, randomness: defaultBotPersonality.randomness * level.randomness, moodSwing: defaultBotPersonality.moodSwing * level.moodSwing };
+    const personality = { ...defaultBotPersonality, randomness: defaultBotPersonality.randomness * level.randomness, moodSwing: defaultBotPersonality.moodSwing * level.moodSwing };
+    return runCampaignHook("battlePersonality", player, personality) || personality;
 }
 
 function getWhimChance(chance) {

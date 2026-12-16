@@ -990,7 +990,7 @@ function chooseBattleDice() {
     const buildings = getBattleBuildings();
     const onPurpose = !hasShips && buildings.every(building => building.value >= 0);
     // How loosely it chooses depends on the difficulty (#71)
-    const mood = getBattleMood(getBotPersonality());
+    const mood = getBattleMood(getBotPersonality(battle.attacker));
     const raid = getBattleRaid(onPurpose);
     if (!hasShips && buildings.every(building => building.value < 0) && raid == null) {
         advice.innerHTML = "<div class=\"battleroll\">Don't attack</div><div class=\"fst-italic\">Destroying "
@@ -998,7 +998,8 @@ function chooseBattleDice() {
         return;
     }
     const raidText = getRaidItemsText(getBattleRaidItems().filter(row => row.keys > 0));
-    const buildingScores = getBuildingScores(buildings);
+    // A Fate that spares buildings gains less from destroying one while there are ships to hit (#299)
+    const buildingScores = getBuildingScores(buildings).map(score => hasShips && score > 0 && mood.spareBuildings != null ? score * mood.spareBuildings : score);
     // With no ships to hit and no building it wants destroyed, only raid dice are any use (#113)
     const raidOnly = !hasShips && !onPurpose && raid != null && Math.max(...buildingScores) <= 0;
     // In a campaign the Blight takes 2 hits to damage or destroy, and doesn't intercept (campaignhooks.js)

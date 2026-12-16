@@ -1842,6 +1842,7 @@ function getFateTurnSection(player) {
         html += "<div class=\"small\">" + getFateObjectiveText(fate, 3) + "</div>";
     }
     // In Acts II and III: what its Fate steers it towards (steering.js), where the bots have learned it
+    html += getCharacterHtml(player);
     const steering = getSteerHtml(player);
     if (steering != "") { html += steering; }
     else if (rules == null || !rules.taught || campaign.act > 1) { html += "<div class=\"small text-secondary mt-1\">The bots don't play towards this Fate's " + (campaign.act == 3 && state.objective == null ? "grand ambitions" : "objective") + " yet.</div>"; }
@@ -1883,7 +1884,9 @@ function getFateTurnSection(player) {
         html += "<div class=\"empirenote\"><b>Use Imperial Foundries:</b> when it moves, it leaves at least 1 of its ships at each of its starports. At the Edicts, 1 ship at each can become an Imperial ship.</div>";
     }
     // Collapsed, its objective in the header (#242)
-    const chips = state.objective != null ? ["Objective " + state.objective + " to go"] : [];
+    // Its character first (personality.js, #299)
+    const character = getCharacter(player);
+    const chips = (character != null ? [character.name] : []).concat(state.objective != null ? ["Objective " + state.objective + " to go"] : []);
     return getCollapsibleTurnSection("fate", "Fate: " + fate.name, chips, html);
 }
 

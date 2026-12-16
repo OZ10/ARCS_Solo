@@ -223,7 +223,9 @@ function getInfluenceBlockValue(player, entry) {
     // it, by what the card is worth to them over a plain card (captures, what they're chasing, what it
     // does), more against the leader. Nothing for a card that gives them nothing much
     const mine = getMarketAgents(entry, player);
-    return Math.max(0, ...players.filter(rival => rival !== player && canSecureEntry(entry, rival) && getMarketAgents(entry, rival) - mine == 1)
+    // In a campaign, a Fate that blocks Rivals more than most (#299, campaignhooks.js)
+    const spite = runCampaignHook("courtSpite", player) ?? 1;
+    return spite * Math.max(0, ...players.filter(rival => rival !== player && canSecureEntry(entry, rival) && getMarketAgents(entry, rival) - mine == 1)
         .map(rival => influenceWeights.block * Math.max(getMarketCardValue(rival, entry) - marketValues.base, 0) * (1 + Math.min(getLeaderThreat(player, rival), 2) / 2)));
 }
 

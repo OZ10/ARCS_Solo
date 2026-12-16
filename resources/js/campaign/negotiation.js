@@ -287,6 +287,9 @@ function getDealReasons(deal) {
         required -= Math.min(kept * dealValues.goodwill, dealValues.goodwillMost);
         reasons.push("You've made " + kept + " deal" + (kept == 1 ? "" : "s") + " with it before.");
     }
+    // Its Fate's character (personality.js, #299)
+    const character = getCharacterDeal(bot, human);
+    if (character != null) { required += character.required; reasons.push(character.reason); }
     return { net: net, required: required, reasons: reasons };
 }
 

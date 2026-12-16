@@ -1,0 +1,97 @@
+// Blighted Reach campaign (#299): a character for each Fate. steering.js says what a Fate wants; this
+// says how a bot goes about it: how bold it is, whom it picks on, how it uses the Court and its deals.
+// It only tips close choices: the rules, its Fate's objective and the action priorities (#294) come
+// first, and it never stops a bot acting. The same character in every Act its Fate is played.
+// Part of the ARCS bot. Every file in resources/js shares the same global names, so
+// they are loaded as plain scripts, in order, by index.html
+//
+// fateCharacters[fate number]:
+// name     - its character, for the label on the Fate row of its turn window
+// text     - what that means, in a sentence, once the row is opened
+// risk     - times how much damage to its own ships matters in a battle (lower is braver)
+// nerve    - the ships it may be short of and still call it good odds (below 0: it wants that many more)
+// steady   - times how loosely it picks its dice and how much its mood swings (lower is more disciplined)
+// spare    - times what destroying a building is worth to it while there are ships to hit (lower spares them)
+// roams    - it goes out to open space before it guards a city no Rival fleet threatens to take
+// spite    - times what stopping a Rival securing a Court card is worth to it
+// target(player, rival) - how much more it wants to battle that Rival
+// deal(bot, other)      - { required, reason }: how much less (below 0) or more it asks for in a deal
+
+const fateCharacters = {
+    // The Founder: an idealist rebel
+    2: { name: "Idealist rebel", text: "bold in battle, goes after Regents once it's an Outlaw, spares buildings and heads for open space.",
+        risk: 0.7, nerve: 1, spare: 0.5, roams: true,
+        target: (player, rival) => !isRegent(player) && isRegent(rival) ? 1.5 : 0,
+        deal: (bot, other) => isCommonwealthMember(bot.number) && isCommonwealthMember(other.number)
+            ? { required: -0.75, reason: "As the Founder, it's generous to Members of the Commonwealth." } : null },
+    // The Advocate: a lobbyist
+    4: { name: "Lobbyist", text: "avoids even fights, blocks Rivals in the Court, and goes after Guild cards it can raid.",
+        risk: 1.4, nerve: -1, spite: 2,
+        target: (player, rival) => canRaidSomewhere(player, rival) ? Math.min(getStealableGuildCount(rival) * 0.75, 2) : 0 },
+    // The Admiral: a career officer. Outlaws first is already in empire.js (battleTargetBonus)
+    7: { name: "Career officer", text: "bold in battle but disciplined, and goes after Outlaws first.",
+        risk: 0.7, nerve: 1, steady: 0.5 }
+};
+
+// A bold bot only takes on a bigger fleet with at least this many ships of its own
+const nerveShips = 3;
+
+// Hard always takes the best move it can work out: its character counts for half, and never for the odds
+const hardCharacter = 0.5;
+
+function getCharacter(player) {
+    // Its Fate's character, or null: none for a human player, outside a campaign or not written yet
+    if (campaign == null || !campaignMode || player == null || player.isHuman) { return null; }
+    const state = getCampaignPlayer(player);
+    return state == null ? null : fateCharacters[state.fate] || null;
+}
+
+function getCharacterStrength() {
+    return getDifficulty().smart == "only" ? hardCharacter : 1;
+}
+
+function scaleCharacter(times) {
+    // A "times" setting at this difficulty: 1 when it has none
+    return times == null ? 1 : 1 + (times - 1) * getCharacterStrength();
+}
+
+function getStealableGuildCount(rival) {
+    return preludeResources.reduce((total, resource) => total + getStealableIconCount(rival, resource), 0);
+}
+
+function getCharacterHtml(player) {
+    // Its character in a sentence, for the Fate section of its turn window. "" with none
+    const character = getCharacter(player);
+    return character == null ? "" : "<div class=\"empirenote\"><b>" + character.name + ":</b> " + character.text + "</div>";
+}
+
+function getCharacterTargetBonus(player, rival) {
+    // Who it picks on (empire.js battleTargetBonus)
+    const character = getCharacter(player);
+    return character == null || character.target == null ? 0 : character.target(player, rival) * getCharacterStrength();
+}
+
+function getCharacterDeal(bot, other) {
+    // What it asks for in a Summit deal (negotiation.js getDealReasons), or null
+    const character = getCharacter(bot);
+    return character == null || character.deal == null ? null : character.deal(bot, other);
+}
+
+registerCampaignHook("battlePersonality", (player, personality) => {
+    const character = getCharacter(player);
+    if (character == null) { return undefined; }
+    return { ...personality, riskWeight: personality.riskWeight * scaleCharacter(character.risk), randomness: personality.randomness * scaleCharacter(character.steady),
+        moodSwing: personality.moodSwing * scaleCharacter(character.steady), spareBuildings: scaleCharacter(character.spare) };
+});
+
+registerCampaignHook("goodOdds", odds => {
+    // Good odds to it, where that isn't as many ships as theirs. undefined: as every bot sees them
+    const character = getCharacter(odds.player);
+    if (character == null || !character.nerve || getCharacterStrength() < 1 || odds.mine == 0 || odds.theirFresh == 0) { return undefined; }
+    if (character.nerve > 0 && odds.mine < nerveShips) { return undefined; }
+    return odds.mine + character.nerve >= odds.theirs;
+});
+
+registerCampaignHook("roams", player => (getCharacter(player) || {}).roams === true ? true : undefined);
+
+registerCampaignHook("courtSpite", player => scaleCharacter((getCharacter(player) || {}).spite));

@@ -29,7 +29,8 @@ function getTrustTotal() {
 
 registerCampaignHook("battleTargetBonus", (player, rival) => {
     // What its Fate steers it towards, such as the Pirate after Rivals holding resources (steering.js)
-    const steer = getSteerTargetBonus(player, rival);
+    // and whom its character picks on, such as the Founder on Regents (personality.js, #299)
+    const steer = getSteerTargetBonus(player, rival) + getCharacterTargetBonus(player, rival);
     if (!isRegent(player)) { return steer; }
     // The Admiral wants Trophies from battles alongside Imperial ships: Outlaws all the more (fatebots.js)
     return steer + (isRegent(rival) ? empireTargetWeights.rivalRegent : empireTargetWeights.outlaw + (hasFate(player, 7) ? 1 : 0));
