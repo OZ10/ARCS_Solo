@@ -56,11 +56,13 @@ function getCampaignTargetOptions(player) {
     // in reach with enough ships (fewer for damaged Blight). Not once the board said none this turn
     const blightAnswer = (player.steerAnswers || {}).blight;
     if (!blightFriends.includes(getFateNumber(player)) && blightAnswer !== false) {
-        if (warlord && getFleetForBattle(player) >= blightFleet) { options.push({ kind: "blight", reason: "warlord", value: weights.warlordBlight }); }
+        // Not while it could battle a Rival its Fate hunts first (the Admiral and Outlaws): only Blight on its buildings
+        const hunting = canBattlePrey(player);
+        if (warlord && !hunting && getFleetForBattle(player) >= blightFleet) { options.push({ kind: "blight", reason: "warlord", value: weights.warlordBlight }); }
         // Blight on its own buildings, at any time in the campaign (the user, 2026-11-27)
         else if (getBlightOnBuildings(player).length > 0) { options.push({ kind: "blight", reason: "threat", value: weights.threat }); }
         // Its ships on a planet it's come to build on, with Blight there (#259): from the board, not the turn
-        else if (!warlord && hasBlightOnBuildSpot(player)) { options.push({ kind: "blight", reason: "clear", value: weights.clear }); }
+        else if (!warlord && !hunting && hasBlightOnBuildSpot(player)) { options.push({ kind: "blight", reason: "clear", value: weights.clear }); }
         else if (!warlord && getUsefulRivalBattle(player) == null) { options.push({ kind: "blight", reason: "noRival", value: weights.noRival }); }
     }
 

@@ -121,7 +121,7 @@ function isJourneyMade(from, to) {
 // while their reason holds, unless a stronger reason needs them; going back where they came from
 // needs something on the board to have changed. Kept on the player, so in the save: [{ from, to,
 // count, kind, gapFrom, round, act }]. Only for its last round or two, and only a bot's own Moves
-const moveKindRanks = { battle: 5, defend: 5, gate: 4, shelter: 4, fate: 3, tax: 3, build: 3, guard: 2, approach: 2, expand: 0, other: 0 };
+const moveKindRanks = { battle: 5, defend: 5, gate: 4, shelter: 4, fate: 3, tax: 3, build: 3, hunt: 3, guard: 2, approach: 2, expand: 0, other: 0 };
 
 function getMoveKind(why) {
     const text = why || "";
@@ -188,7 +188,7 @@ function noteFleetIntent(player, where) {
     if (player.isHuman || where == null || where.from == null || where.to == null) { return; }
     const act = getCurrentActNumber();
     const kept = (player.fleetIntents || []).filter(intent => intent.act == act && intent.round >= roundNumber - 1 && intent.to != where.from);
-    kept.push({ from: where.from, to: where.to, count: where.count || 0, kind: getMoveKind(where.why), gapFrom: getCityGap(player, where.from), round: roundNumber, act: act });
+    kept.push({ from: where.from, to: where.to, count: where.count || 0, kind: where.hunt ? "hunt" : getMoveKind(where.why), gapFrom: getCityGap(player, where.from), round: roundNumber, act: act });
     player.fleetIntents = kept;
 }
 
@@ -202,6 +202,7 @@ function isFleetIntentLive(player, intent) {
         case "battle": return hasRivalPieces(id, player);
         // While there's a Rival it's after: it carries on next turn
         case "approach": return getHuntedRivals(player).length > 0;
+        case "hunt": return getPrey(player).length > 0;
         case "defend": return getBuildings(id, player.number, "city").length > 0 && getCityThreat(player, id) > 0;
         case "guard": return getBuildings(id, player.number, "city").length > 0;
         case "gate": return getGateHoldValue(player, id).count > 0 || getHomeGate(player) == id;
@@ -317,7 +318,8 @@ function getUsefulRivalBattle(player) {
     const chased = preludeResources.filter(resource => getResourceNeed(player, resource) == 2);
     const leader = getLeader(player);
     const steer = runCampaignHook("planSteer", player, "battle");
-    for (const rival of players.filter(other => other !== player && hasFavourableBattle(player, other))) {
+    const prey = getPrey(player);
+    for (const rival of players.filter(other => other !== player && hasFavourableBattle(player, other)).sort((a, b) => Number(prey.some(item => item.rival === b)) - Number(prey.some(item => item.rival === a)))) {
         if (chasing("warlord")) { return { rival: rival, reason: "chasing Warlord" }; }
         if (chasing("tyrant")) { return { rival: rival, reason: "chasing Tyrant" }; }
         // Only where raid dice work (#228)
@@ -328,6 +330,8 @@ function getUsefulRivalBattle(player) {
         if (exposed.length > 0) { return { rival: rival, reason: "Player " + rival.number + "'s " + (exposed.some(id => getBuildings(id, rival.number).length > 0) ? "building" : "Flagship") + " in reach has no ships guarding it" }; }
         if (getLoyalCities(player, rival).length > 0) { return { rival: rival, reason: "Player " + rival.number + "'s city it can destroy for little Outrage" }; }
         if (steer != null && (steer.add || 0) > 0) { return { rival: rival, reason: steer.reason || "for its Fate" }; }
+        const hunted = prey.find(item => item.rival === rival);
+        if (hunted != null) { return { rival: rival, reason: "Player " + rival.number + " is " + hunted.reason }; }
     }
     return null;
 }
@@ -470,16 +474,30 @@ function getHuntedRivals(player) {
     }).filter(item => item.reason != null);
 }
 
-function getApproachMove(player, ok, canTake) {
+function getPrey(player) {
+    // Rivals its campaign Fate hunts before it builds or taxes (the Admiral and Outlaws; the user,
+    // 2026-12-16): [{ rival, reason }], most often none
+    if (runCampaignHook("huntsFirst", player) !== true) { return []; }
+    return players.filter(other => other !== player).map(rival => ({ rival: rival, reason: runCampaignHook("hunts", player, rival) })).filter(item => item.reason != null);
+}
+
+function canBattlePrey(player) {
+    // One of them it could battle this turn at good odds
+    return getPrey(player).some(item => hasFavourableBattle(player, item.rival));
+}
+
+function getApproachMove(player, ok, canTake, prey = null) {
     // Closer to a Rival it's after, for a battle next turn or later: until it's one Move away. null when
-    // it already is, or with no fleet that could fight them
-    const count = from => Math.min(canTake(from), getShips(from, player.number).fresh - getHeldFresh(player, from, "approach", null));
-    const hunted = getHuntedRivals(player);
+    // it already is, or with no fleet that could fight them. prey: only these (getPrey)
+    const count = from => Math.min(canTake(from), getShips(from, player.number).fresh - getHeldFresh(player, from, prey != null ? "hunt" : "approach", null));
+    const hunted = prey || getHuntedRivals(player);
     if (hunted.length == 0 || hunted.some(item => canFightNow(player, item.rival) || hasFavourableBattle(player, item.rival, true))) { return null; }
     const best = hunted.map(item => ({ ...item, route: getBattleRoute(player, item.rival, approachMoves, ok, count) })).filter(item => item.route != null && item.route.moves > 1
         && !isFleetReturn(player, item.route.from, item.route.path[1]))
         .sort((a, b) => a.route.moves - b.route.moves || b.route.count - a.route.count)[0];
-    return best == null ? null : getFirstRouteMove(player, best.rival, best.route, ", " + best.reason);
+    if (best == null) { return null; }
+    const first = getFirstRouteMove(player, best.rival, best.route, ", " + best.reason);
+    return prey != null ? { ...first, hunt: true } : first;
 }
 
 function getMovesToBattle(player, rival, most) {
@@ -1073,6 +1091,10 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
             return { ...found, why: fateMove.why };
         }
     }
+    // Hunting comes before taxing and building (getPrey)
+    const prey = getPrey(player);
+    const hunt = prey.length > 0 ? getApproachMove(player, ok, canTake, prey) : null;
+    if (hunt != null) { return hunt; }
     // A Rival's city it doesn't control, only with enough fresh ships to control it once they're
     // there: more than any Rival's (#209). Otherwise it can't tax it, so the Move is no use
     const controlsAfter = (id, found) => getShips(id, player.number).fresh + found.count > Math.max(0, ...getRivalNumbers(player).map(number => getShips(id, number).fresh));

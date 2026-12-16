@@ -16,6 +16,7 @@
 // spite    - times what stopping a Rival securing a Court card is worth to it
 // target(player, rival) - how much more it wants to battle that Rival
 // hunts(player, rival)  - why it goes after that Rival from more than one Move away, or null
+// huntsFirst - it goes after those Rivals before it builds or taxes
 // deal(bot, other)      - { required, reason }: how much less (below 0) or more it asks for in a deal
 
 const fateCharacters = {
@@ -31,8 +32,8 @@ const fateCharacters = {
         risk: 1.4, nerve: -1, spite: 2,
         target: (player, rival) => canRaidSomewhere(player, rival) ? Math.min(getStealableGuildCount(rival) * 0.75, 2) : 0 },
     // The Admiral: a career officer. Outlaws first is already in empire.js (battleTargetBonus)
-    7: { name: "Career officer", text: "bold in battle but disciplined, and goes after Outlaws first.",
-        risk: 0.7, nerve: 1, steady: 0.5,
+    7: { name: "Career officer", text: "bold in battle but disciplined, and hunts Outlaws before it builds or taxes.",
+        risk: 0.7, nerve: 1, steady: 0.5, huntsFirst: true,
         hunts: (player, rival) => isRegent(player) && !isRegent(rival) ? "an Outlaw" : null },
     // The Pirate: an opportunist. The richest Rival it can raid, and the least guarded
     12: { name: "Opportunist", text: "goes after whoever has the most to steal and the fewest ships guarding it, spares buildings to raid them again, roams, and drives a hard bargain.",
@@ -104,6 +105,8 @@ registerCampaignHook("hunts", (player, rival) => {
     const character = getCharacter(player);
     return (character != null && character.hunts != null && character.hunts(player, rival)) || undefined;
 });
+
+registerCampaignHook("huntsFirst", player => (getCharacter(player) || {}).huntsFirst === true ? true : undefined);
 
 function getCharacterDeal(bot, other) {
     // What it asks for in a Summit deal (negotiation.js getDealReasons), or null
