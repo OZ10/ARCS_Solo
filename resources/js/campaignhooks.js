@@ -3,6 +3,7 @@
 // campaign game every call does nothing and returns undefined, so the base game plays exactly as before.
 //
 // The hooks, where they're called and what an answer means:
+//   extraActionUses(player, action) bot.js: how many times a Fate card lets it act instead of this action
 //   afterSetup()                  game.js setupGame: the players are created and the cards dealt
 //   buildActionDeck(cards)        game.js resetRound: change the action deck (cards) for this round
 //   panelBuilt(player, panel)     panel.js clonePlayerNodeAndSetup: add to a player's panel

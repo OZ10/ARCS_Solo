@@ -506,7 +506,7 @@ function getActionPlanScore(player, action, focus) {
         case "build":
             // Nothing the board allows it to build (#183). Not "can't build what it wants most", which
             // ruled out every Build, ships too (#235): the board says what it can build
-            if (chooseBoardBuild(player) == null && !canUseGuildActionInsteadOf(player, "build")) { return { score: planImpossible }; }
+            if (chooseBoardBuild(player) == null && !canUseGuildActionInsteadOf(player, "build") && getExtraActionUses(player, "build") == 0) { return { score: planImpossible }; }
             if (player.shipsBoardValue < getShipTarget(player)) { score += weights.buildFewShips; reason = "more ships: it wants about " + shipsPerBuilding + " per building, or repair a damaged one"; }
             else if (isNearCityBonus(player)) { score += weights.buildNearBonus; reason = "towards the city bonus"; }
             // #200 phase 3: a city opens a resource slot when they're full or nearly; ships when
