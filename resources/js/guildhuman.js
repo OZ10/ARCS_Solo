@@ -68,6 +68,8 @@ function getHumanGuildBlock(player, kind) {
     // Why it can't be used now, or null. In a campaign, Guild Overseers first (campaign/fatebots.js)
     const overseers = typeof getOverseersBlock == "function" ? getOverseersBlock(player) : null;
     if (overseers != null) { return overseers; }
+    const own = runCampaignHook("humanGuildBlock", player, kind);
+    if (own !== undefined) { return own; }
     if (guildGainResources[kind] != null) { return getEmptySlots(player) == 0 ? "no empty resource slot" : null; }
     if (kind == "pressgang" || kind == "execute") { return player.captivesValue > 0 ? null : "no Captives"; }
     if (kind == "abduct") {
@@ -115,6 +117,8 @@ function openHumanGuild(kind) {
 }
 
 function showHumanGuild(kind) {
+    // One with a window of its own (campaign/blightcards.js)
+    if (runCampaignHook("showHumanGuild", getTurnPlayer(), kind) === true) { return; }
     humanGuildWindow = { kind: kind, counts: {}, whose: {}, count: 1, choice: null, give: null };
     renderHumanGuild();
 }

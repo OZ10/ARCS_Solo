@@ -58,10 +58,10 @@ function isSpecialTargetIn(id, option) {
     return hasImperialShips(id);
 }
 
-function getSpecialTargetNeeded(id, option) {
+function getSpecialTargetNeeded(id, option, player) {
     // Fresh ships it wants there: enough for the Blight's toughness, more than the Imperial ships.
     // Only damaged Blight needs fewer (the user, 2026-11-27)
-    if (option.kind == "blight") { const blight = getBlight(id); return blight.fresh > 0 ? blightFleet : Math.min(blight.damaged + 1, blightFleet); }
+    if (option.kind == "blight") { const blight = getBlight(id), easier = runCampaignHook("blightFleetNeeded", player, blight); if (easier != null) { return easier; } return blight.fresh > 0 ? blightFleet : Math.min(blight.damaged + 1, blightFleet); }
     if (option.kind == "empire") { return getImperial(id).fresh + 1; }
     return 1;
 }
@@ -79,12 +79,12 @@ function findSpecialTargetSystem(player, option) {
     // Imperial Officers: the Imperial ships there attack the Blight or the Free States with it, even
     // alone; never the Empire (#296)
     const fresh = id => getShips(id, player.number).fresh + (option.kind != "empire" ? getOfficersImperial(player, id, true) : 0);
-    const here = getSystemIds().filter(id => isTarget(id) && fresh(id) >= getSpecialTargetNeeded(id, option))
+    const here = getSystemIds().filter(id => isTarget(id) && fresh(id) >= getSpecialTargetNeeded(id, option, player))
         .sort((a, b) => own(b) - own(a) || fresh(b) - fresh(a))[0];
     if (here != null) { return here; }
     const canMoveFirst = getBotPlay(player) != null ? canBotTakeAction(player, "move")
         : getFleetMove(player) != null || getBotCards(player).some(card => card.actions.includes("move"));
-    return canMoveFirst ? (getReachableTargets(player, isTarget, id => getSpecialTargetNeeded(id, option))[0] || null) : null;
+    return canMoveFirst ? (getReachableTargets(player, isTarget, id => getSpecialTargetNeeded(id, option, player))[0] || null) : null;
 }
 
 function getSpecialTargetSystem(player) {
@@ -105,12 +105,17 @@ function getMovableFresh(player, id) {
 function noteMovedThisPlan(where) {
     // Ships that went somewhere to battle may go on; any others stay. Each journey once: a second Move
     // the same way would only have needed the first to take more ships
-    if (where == null || where.to == null) { return; }
+    // Blight moved on its own (campaign/blightcards.js): no ships to keep where they are
+    if (where == null || where.to == null || isBlightOnlyMove(where)) { return; }
     if (where.from != null) { movedThisPlan.journeys = (movedThisPlan.journeys || []).concat(where.from + ">" + where.to); }
     // On the way somewhere to battle: they don't settle where they stop (isSettledSpot)
     // Nor on the way to a place its Fate wants, further away
     if (/battle/i.test(where.why || "") || where.goal != null) { movedThisPlan.passing = (movedThisPlan.passing || []).concat(where.to); return; }
     movedThisPlan[where.to] = (movedThisPlan[where.to] || 0) + (where.count || 0);
+}
+
+function isBlightOnlyMove(where) {
+    return where != null && where.blight != null && !(where.count > 0) && !(where.damaged > 0);
 }
 
 function isJourneyMade(from, to) {
@@ -194,7 +199,7 @@ function getCityGap(player, id) {
 function noteFleetIntent(player, where) {
     // A bot's Move carried out on the real board: why the ships went, and how exposed it left where
     // they came from (a reason to go back must be new: a bigger gap there than when they left)
-    if (player.isHuman || where == null || where.from == null || where.to == null) { return; }
+    if (player.isHuman || where == null || where.from == null || where.to == null || isBlightOnlyMove(where)) { return; }
     const act = getCurrentActNumber();
     const kept = (player.fleetIntents || []).filter(intent => intent.act == act && intent.round >= roundNumber - 1)
         // Those that moved on no longer count there; any left behind still do
@@ -862,7 +867,7 @@ function getUsefulMoveCount(player, most = 3) {
             while (count < most) {
                 const where = chooseBoardMove(player, null, getNewCityResource(player), movedFrom);
                 if (where == null) { break; }
-                movedFrom.push(where.from);
+                if (!isBlightOnlyMove(where)) { movedFrom.push(where.from); }
                 applyBoardStep(player, where);
                 // The same ships aren't moved again (#259)
                 noteMovedThisPlan(where);
@@ -923,7 +928,11 @@ function getBattleSystem(player, targetNumber) {
 function chooseBoardMove(player, battleTarget, wantsCity, avoid = []) {
     // No more ships than its Leader lets it move at a time (Rebel, Disorganized: leaderrules.js)
     const where = chooseBoardMoveAny(player, battleTarget, wantsCity, avoid);
-    return where == null ? null : keepFlagshipBack(player, addDamagedShips(player, { ...where, count: Math.min(where.count, getLeaderMoveLimit(player)) }));
+    if (where == null || isBlightOnlyMove(where)) { return where; }
+    const full = keepFlagshipBack(player, addDamagedShips(player, { ...where, count: Math.min(where.count, getLeaderMoveLimit(player)) }));
+    // Blight it controls goes with them, when that serves its Fate (campaign/blightcards.js)
+    const blight = runCampaignHook("blightWithShips", player, full);
+    return blight != null ? { ...full, blight: blight } : full;
 }
 
 function keepFlagshipBack(player, where) {
@@ -1006,6 +1015,8 @@ function getImperialShelterMove(player, ok, stays = () => false) {
 
 function getBotMoveText(player, where, to = where.to) {
     // e.g. "Move its Flagship and 2 fresh ships 1 ☾ Fuel → 1 ▲ Weapon": fresh and damaged said apart (#214)
+    const blight = where.blight == null ? "" : [[where.blight.fresh, "fresh"], [where.blight.damaged, "damaged"]].filter(([count]) => count > 0).map(([count, word]) => count + " " + word).join(" and ") + " Blight";
+    if (isBlightOnlyMove(where)) { where.imperial = null; return "Move " + blight + " " + getSystemName(where.from) + " &rarr; " + getSystemName(to); }
     // Not a Slipstream Drive move: the Flagship stays (campaign/flagships.js), as the board step does
     const flagship = player.flagship != null && hasFlagshipAt(where.from, player.number) && !where.noFlagship;
     const damaged = where.damaged || 0;
@@ -1016,7 +1027,7 @@ function getBotMoveText(player, where, to = where.to) {
     where.imperial = escort;
     const imperial = escort == null ? "" : " and " + (escort.fresh > 0 ? escort.fresh + " fresh" : "") + (escort.fresh > 0 && escort.damaged > 0 ? " and " : "") + (escort.damaged > 0 ? escort.damaged + " damaged" : "")
         + " Imperial ship" + (escort.fresh + escort.damaged == 1 ? "" : "s");
-    return "Move " + (flagship ? "its Flagship" + (ships != "" ? " and " : "") : "") + ships + imperial + " " + getSystemName(where.from) + " &rarr; " + getSystemName(to);
+    return "Move " + (flagship ? "its Flagship" + (ships != "" ? " and " : "") : "") + ships + imperial + (blight != "" ? " and " + blight : "") + " " + getSystemName(where.from) + " &rarr; " + getSystemName(to);
 }
 
 function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
@@ -1130,6 +1141,9 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
     // Outnumbered on its own: next to the Imperial ships for their protection (a Regent, campaign, #259)
     const shelter = getImperialShelterMove(player, ok, from => getFateHoldCount(player, from, fateMove) > 0 || (prey.length > 0 && getShips(from, player.number).fresh >= 2));
     if (shelter != null) { return shelter; }
+    // Blight it controls, moved on its own for its Fate (campaign/blightcards.js)
+    const blightMove = runCampaignHook("blightMove", player);
+    if (blightMove != null) { return blightMove; }
     // Where its Fate wants it (campaign/fateboard.js, #85): its Flagship with an escort, or ships to the place
     if (fateMove != null && fateMove.flagship) {
         const from = typeof getFlagshipSystem == "function" ? getFlagshipSystem(player) : null;
@@ -1437,6 +1451,7 @@ function applyBoardStep(player, where) {
         // The Gate Wraith: what it Catapults with, before its ships leave (campaign/gatewraith.js)
         const breakSource = where.breakGate != null && typeof getCatapultSource == "function" ? getCatapultSource(player, where.from) : undefined;
         moveShips(where.from, where.to, player.number, where.count, Math.min(where.damaged || 0, getShips(where.from, player.number).damaged));
+        if (where.blight != null) { moveBlight(where.from, where.to, where.blight.fresh, where.blight.damaged); }
         // Imperial ships going with them (#238), as many of those noted as are there
         if (where.imperial != null && getSystem(where.from).imperial != null) {
             const there = getImperial(where.from);
@@ -1473,6 +1488,7 @@ function applyBoardStep(player, where) {
     if (where.kind == "repair") {
         // A Regent's Imperial ship (campaign rulebook p.10)
         if (where.imperial === true) { repairImperial(where.system); }
+        else if (where.blight === true) { repairBlight(where.system); }
         // Its Flagship's Upgrade or Armor, or a Free building it controls (campaign rulebook pp.15, 22)
         else if (where.flagshipSlot != null) { const piece = player.flagship != null ? player.flagship.slots[where.flagshipSlot][where.flagshipPart] : null; if (piece != null) { piece.damaged = false; } }
         else if (where.freeBuilding != null) { repairFreeBuilding(where.system, where.freeBuilding); }
@@ -1491,13 +1507,18 @@ function getDamagedPieceCount(player) {
             + getImperialRepairSystems(player.number).reduce((total, id) => total + getImperial(id).damaged, 0)
             // Its Flagship's damaged pieces, and damaged Free buildings it controls
             + (typeof hasFlagship == "function" && hasFlagship(player) ? getFlagshipDamagedPieces(player).length : 0)
-            + getFreeRepairOptions(player.number).reduce((total, item) => total + getBuildings(item.system, freeOwner, item.kind).filter(building => building.damaged).length, 0);
+            + getFreeRepairOptions(player.number).reduce((total, item) => total + getBuildings(item.system, freeOwner, item.kind).filter(building => building.damaged).length, 0)
+            // Blight it wants fresh (campaign/blightcards.js)
+            + (runCampaignHook("blightToRepair", player) || []).length;
     });
 }
 
 function getDamagedPiece(player) {
     // Something of its to repair: a damaged ship first, then a building, then (a Regent) an
     // Imperial ship where it has pieces, which then holds the system for the Empire again
+    // Blight its Fate wants fresh comes before them (campaign/blightcards.js)
+    const blight = (runCampaignHook("blightToRepair", player) || [])[0];
+    if (blight != null) { return { system: blight, kind: "repair", blight: true, piece: "a damaged Blight" }; }
     const ship = getSystemIds().find(id => getShips(id, player.number).damaged > 0);
     if (ship != null) { return { system: ship, kind: "repair", piece: "a damaged ship" }; }
     const building = getBoardBuildings(player.number).find(item => item.damaged);
@@ -1538,7 +1559,7 @@ function placeBoardPlan(player, plan) {
                 }
                 if (where == null) { where = chooseBoardMove(player, targetNumber, getNewCityResource(player), movedFrom); }
                 // Its reason is where it's going and why
-                if (where != null) { movedFrom.push(where.from); step.text = getBotMoveText(player, where) + " (" + getMoveWhy(where) + ")"; }
+                if (where != null) { if (!isBlightOnlyMove(where)) { movedFrom.push(where.from); } step.text = getBotMoveText(player, where) + " (" + getMoveWhy(where) + ")"; }
                 // Nothing useful on the board: say so rather than leave it vague (#197)
                 else { step.text = "No Move: the board has nowhere useful to go, so skip this action"; }
             } else if (step.action == "build") {
@@ -2074,7 +2095,11 @@ function applyBattleToBoard(losses) {
     const noteDead = (owner, was, now, holder) => noteDestroyedShips(owner, { before: was, after: now }, holder);
     if (kind != null) {
         setShips(system, attacker, battle.ships, battle.attackerDamaged || 0);
-        if (kind == "blight") { setBlight(system, battle.fresh, battle.damaged); }
+        if (kind == "blight") {
+            const was = { ...getBlight(system) };
+            setBlight(system, battle.fresh, battle.damaged);
+            if (was.fresh != getBlight(system).fresh || was.damaged != getBlight(system).damaged) { runCampaignHook("blightHarmed", battle.attacker); }
+        }
         if (kind == "empire") { setImperial(system, battle.fresh, battle.damaged); noteDead("imperial", imperialBefore, getImperial(system), attacker); }
         noteDead(attacker, attackerBefore, getShips(system, attacker), kind == "empire" ? firstRegent : null);
         // Imperial ships that joined a Regent's attack on the Blight or the Free States (#265), as the
@@ -2171,7 +2196,7 @@ function rethinkBotBattles(player) {
         // Enough ships for it there, and for the same reason it went after it (findSpecialTargetSystem)
         if (isSpecial(number)) {
             const target = player.campaignTarget != null && player.campaignTarget.kind == number ? player.campaignTarget : { kind: number };
-            return getBattlePlacesFor(player, { campaignDefender: number }).filter(id => getShips(id, player.number).fresh >= getSpecialTargetNeeded(id, target)
+            return getBattlePlacesFor(player, { campaignDefender: number }).filter(id => getShips(id, player.number).fresh >= getSpecialTargetNeeded(id, target, player)
                 && (target.resource == null || getPlanetResource(id) == target.resource)
                 && !(target.reason == "clear" && (isGate(id) || getEmptySlotCount(id) == 0)) && !(target.reason == "threat" && getBuildings(id, player.number).length == 0))[0] || null;
         }

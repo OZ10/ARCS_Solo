@@ -645,8 +645,9 @@ function getActionUses(player, action, uses = {}) {
     } else if (action == "secure") {
         count = isMarketKnown() ? getCardsToSecure(player).length : 1;
     } else if (action == "battle") {
-        count = players.filter(other => other !== player && typeof other.number == "number" && canFightNow(player, other)).length;
+        count = players.filter(other => other !== player && typeof other.number == "number" && canFightNow(player, other)).length + getExtraActionUses(player, action);
     }
+    if (action == "tax") { count += getExtraActionUses(player, action); }
     uses[action] = count;
     return count;
 }

@@ -666,6 +666,20 @@ function moveImperial(from, to, fresh, damaged) {
     setImperial(to, here.fresh + fresh, here.damaged + damaged);
 }
 
+function moveBlight(from, to, fresh, damaged) {
+    // As many of those as are there (campaign/blightcards.js)
+    const there = getBlight(from), here = getBlight(to);
+    const moving = { fresh: Math.min(fresh, there.fresh), damaged: Math.min(damaged, there.damaged) };
+    setBlight(from, there.fresh - moving.fresh, there.damaged - moving.damaged);
+    setBlight(to, here.fresh + moving.fresh, here.damaged + moving.damaged);
+}
+
+function repairBlight(id, back = false) {
+    // One damaged Blight turned fresh, or back again
+    const blight = getBlight(id), change = back ? -1 : 1;
+    if ((back ? blight.fresh : blight.damaged) > 0) { setBlight(id, blight.fresh + change, blight.damaged - change); }
+}
+
 function getMoveStop(from, to, playerNumber) {
     // Where ships heading for to will really stop: to if they can reach it, otherwise the first gate
     // on a Catapult route there that someone else controls (the user). null if they can't get

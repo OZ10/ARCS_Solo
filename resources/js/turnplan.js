@@ -394,18 +394,20 @@ function getActionPlanScore(player, action, focus) {
             break;
         }
 
-        case "battle":
-            if (player.shipsBoardValue == 0 && action != focus && !(typeof hasFlagship == "function" && hasFlagship(player))) { return { score: planImpossible }; }
+        case "battle": {
+            // A Fate card used instead of a Battle (campaignhooks.js extraActionUses)
+            const instead = getExtraActionUses(player, "battle") > 0;
+            if (!instead && player.shipsBoardValue == 0 && action != focus && !(typeof hasFlagship == "function" && hasFlagship(player))) { return { score: planImpossible }; }
             // No Rival its ships can reach this turn on the board (#188). A campaign's own targets aside
-            if (!player.campaignTarget && !players.some(other => other !== player && canReachRival(player, other))) { return { score: planImpossible }; }
+            if (!instead && !player.campaignTarget && !players.some(other => other !== player && canReachRival(player, other))) { return { score: planImpossible }; }
             // Nowhere it can fight at good odds: as many ships as the defender, or all theirs
             // damaged. Better to use the action for something else (#198)
-            if (!player.campaignTarget && !players.some(other => other !== player && hasFavourableBattle(player, other))) { return { score: planImpossible }; }
+            if (!instead && !player.campaignTarget && !players.some(other => other !== player && hasFavourableBattle(player, other))) { return { score: planImpossible }; }
             // In a campaign, only for a reason: an ambition, a raid, the leader, an unguarded building,
             // a cheap city or its Fate. Not just because it has the fleet (the user, 2026-11-27)
             if (campaignMode && !player.campaignTarget) {
                 const useful = getUsefulRivalBattle(player);
-                if (useful == null && action != focus) { return { score: planImpossible }; }
+                if (!instead && useful == null && action != focus) { return { score: planImpossible }; }
                 if (useful != null) { reason = useful.reason; }
             }
             // Early in each Act, or on its own buildings, clearing the Blight it can reach is worth a Battle (the user, 2026-11-27)
@@ -438,6 +440,7 @@ function getActionPlanScore(player, action, focus) {
                 if (reason == "") { reason = "a Rival's building in reach has no ships guarding it"; }
             }
             break;
+        }
 
         case "secure":
             // With the market entered, it knows whether there's anything it can secure
@@ -473,6 +476,8 @@ function getActionPlanScore(player, action, focus) {
 
         case "tax": {
             const targets = getCitiesToTax(player);
+            // A Guild card used instead of a Tax (campaignhooks.js extraActionUses)
+            if (targets.length == 0 && getExtraActionUses(player, "tax") > 0) { break; }
             // Only with a Rival city it can tax and capture from (#255)
             if (chasing("tyrant") && !(player.noTax || []).includes("TYRANT") && getCaptureTaxCities(player).length > 0) { score += weights.taxTyrant; reason = rivalTaxReason; helps = true; break; }
             // No room for the resource, even if it played the card for Tax (#187): unless it's one it's
@@ -793,7 +798,7 @@ function keepCampaignTargetReachable(player, chosen, available, preludeSpent) {
     // usual (#282: a Pivot's only action was a Battle at 3a, with its ships two systems away)
     const target = player.campaignTarget;
     if (target == null || target.system == null || typeof getSpecialTargetNeeded != "function") { return chosen; }
-    if (getShips(target.system, player.number).fresh >= getSpecialTargetNeeded(target.system, target)) { return chosen; }
+    if (getShips(target.system, player.number).fresh >= getSpecialTargetNeeded(target.system, target, player)) { return chosen; }
     if (chosen.some(pick => pick.action == "move") || preludeSpent.some(offer => offer.action == "move")) { return chosen; }
     if (hasTacticalMove(player)) { chosen.unshift({ action: "move", reason: "a free Move before the Battle (Warrior, Tactical)", tag: "" }); return chosen; }
     if (available.includes("move")) {

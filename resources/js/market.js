@@ -149,7 +149,9 @@ function getAgentsLeft(player) {
     const placedBy = (other, resource) => (other.outrageAgents || {})[resource];
     const ownOutrage = (player.outraged || []).filter(resource => placedBy(player, resource) == null).length;
     const onRivals = players.filter(other => other !== player).reduce((total, other) => total + (other.outraged || []).filter(resource => placedBy(other, resource) == player.number).length, 0);
-    return Math.max(agentsPerPlayer - onCourt - ownOutrage - onRivals - (player.agentsCaptive || 0) - (player.agentsTrophy || 0), 0);
+    return Math.max(agentsPerPlayer - onCourt - ownOutrage - onRivals - (player.agentsCaptive || 0) - (player.agentsTrophy || 0)
+        // Scrapped for good by a campaign card (campaign/blightcards.js)
+        - (runCampaignHook("agentsScrapped", player) || 0), 0);
 }
 
 function hasNoAgents(player) {

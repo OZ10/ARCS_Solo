@@ -198,7 +198,9 @@ function getStepBlockHtml(player, action, where, cardNumber = null) {
         const escort = where.imperial;
         const imperial = escort == null ? "" : getGameIcon("imperial") + " " + describe(escort.fresh || 0, escort.damaged || 0, "Imperial");
         // Its Flagship with its own icon, then its ships with theirs
-        const fleet = [own, imperial].filter(part => part != "").join(" + ");
+        const blight = where.blight == null ? "" : icon("bi-virus") + " " + [[where.blight.fresh, "fresh"], [where.blight.damaged, "damaged"]].filter(([count]) => count > 0).map(([count, word]) => count + " " + word).join(", ") + " Blight";
+        if (blight != "" && own == "") { return head("MOVE") + chips(getStepChip(where.from) + " <i class=\"bi bi-arrow-right\"></i> " + getStepChip(where.to)) + getStepLine("", "<b>" + blight + "</b>"); }
+        const fleet = [own, imperial, blight].filter(part => part != "").join(" + ");
         const ships = (flagship ? getFlagshipIconHtml() + " its Flagship" + (fleet != "" ? " + " : "") : "") + fleet;
         return head("MOVE") + chips(getStepChip(where.from) + " <i class=\"bi bi-arrow-right\"></i> " + getStepChip(where.to)) + (ships != "" ? getStepLine(fleet == "" ? "" : getGameIcon("ships"), "<b>" + ships + "</b>") : "");
     }
@@ -231,7 +233,7 @@ function getStepBlockHtml(player, action, where, cardNumber = null) {
     }
     if (action == "repair" && where.piece != null) {
         const piece = where.piece.replace(/^a damaged /, "1 ").replace(/^its damaged /, "its ");
-        const pieceIcon = where.building == "city" ? getGameIcon("cities") : where.building == "starport" ? getGameIcon("starports") : where.imperial ? getGameIcon("imperial") : /ship/.test(piece) ? getGameIcon("ships") : icon("bi-wrench");
+        const pieceIcon = where.building == "city" ? getGameIcon("cities") : where.building == "starport" ? getGameIcon("starports") : where.imperial ? getGameIcon("imperial") : where.blight ? icon("bi-virus") : /ship/.test(piece) ? getGameIcon("ships") : icon("bi-wrench");
         return head("REPAIR") + at + getStepLine(pieceIcon, "<b>Flip " + piece + "</b> to fresh");
     }
     if (action == "battle" && where.battle != null) {
