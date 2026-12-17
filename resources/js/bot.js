@@ -134,7 +134,12 @@ function avoidsConstruction(player) {
     // It was told it can't build or repair, or it has no reason to. A Guild card action it can
     // use instead of a Build still makes Construction worth playing (#86)
     if (player.canBuild != null) { return player.canBuild === false; }
-    return !wantsToBuild(player) && !canUseGuildActionInsteadOf(player, "build");
+    return !wantsToBuild(player) && !canUseGuildActionInsteadOf(player, "build") && getExtraActionUses(player, "build") == 0;
+}
+
+function getExtraActionUses(player, action) {
+    // In a campaign, what a Fate card lets it do instead of this action (campaignhooks.js)
+    return runCampaignHook("extraActionUses", player, action) || 0;
 }
 
 function withoutUselessConstruction(player, cards) {
@@ -621,7 +626,7 @@ function getActionUses(player, action, uses = {}) {
         // count instead (getUsefulMoveCount), with no rule about the turn (#259, the user)
         const ships = getShipSupply(player) > 0 ? getFreeShipStarports(player).length + (typeof hasFlagship == "function" && hasFlagship(player) && getFlagshipSystem(player) != null ? getFlagshipShipLimit(player) : 0) : 0;
         const slots = wantsToBuild(player) ? getBuildableSystems(n).reduce((total, id) => total + (isPlanet(id) ? getEmptySlotCount(id) : 1), 0) : 0;
-        count = ships + Math.min(slots, 2);
+        count = ships + Math.min(slots, 2) + getExtraActionUses(player, action);
     } else if (action == "repair") {
         count = getDamagedPieceCount(player);
     } else if (action == "move") {

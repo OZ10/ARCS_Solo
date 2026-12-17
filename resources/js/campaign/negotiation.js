@@ -481,7 +481,9 @@ function getBotOffer(bot) {
         const magnate = isMagnate(bot);
         // A resource it's chasing, or could still use for an ambition not yet declared (#259 Summits);
         // or one of their Favors, when it could later force them with it
-        const favorAsk = getDealMost(rival, "promise") > 0 && getFavorWorth(bot, rival) > dealValues.promise.get ? ["promise"] : [];
+        // Worked out once, as the reason below is about the same use
+        const favorUse = getFavorOptions(bot, rival)[0];
+        const favorAsk = getDealMost(rival, "promise") > 0 && favorUse != null && favorUse.value * favorFutureShare > dealValues.promise.get ? ["promise"] : [];
         const least = isPowerLeader(rival) ? 2 : 1;
         // Not a resource whose Monopoly a third player holds (Monopoly Consent, monopolies.js)
         // And what the Fates' cards in play let it ask for: a Guild card, a lore card, to be Forgiven (fatedeals.js)
@@ -505,8 +507,7 @@ function getBotOffer(bot) {
             if (isFateDealKey(ask)) {
                 reasons = [getFateAskReason(bot, rival, ask)];
             } else if (ask == "promise") {
-                const use = getFavorOptions(bot, rival)[0];
-                reasons = ["A Favor from " + (rival.isHuman ? "you" : "Player " + rival.number) + " lets it force " + (rival.isHuman ? "you" : "them") + " in a later Summit: " + use.why + "."];
+                reasons = ["A Favor from " + (rival.isHuman ? "you" : "Player " + rival.number) + " lets it force " + (rival.isHuman ? "you" : "them") + " in a later Summit: " + favorUse.why + "."];
             } else {
                 const holds = (rival.isHuman ? "you hold " : "Player " + rival.number + " holds ") + rival[ask + "Value"] + " " + preludeResourceNames[ask] + (rival[ask + "Value"] > 1 && ask != "fuel" ? "s" : "");
                 const need = getResourceNeed(bot, ask);

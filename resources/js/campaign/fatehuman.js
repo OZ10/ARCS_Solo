@@ -11,7 +11,8 @@ const fateCardActions = [
     ["fragment", "Repair Hammer", "repair", 11, [2]],
     ["prepare", "Prepare", "build", 11, [2]],
     ["break", "Break World", "battle", 11, [2]],
-    ["spawn", "Spawn", "build", 13, [2]],
+    // Spore Ships stays in play, so in Act III too, whatever its holder's Fate (campaign/blightspeaker.js)
+    ["spawn", "Spawn", "build", 13, [2, 3]],
     ["seed", "Seed", "build", 21, [3]],
     ["revolt", "Incite Revolt", "battle", 2, [3]],
     ["portal", "Use the Portal", "move", 9, [3]],
@@ -25,7 +26,7 @@ const fateCardActions = [
 
 function getFateCardActions(player) {
     if (typeof campaign == "undefined" || campaign == null) { return []; }
-    return fateCardActions.filter(([, , , fate, acts]) => hasFate(player, fate) && acts.includes(campaign.act))
+    return fateCardActions.filter(([kind, , , fate, acts]) => (kind == "spawn" ? hasSporeShips(player) : hasFate(player, fate)) && acts.includes(campaign.act))
         // The Clues need the app to hold the secret planet: a bot to their right
         .filter(([kind]) => kind != "clue" || isClueHolderBot());
 }

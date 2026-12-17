@@ -144,10 +144,11 @@ const fateSteers = {
     13: { 2: {
         name: "Blight Speaker",
         notes: ["<b>Won't battle the Blight</b>, and moves its ships to systems with Blight (Contact an Ancient Intelligence).",
-            "<b>Wants to win ambitions</b>: each one counts the Blight with its ships."],
+            "<b>Wants to win ambitions</b>: each one counts the Blight with its ships, so enough of them stay to live through a Crisis.",
+            "<b>Spawns</b> whenever its card can Build and it controls fresh Blight (Spread the Spores)."],
         avoidTargets: ["blight"],
-        plan: { move: { add: 0.5 }, build: { add: 0.25 } },
-        move: "ships to a system with Blight",
+        plan: player => isBlightSpeakerDone(player) ? {} : { move: { add: 0.5 }, build: getExtraActionUses(player, "build") > 0 ? { add: 0.75, reason: "Spawn: each Blight placed advances its objective" } : { add: 0.25 } },
+        move: player => isBlightSpeakerDone(player) ? null : "ships to a system with Blight",
         table: "<b>Spore Ships:</b> its Catapults aren't ended by Blight. <b>Spawn</b> (instead of a Build): damage a fresh Blight it controls to place a damaged Blight. <span class=\"text-secondary\">The app places its Spawns on its board and counts the Blight at the end of the chapter.</span>" } },
     // The Pacifist (Act II): no Trophies or Captives; Psionics spent while Empath is declared
     14: { 2: {
@@ -245,8 +246,9 @@ const actThreeSteers = {
         table: "<b>Rumors of the Haven:</b> the Haven stays secret. Follow the cards." },
     13: { ...fateSteers[13][2], deny: "warlord",
         notes: ["<b>Never declares Warlord</b>, and chases it once a Rival does (Gorge the Blight with Bodies, 1).",
-            "<b>Won't battle the Blight</b>, and moves its ships to it (2)."],
-        plan: { move: { add: 0.5 } },
+            "<b>Feeds its Blight Hunger</b>: it moves ships to the Blight until the next Crises would destroy enough pieces, and prefers Crises to Edicts then (2). It won't battle the Blight."],
+        plan: () => getHungerNeed() > 0 ? { move: { add: 0.5 } } : {},
+        move: () => getHungerNeed() > 0 ? "ships to the Blight, to feed its Blight Hunger" : null,
         table: "<b>Blight Hunger:</b> the pieces each Blight Crisis destroys go on it. <span class=\"text-secondary\">The app counts them in the Crises, and checks its grand ambitions at the end of the chapter.</span>" },
     14: { ...fateSteers[14][2],
         notes: ["<b>No battles</b> (Demonstrate Nonviolence, 1).", "<b>Spends its Psionics</b> in its prelude, so its Rivals hold more than it does (2)."],

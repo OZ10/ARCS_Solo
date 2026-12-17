@@ -113,6 +113,8 @@ function getFateMoveTarget(player) {
         const from = getWitnessSystems(player).find(id => getPlanetResource(id) != "psionics" && getShips(id, player.number).fresh > 0);
         if (from != null) { return { flagship: false, from: from, test: id => getPlanetResource(id) == "psionics", why: "for its Fate: to carry its Witness to a Psionic planet, to take it" }; }
     }
+    // The Blight Speaker: the Blight its objective counts, or what feeds its Blight Hunger (campaign/blightspeaker.js)
+    if (typeof getBlightSpeakerTarget == "function" && campaign != null && campaign.act > 1 && hasFate(player, 13)) { return getBlightSpeakerTarget(player); }
     const steer = getSteer(player);
     const text = steer == null ? null : getSteerField(steer, "move", player, null);
     if (text == null) { return null; }
@@ -133,8 +135,6 @@ function getFateMoveTarget(player) {
         [/no Banner/, true, id => isPlanet(id) && !has(id, "banner") && !others(id)],
         [/Hammer Fragment/, true, id => has(id, "hammerFragment")],
         [/with fresh Blight/, false, id => getBlight(id).fresh > 0],
-        // The Blight Speaker counts the Blight in systems with its ships: only a Move that raises it (#287)
-        [/with Blight/, false, id => blight(id), player => boardObjectiveCounts.blightWithShips(player)],
         [/Weapon planet/, false, id => getPlanetResource(id) == "weapons"],
         // The Founder (Act I): every system it controls counts
         [/no Rival or Imperial ships/, false, id => !hasImperialShips(id) && !players.some(other => other !== player && getShips(id, other.number).fresh + getShips(id, other.number).damaged > 0)],
@@ -147,7 +147,7 @@ function getFateMoveTarget(player) {
     ];
     const match = targets.find(([pattern]) => pattern.test(text));
     if (match == null) { return null; }
-    const target = { flagship: match[1], test: match[2], score: match[3] || null, why: "for its Fate: " + text.replace(/^(its Flagship|ships) to /, "to ") };
+    const target = { flagship: match[1], test: match[2], why: "for its Fate: " + text.replace(/^(its Flagship|ships) to /, "to ") };
     if (match[1] || !/to control it/.test(text)) { return target; }
     // A place to take control of, and then hold: the fresh ships that keep it (hold)
     const place = match[2];
@@ -320,14 +320,6 @@ function getFateBoardOffer(player, kind, can) {
             return system == null ? null : { where: { kind: "fate:break", system: system }, text: "flip the Hammer token at " + getSystemName(system) + " (Break World): everyone Provokes " + preludeResourceNames[getPlanetResource(system)] + " Outrage, and every building there is destroyed (no Trophies, no Ransack)",
                 why: "Crush a Planet into Dust: its objective advances 6." };
         }
-        case "spawn": {
-            // The Blight Speaker's Spawn: damage a fresh Blight it controls to place a damaged one there,
-            // where its ships are (Blight in systems with its ships counts for its objective)
-            const systems = canPlaceBlight() ? getSystemIds().filter(id => controls(id) && getBlight(id).fresh > 0) : [];
-            const system = best(systems, id => fresh(id));
-            return system == null ? null : { where: { kind: "fate:spawn", system: system }, text: "damage a fresh Blight at " + getSystemName(system) + " to place a damaged Blight there (Spawn)",
-                why: "Spread the Spores: each Blight placed advances its objective 1." };
-        }
         case "seed": {
             // The Naturalist's Seed: the app rolls the number die; a damaged Blight in a system with none in
             // that cluster, one it controls first
@@ -416,12 +408,7 @@ function applyFateBoardStep(player, where) {
             players.forEach(other => { if (typeof other.number == "number") { syncPanelFromBoard(other); } });
             break;
         }
-        case "fate:spawn": {
-            const blight = getBlight(system);
-            setBlight(system, blight.fresh - 1, blight.damaged + 1);
-            if (placeDamagedBlight(system)) { advanceObjective(player, 1, "placed Blight with Spore Ships (Spread the Spores)"); }
-            break;
-        }
+        case "fate:spawn": applySpawn(player, system); break;
         case "fate:seed": placeDamagedBlight(system); break;
         case "fate:revolt": {
             players.filter(other => other !== player).forEach(other => { const ships = getShips(system, other.number); if (ships.damaged > 0) { setShips(system, other.number, ships.fresh, 0); noteDestroyedShips(other.number, { before: ships, after: { fresh: ships.fresh, damaged: 0 } }); syncPanelFromBoard(other); } });

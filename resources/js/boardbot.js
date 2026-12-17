@@ -1048,13 +1048,15 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
     const reach = getRivalReach(player);
     // Where its Fate wants it (campaign/fateboard.js)
     const fateMove = typeof getFateMoveTarget == "function" ? getFateMoveTarget(player) : null;
-    const guards = from => {
+    const guards = (from, kind = "other") => {
         const fresh = getShips(from, player.number).fresh;
+        // Some Fates' holds give way to defending a city or holding a gate (the Blight Speaker's)
+        const fateHold = fateMove != null && fateMove.yields && moveKindRanks[kind] > moveKindRanks.fate ? 0 : getFateHoldCount(player, from, fateMove);
         // A campaign: more willing to leave buildings unguarded, to chase its Fate and ambitions while
         // its Rivals do the same (the user, #259). One of its own ships stays on a city when it has more
         // than one there; none on other buildings. A city a Rival fleet threatens is defended separately
         // Settlers on an open planet stay, as many as it sent there to build: only the extra ships go (#281)
-        if (campaignMode) { return Math.max(getBuildings(from, player.number, "city").length > 0 && fresh > 1 ? 1 : 0, getSettlerCount(player, from), getFateHoldCount(player, from, fateMove)); }
+        if (campaignMode) { return Math.max(getBuildings(from, player.number, "city").length > 0 && fresh > 1 ? 1 : 0, getSettlerCount(player, from), fateHold); }
         if (getBuildings(from, player.number, "city").length > 0) { return Math.min(fresh, Math.max(1, reach[from] > 0 ? reach[from] + 1 : 0)); }
         return holdsLoot && getBuildings(from, player.number).length > 0 && fresh > 1 ? 1 : 0;
     };
@@ -1069,8 +1071,8 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
         if (!ok(to)) { return null; }
         const spare = from => {
             const fresh = getShips(from, player.number).fresh, held = getHeldFresh(player, from, kind, to);
-            if (worth != null && getCityWorth(player, from) > worth) { return Math.min(Math.max(fresh - Math.max(guards(from), 2, held), 0), getMovableFresh(player, from)); }
-            return Math.max(Math.min(fresh - Math.max(guards(from), held), getMovableFresh(player, from)), 0);
+            if (worth != null && getCityWorth(player, from) > worth) { return Math.min(Math.max(fresh - Math.max(guards(from, kind), 2, held), 0), getMovableFresh(player, from)); }
+            return Math.max(Math.min(fresh - Math.max(guards(from, kind), held), getMovableFresh(player, from)), 0);
         };
         for (const from of getMoveSources(player, to).filter(source => !isSettledSpot(player, source) && spare(source) > 0 && !isJourneyMade(source, to))) {
             const taking = count == null ? spare(from) : Math.min(count, spare(from));
@@ -1157,17 +1159,18 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
         // The Gate Wraith collapses the gate it Catapults into, with all its fresh ships there (campaign/gatewraith.js)
         if (to != null && fateMove.breakGate) { return { from: fateMove.from, to: to, count: getShips(fateMove.from, player.number).fresh, why: fateMove.why, breakGate: to }; }
         if (to != null) { return { from: fateMove.from, to: to, count: canTake(fateMove.from) > 0 ? canTake(fateMove.from) : getShips(fateMove.from, player.number).fresh, why: fateMove.why }; }
+    } else if (fateMove != null && fateMove.choose != null) {
+        // It weighs up every Move itself (the Blight Speaker, campaign/blightspeaker.js)
+        const where = fateMove.choose(ok, canTake);
+        if (where != null) { return where; }
     } else if (fateMove != null && fateMove.control) {
         // To take control of a place: enough ships, from further away too (campaign/fateboard.js)
         const where = getFateControlMove(player, fateMove, ok, canTake);
         if (where != null) { return where; }
     } else if (fateMove != null) {
-        // Only where it gets its Fate further: with a count of its objective (the Blight Speaker's Blight
-        // with its ships), one that raises it (#287: 2c → 2 Gate left 2 damaged Blight for 1)
         for (const to of getSystemIds().filter(id => ok(id) && fateMove.test(id) && getMoveSources(player, id).length > 0)) {
             const found = move(to, 2, null, "fate");
             if (found == null || found.count == 0) { continue; }
-            if (fateMove.score != null && !isFateMoveGain(player, fateMove, addDamagedShips(player, found))) { continue; }
             return { ...found, why: fateMove.why };
         }
     }
@@ -1237,12 +1240,6 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
     // to fight it later. One Move away, or the first of two Moves towards it. Nothing about the turn
     // or chapter: while it has open space it can still reach, this is a Move worth making
     return getExpansionMove(player, ok, move);
-}
-
-function isFateMoveGain(player, fateMove, where) {
-    // Whether this Move raises its Fate's count (campaign/fateboard.js getFateMoveTarget's score)
-    const before = fateMove.score(player);
-    return withBoardCopy(() => { applyBoardStep(player, where); return fateMove.score(player) > before; });
 }
 
 function getExpansionTargets(player) {

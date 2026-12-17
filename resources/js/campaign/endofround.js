@@ -604,6 +604,9 @@ function getCrisesFactors(player) {
             }
         }
     }
+    // The Blight Speaker in Act III wants the Blight to destroy pieces (campaign/blightspeaker.js)
+    const hunger = getHungerFactor(player);
+    if (hunger != null) { factors.push(hunger); }
     return factors;
 }
 

@@ -33,7 +33,7 @@ function getFateActionOffers(player, wants, can) {
         add("Break World", "battle", "break");
     }
     // The Blight Speaker: Spore Ships
-    if (isFateActionPlayer(player, 13, [2])) { add("Spawn", "build", "spawn"); }
+    offers.push(...getSpawnOffers(player, can));
     // The Naturalist: Spore Guides
     if (isFateActionPlayer(player, 21, [3])) { add("Seed", "build", "seed"); }
     // The Founder: Freedom Fighters
