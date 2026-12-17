@@ -100,9 +100,16 @@ registerCampaignHook("marketValue", (player, entry) => {
     // Its objective in Act II and a grand ambition in Act III need it to stay First Regent, so it keeps the Council
     // from the Rivals too
     const steward = hasFate(player, 1);
-    if (isRegent(player)) { return (isFirstRegent(player) ? (steward ? councilValues.stewardStays[campaign.act] : councilValues.alreadyFirstRegent) : councilValues.becomeFirstRegent + (steward ? councilValues.stewardBecomes[campaign.act] : 0) + getFirstRegentGain(player).value) + summit; }
+    if (isRegent(player)) { return (isFirstRegent(player) ? Math.max(steward ? councilValues.stewardStays[campaign.act] : councilValues.alreadyFirstRegent, getCouncilThreat(player, entry) != null ? councilValues.becomeFirstRegent : 0) : councilValues.becomeFirstRegent + (steward ? councilValues.stewardBecomes[campaign.act] : 0) + getFirstRegentGain(player).value) + summit; }
     return Math.min(getTrustTotal(), getEmptySlots(player)) * councilValues.perStolen + summit;
 });
+
+function getCouncilThreat(player, entry) {
+    // The Rival Regent with the most agents on the Council, who'd take First Regent from this player, or null.
+    // An Outlaw who secures it can't (they steal from the Trust instead)
+    return players.filter(other => other !== player && isRegent(other) && getMarketAgents(entry, other) > 0)
+        .sort((a, b) => getMarketAgents(entry, b) - getMarketAgents(entry, a))[0] || null;
+}
 
 function getSummitWant(player) {
     // What calling a Summit is worth to it now (the guide, #259): a Regent that would rather be an
@@ -142,6 +149,8 @@ registerCampaignHook("marketReason", (player, entry) => {
     const summit = getSummitWant(player).reasons;
     const also = summit.length > 0 ? "; " + summit.join(", and ") : "";
     if (isRegent(player)) {
+        const threat = isFirstRegent(player) ? getCouncilThreat(player, entry) : null;
+        if (threat != null) { return "Player " + threat.number + " could take First Regent from it there" + also; }
         if (isFirstRegent(player)) { return (hasFate(player, 1) && campaign.act > 1 ? "it would stay First Regent, for its Fate, and choose Crises or Edicts" : "it would choose Crises or Edicts") + also; }
         const gain = getFirstRegentGain(player).reasons;
         return "it would become First Regent and choose the Edicts" + (gain.length > 0 ? ": " + gain.join(", and ") : "") + also;
