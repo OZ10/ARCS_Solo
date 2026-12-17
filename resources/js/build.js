@@ -84,6 +84,13 @@ function getBuildChoice(player, slotResources) {
             + (best == 2 ? ", and it's chasing " + capitalise(preludeAmbitions[resource] || "warlord") : "") + "." };
     }
 
+    // In a campaign, a city its Fate wants whatever the resource, such as for Imperial Quorum (campaignhooks.js)
+    const cityWhy = citiesLeft && slotResources.length > 0 ? runCampaignHook("wantsCity", player) : null;
+    if (cityWhy != null) {
+        const resource = slotResources.slice().sort((a, b) => getResourceNeed(player, b) - getResourceNeed(player, a))[0];
+        return { build: "city", resource: resource, reason: cityWhy };
+    }
+
     // Fewer starports than it wants (#142), unless it can add a city for an ambition it's chasing
     const chasedCity = citiesLeft ? slotResources.find(resource => getResourceNeed(player, resource) == 2) : null;
     if (slotResources.length > 0 && wantsStarport(player) && chasedCity == null) {

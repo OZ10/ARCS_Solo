@@ -11,7 +11,7 @@ const empireTargetWeights = { outlaw: 2.5, rivalRegent: -1 };
 // What the Imperial Council is worth to a bot in the Court (rules.js marketValues)
 // perTrustChased, edictsSpared: what becoming First Regent gains it now (getFirstRegentGain, #259)
 // summitToLeave, summitFavors: calling the Summit itself (getSummitWant, #259)
-const councilValues = { becomeFirstRegent: 1.5, alreadyFirstRegent: 0.5, perStolen: 0.75, perTrustChased: 0.5, edictsSpared: 0.75, summitToLeave: 1, summitFavors: 0.5 };
+const councilValues = { becomeFirstRegent: 1.5, alreadyFirstRegent: 0.5, stewardBecomes: { 1: 1, 2: 2, 3: 1.5 }, stewardStays: { 1: 0.5, 2: 2, 3: 1.5 }, perStolen: 0.75, perTrustChased: 0.5, edictsSpared: 0.75, summitToLeave: 1, summitFavors: 0.5 };
 
 function isRegent(player) {
     return campaign != null && campaign.players[player.number] != null && campaign.players[player.number].title == "regent";
@@ -97,7 +97,10 @@ registerCampaignHook("marketValue", (player, entry) => {
     // The Steward wants to be First Regent all the more (fatebots.js). And whoever secures it calls the
     // Summit (the guide: "make your own luck"), to leave the Empire or call in Favors (getSummitWant)
     const summit = getSummitWant(player).value;
-    if (isRegent(player)) { return (isFirstRegent(player) ? councilValues.alreadyFirstRegent : councilValues.becomeFirstRegent + (hasFate(player, 1) ? 1 : 0) + getFirstRegentGain(player).value) + summit; }
+    // Its objective in Act II and a grand ambition in Act III need it to stay First Regent, so it keeps the Council
+    // from the Rivals too
+    const steward = hasFate(player, 1);
+    if (isRegent(player)) { return (isFirstRegent(player) ? (steward ? councilValues.stewardStays[campaign.act] : councilValues.alreadyFirstRegent) : councilValues.becomeFirstRegent + (steward ? councilValues.stewardBecomes[campaign.act] : 0) + getFirstRegentGain(player).value) + summit; }
     return Math.min(getTrustTotal(), getEmptySlots(player)) * councilValues.perStolen + summit;
 });
 
@@ -139,7 +142,7 @@ registerCampaignHook("marketReason", (player, entry) => {
     const summit = getSummitWant(player).reasons;
     const also = summit.length > 0 ? "; " + summit.join(", and ") : "";
     if (isRegent(player)) {
-        if (isFirstRegent(player)) { return "it would choose Crises or Edicts" + also; }
+        if (isFirstRegent(player)) { return (hasFate(player, 1) && campaign.act > 1 ? "it would stay First Regent, for its Fate, and choose Crises or Edicts" : "it would choose Crises or Edicts") + also; }
         const gain = getFirstRegentGain(player).reasons;
         return "it would become First Regent and choose the Edicts" + (gain.length > 0 ? ": " + gain.join(", and ") : "") + also;
     }

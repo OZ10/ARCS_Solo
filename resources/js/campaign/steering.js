@@ -31,8 +31,9 @@ const fateSteers = {
         name: "Steward",
         notes: ["<b>Wants to be First Regent</b>: the Imperial Council is worth more to it, and it stays a Regent.",
             "<b>As First Regent</b>, it enforces the Policy whose Demand fills the Imperial Trust (Ensure the Emperor's Tribute).",
-            "<b>As First Regent</b>, it takes Imperial ships to clusters where the Empire controls nothing (Expand the Empire)."],
-        plan: { influence: { add: 0.25 } },
+            "<b>As First Regent</b>, it takes Imperial ships to clusters where the Empire controls nothing (Expand the Empire).",
+            "<b>Wants the most cities</b>, to pick the Policy (Imperial Quorum)."],
+        plan: player => getStewardPlan(player),
         policy: (firstRegent, policy, plan) => {
             const trust = plan.filter(item => item.kind != null && trustResources.includes(item.kind)).length;
             // Act II: each counts at the end of every chapter from now. Act III: until there's enough for its grand ambition

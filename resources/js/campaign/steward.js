@@ -240,7 +240,9 @@ function getPolicyWorthTo(player, policy) {
     if (isFirstRegent(player)) { return getPolicyValue(player, policy).value; }
     const before = campaign.policy;
     campaign.policy = policy;
-    try { return getEdictsFactors(player).reduce((total, factor) => total + factor.value, 0); } finally { campaign.policy = before; }
+    // What its Fate makes it worth too: the Steward's objective counts the Trust whoever is First Regent
+    const fate = getSteerPolicyBonus(player, policy, getDemandPlan(policy));
+    try { return getEdictsFactors(player).reduce((total, factor) => total + factor.value, 0) + (fate != null ? fate.value : 0); } finally { campaign.policy = before; }
 }
 
 function getQuorumPolicy(player) {
@@ -543,6 +545,25 @@ function showInsiders(number) {
 
 // Where a bot Steward takes Imperial ships. One fresh Imperial ship gives the Empire control, and each of its
 // own ships moving can take one along
+
+function wantsQuorumCity(player) {
+    // Act II: one more city gives it the most cities, or ties for the most, so it picks the Policy (or no Rival
+    // does), and that fills the Imperial Trust. Not while it has hardly any ships to hold them with
+    if (!hasFate(player, 1) || campaign.act != 2 || !hasQuorum() || !isRegent(player) || getBoardShips(player.number) < 3) { return false; }
+    const most = Math.max(0, ...players.filter(other => other !== player && isRegent(other)).map(other => getBuiltCount(other, "city")));
+    const own = getBuiltCount(player, "city");
+    return own <= most && own + 1 >= most;
+}
+
+registerCampaignHook("wantsCity", player => wantsQuorumCity(player) ? "For its Fate: the most cities, to pick the Policy (Imperial Quorum)." : undefined);
+
+function getStewardPlan(player) {
+    // What its Fate adds to its turn's plan (steering.js): the Council, and a city for Imperial Quorum
+    const plan = { influence: { add: 0.25 } };
+    const build = wantsQuorumCity(player) ? chooseBoardBuild(player) : null;
+    if (build != null && build.kind == "city") { plan.build = { add: 0.5, reason: "a city, to have the most and pick the Policy (Imperial Quorum)" }; }
+    return plan;
+}
 
 function getStewardGoals(player) {
     // Act II: a system in each cluster the Empire holds nothing in (Expand the Empire counts for the First Regent
