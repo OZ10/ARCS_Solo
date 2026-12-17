@@ -46,6 +46,9 @@
 //   afterSecure(player, card)     market.js secureMarketCard: after a card is secured (the Conspirator)
 //   noCityOutrage(attacker, defender, system) battle.js, boardhuman.js (player numbers): true when destroying the
 //                                 city there doesn't Provoke Outrage (Feudal Law's Vassals)
+//   battleReason(player, rival)   boardbot.js getUsefulRivalBattle: why to battle this Rival, or undefined
+//   battleSiteBonus(player, rival, system) boardbot.js getBattleSystem: more (or less) that a system is worth
+//   needsWeaponToBattle(player)   prelude.js: true when its only Weapon must be kept to battle with (Ceasefires)
 //   takeAttached(player, entry)   market.js takeAttachedCards: a campaign card attached that isn't kept with the
 //                                 Guild cards: its name in a list, once carried out (Claims of Nobility)
 //   attachedValue(player, number) market.js getAttachedValue: more that an attached card is worth to a bot

@@ -59,10 +59,10 @@ function getHumanLorePlaces(player, kind) {
                     sub: (move.owner === player ? "Your" : "Player " + move.owner.number + "'s") + " " + shipsOf(move.from, move.owner.number) + " ship" + (shipsOf(move.from, move.owner.number) == 1 ? "" : "s") }));
         }
         case "martyr":
-            return getSystemIds().filter(id => getShips(id, n).fresh > 0).flatMap(id => rivals.filter(rival => shipsOf(id, rival.number) > 0)
+            return getSystemIds().filter(id => getShips(id, n).fresh > 0).flatMap(id => rivals.filter(rival => shipsOf(id, rival.number) > 0 && !isPeaceBlocked(id, n))
                 .map(rival => ({ where: { kind: "martyr", system: id, rival: rival.number }, label: getSystemName(id), sub: "Destroy 1 of Player " + rival.number + "'s ships there, as a Trophy" })));
         case "rifles":
-            return getSystemIds().filter(id => getRifleDice(player, id) > 0).flatMap(from => getAdjacent(from).flatMap(at => rivals.filter(rival => shipsOf(at, rival.number) > 0 || getBuildings(at, rival.number).length > 0)
+            return getSystemIds().filter(id => getRifleDice(player, id) > 0).flatMap(from => getAdjacent(from).flatMap(at => rivals.filter(rival => (shipsOf(at, rival.number) > 0 || getBuildings(at, rival.number).length > 0) && !isPeaceBlocked(at, n))
                 .map(rival => ({ where: { kind: "rifles", from: from, at: at, rival: rival.number, dice: getRifleDice(player, from) }, label: getSystemShortName(from) + " &rarr; " + getSystemShortName(at),
                     sub: getRifleDice(player, from) + " skirmish " + (getRifleDice(player, from) == 1 ? "die" : "dice") + " at Player " + rival.number }))));
         default:

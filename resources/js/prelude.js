@@ -558,9 +558,10 @@ function getPreludeOffers(player) {
     // A Weapon lets any of the card's actions Battle this turn (it doesn't give extra actions),
     // so only when the card has actions and doesn't battle already (rulebook p.17)
     // Only with a battle at good odds it can reach this turn (#188), even when chasing Warlord
-    if (play.count > 0 && !play.actions.includes("battle") && battleWhy != null && players.some(other => other !== player && hasFavourableBattle(player, other))) {
+    const keepsWeapon = available.weapons == 1 && runCampaignHook("needsWeaponToBattle", player) === true;
+    if (play.count > 0 && !keepsWeapon && !play.actions.includes("battle") && battleWhy != null && players.some(other => other !== player && hasFavourableBattle(player, other))) {
         offerAction("weapons", "Its card's actions can Battle this turn", "battle", true, battleWhy + ", and its card can't Battle.");
-    } else if (play.count > 0 && !play.actions.includes("battle") && players.some(other => other !== player && hasFavourableBattle(player, other))) {
+    } else if (play.count > 0 && !keepsWeapon && !play.actions.includes("battle") && players.some(other => other !== player && hasFavourableBattle(player, other))) {
         // The board shows a battle at good odds (#197, #198): decided, not a guess
         offerAction("weapons", "Its card's actions can Battle this turn", "battle", true, "The board shows a battle it can win the odds in, and its card can't Battle.");
     }

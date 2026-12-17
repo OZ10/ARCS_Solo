@@ -91,13 +91,16 @@ function getHumanActionNote(player, type) {
             const places = getHumanBattlePlaces(player).map(place => ({ system: place.system, who: place.rivals.map(rival => "Player " + rival) }));
             if (campaignOn) {
                 getAttackSystems(player).forEach(id => {
-                    const found = Object.keys(kinds).filter(kind => (kind != "empire" || !isRegent(player)) && !(kind == "free" && typeof cannotHarmFree == "function" && cannotHarmFree(player)) && isSpecialTargetIn(id, { kind: kind })).map(kind => kinds[kind]);
+                    const found = Object.keys(kinds).filter(kind => (kind != "empire" || !isRegent(player)) && !(kind == "free" && typeof cannotHarmFree == "function" && cannotHarmFree(player)) && isSpecialTargetIn(id, { kind: kind }) && !isPeaceBlocked(id, number, kind)).map(kind => kinds[kind]);
                     if (found.length == 0) { return; }
                     const place = places.find(item => item.system == id);
                     if (place != null) { place.who = place.who.concat(found); } else { places.push({ system: id, who: found }); }
                 });
             }
-            return places.length > 0 ? "Where your ships can battle: " + places.map(place => getSystemName(place.system) + " (" + place.who.join(", ") + ")").join(", ") : "None of your ships share a system with a Rival";
+            // At Peace with no Weapon (campaign/peacekeeper.js)
+            const peace = typeof getPeaceTurnNote == "function" ? getPeaceTurnNote(player) : "";
+            return places.length > 0 ? "Where your ships can battle: " + places.map(place => getSystemName(place.system) + " (" + place.who.join(", ") + ")").join(", ") + (peace != "" ? ". " + peace : "")
+                : peace != "" ? peace : "None of your ships share a system with a Rival";
         }
         case "build": return getHumanBuildOptions(player).length > 0 ? "Where you can: " + [...new Set(getHumanBuildOptions(player).map(option => option.system))].map(getSystemName).join(", ") : "Nowhere on the board";
         case "repair": return getHumanRepairOptions(player).length > 0 ? "Damaged: " + [...new Set(getHumanRepairOptions(player).map(option => option.system))].map(getSystemName).join(", ") : "Nothing damaged";
@@ -181,7 +184,7 @@ function isHumanActionPossible(player, type) {
             if (getHumanBattlePlaces(player).length > 0) { return true; }
             // In a campaign: the Blight, the Empire or the Free States where its ships are
             return typeof isSpecialTargetIn == "function" && typeof campaign != "undefined" && campaign != null
-                && getAttackSystems(player).some(id => ["blight", "empire", "free"].some(kind => (kind != "empire" || !isRegent(player)) && isSpecialTargetIn(id, { kind: kind })));
+                && getAttackSystems(player).some(id => ["blight", "empire", "free"].some(kind => (kind != "empire" || !isRegent(player)) && isSpecialTargetIn(id, { kind: kind }) && !isPeaceBlocked(id, n, kind)));
         }
         case "build": return getHumanBuildOptions(player).length > 0;
         case "repair": return getHumanRepairOptions(player).length > 0;
@@ -299,7 +302,7 @@ function undoBoardAction(index) {
 
 function getHumanBattlePlaces(player) {
     // Systems with its ships (or its Flagship) and a Rival's pieces: [{ system, rivals }]
-    return getAttackSystems(player).map(id => ({ system: id, rivals: players.filter(other => other.number != player.number && hasTargetsIn(id, other) && canHarmIn(id, player.number, other.number)).map(other => other.number) }))
+    return getAttackSystems(player).map(id => ({ system: id, rivals: players.filter(other => other.number != player.number && hasTargetsIn(id, other) && canBattleIn(id, player.number, other.number)).map(other => other.number) }))
         .filter(place => place.rivals.length > 0);
 }
 
@@ -473,7 +476,7 @@ function getHumanTaxOptions(player) {
     const options = getTaxableCities(player.number).filter(city => !taxed.includes(city.system + ":" + city.owner)).filter(unique);
     // Overseer (Ruthless): once a turn, a city taxed this turn again, hitting it
     if (canUseRuthless(player) && taxed.length > 0) {
-        getTaxableCities(player.number).filter(city => !city.slot && !(city.owner == freeOwner && typeof cannotHarmFree == "function" && cannotHarmFree(player)) && taxed.includes(city.system + ":" + city.owner)).filter(unique)
+        getTaxableCities(player.number).filter(city => !city.slot && !(city.owner == freeOwner && typeof cannotHarmFree == "function" && cannotHarmFree(player)) && (city.owner == player.number || !isPeaceBlocked(city.system, player.number)) && taxed.includes(city.system + ":" + city.owner)).filter(unique)
             .forEach(city => options.push({ ...city, ruthless: true }));
     }
     return options;
@@ -1155,11 +1158,11 @@ function getBattlePlacesFor(attacker, defender) {
         // Book of Liberation: they can't harm Free buildings (campaign/liberation.js)
         if (defender.campaignDefender == "free" && typeof cannotHarmFree == "function" && cannotHarmFree(attacker)) { return []; }
         const imperial = defender.campaignDefender == "empire" ? [] : imperialOnly;
-        return [...new Set(getAttackSystems(attacker).concat(imperial))].filter(id => isSpecialTargetIn(id, { kind: defender.campaignDefender }));
+        return [...new Set(getAttackSystems(attacker).concat(imperial))].filter(id => isSpecialTargetIn(id, { kind: defender.campaignDefender }) && !isPeaceBlocked(id, attacker.number, defender.campaignDefender));
     }
     if (typeof defender.number != "number") { return []; }
-    // Not where the Truce Law shields a Rival Regent
-    return [...new Set(getAttackSystems(attacker).concat(imperialOnly))].filter(id => hasTargetsIn(id, defender) && canHarmIn(id, attacker.number, defender.number));
+    // Not where the Truce Law shields a Rival Regent, nor at Peace with no Weapon
+    return [...new Set(getAttackSystems(attacker).concat(imperialOnly))].filter(id => hasTargetsIn(id, defender) && canBattleIn(id, attacker.number, defender.number));
 }
 
 function showBattleSystems() {
@@ -1181,6 +1184,8 @@ function showBattleSystems() {
     }
     // Feudal Law between a Lord and a Vassal in a Fief (campaign/fiefs.js)
     if (typeof getFeudalBattleNote == "function") { holder.innerHTML += tagPlayerNames(getFeudalBattleNote()); }
+    // What a battle at Peace costs (campaign/peacekeeper.js)
+    if (typeof getPeaceBattleNote == "function") { holder.innerHTML += tagPlayerNames(getPeaceBattleNote()); }
 }
 
 function chooseBattleSystem(id) {

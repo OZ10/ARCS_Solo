@@ -76,7 +76,8 @@ function findSpecialTargetSystem(player, option) {
     // A planet with room to build (#259)
     // Blight threatening its buildings: only where its own buildings are, never a Rival's city (#295)
     const isTarget = id => isSpecialTargetIn(id, option) && !(option.kind == "blight" && option.reason == "clear" && (isGate(id) || getEmptySlotCount(id) == 0))
-        && !(option.kind == "blight" && option.reason == "threat" && own(id) == 0);
+        && !(option.kind == "blight" && option.reason == "threat" && own(id) == 0)
+        && !isPeaceBlocked(id, player.number, option.kind);
     // Imperial Officers: the Imperial ships there attack the Blight or the Free States with it, even
     // alone; never the Empire (#296)
     const fresh = id => getShips(id, player.number).fresh + (option.kind != "empire" ? getOfficersImperial(player, id, true) : 0);
@@ -356,12 +357,15 @@ function getUsefulRivalBattle(player) {
         if (chasing("tyrant")) { return { rival: rival, reason: "chasing Tyrant" }; }
         // Only where raid dice work (#228)
         const held = canRaidSomewhere(player, rival) ? chased.find(resource => rival[resource + "Value"] + getStealableIconCount(rival, resource) > 0) : null;
+        const special = runCampaignHook("battleReason", player, rival);
+        if (special != null) { return { rival: rival, reason: special }; }
         if (held != null) { return { rival: rival, reason: "Player " + rival.number + " holds " + preludeResourceNames[held] + ", which it's chasing" }; }
         if (rival === leader) { return { rival: rival, reason: "to slow the leader, Player " + rival.number }; }
         const exposed = getExposedBuildings(player, rival);
         if (exposed.length > 0) { return { rival: rival, reason: "Player " + rival.number + "'s " + (exposed.some(id => getBuildings(id, rival.number).length > 0) ? "building" : "Flagship") + " in reach has no ships guarding it" }; }
         if (getLoyalCities(player, rival).length > 0) { return { rival: rival, reason: "Player " + rival.number + "'s city it can destroy for little Outrage" }; }
-        if (steer != null && (steer.add || 0) > 0) { return { rival: rival, reason: steer.reason || "for its Fate" }; }
+        // (plan: it's only about one battle, which battleReason gives)
+        if (steer != null && (steer.add || 0) > 0 && !steer.plan) { return { rival: rival, reason: steer.reason || "for its Fate" }; }
         const hunted = prey.find(item => item.rival === rival);
         if (hunted != null) { return { rival: rival, reason: "Player " + rival.number + " is " + hunted.reason }; }
     }
@@ -428,10 +432,15 @@ function isFavourableBattle(odds) {
     return odds.mine > 0 && (odds.mine >= odds.theirs || odds.theirFresh == 0);
 }
 
+function isPeaceBlocked(id, attackerNumber, kind = null) {
+    // A campaign's Ceasefires (campaign/fateboard.js): no harm at Peace without a Weapon to spend, but to the Blight
+    return kind != "blight" && typeof isCeasefireBlocked == "function" && board.clusterTokens != null && isCeasefireBlocked(id, attackerNumber);
+}
+
 function canBattleIn(id, attackerNumber, defenderNumber) {
     // The campaign's Truce Law, and its Ceasefires (campaign/fateboard.js): at Peace only with a Weapon to spend
     if (typeof canHarmIn == "function" && !canHarmIn(id, attackerNumber, defenderNumber)) { return false; }
-    return !(typeof isCeasefireBlocked == "function" && board.clusterTokens != null && isCeasefireBlocked(id, attackerNumber));
+    return !isPeaceBlocked(id, attackerNumber);
 }
 
 function canFightNow(player, rival) {
@@ -518,7 +527,7 @@ function getHuntedRivals(player) {
         const held = preludeResources.find(resource => getRaidNeed(player, rival, resource).need == 2 && rival[resource + "Value"] + getStealableIconCount(rival, resource) > 0);
         const reason = runCampaignHook("hunts", player, rival) || (chasing("warlord") ? "chasing Warlord" : chasing("tyrant") ? "chasing Tyrant"
             : held != null && getSystemIds().some(id => hasTargetsIn(id, rival) && canRaidIn(id, rival, player)) ? "to raid their " + preludeResourceNames[held]
-            : rival === leader && isLeaderNearTarget(leader) ? "to slow the leader" : steer != null && (steer.add || 0) > 0 ? steer.reason || "for its Fate" : null);
+            : rival === leader && isLeaderNearTarget(leader) ? "to slow the leader" : steer != null && (steer.add || 0) > 0 && !steer.plan ? steer.reason || "for its Fate" : null);
         return { rival: rival, reason: reason };
     }).filter(item => item.reason != null);
 }
@@ -960,7 +969,8 @@ function getBattleSystem(player, targetNumber) {
     const edge = id => getShips(id, player.number).fresh + getShips(id, player.number).damaged + getFlagshipDiceAt(player, id) - getFlagshipInterceptsAt(rival, id) + imperial(id) - getShips(id, targetNumber).fresh - getShips(id, targetNumber).damaged
         + (getShips(id, targetNumber).fresh == 0 && getShips(id, targetNumber).damaged > 0 ? 2 : 0)
         + ((getBuildings(id, targetNumber).length > 0 || isFlagshipTarget(id, rival)) && getShips(id, targetNumber).fresh + getShips(id, targetNumber).damaged == 0 ? exposedBuildingBonus : 0)
-        + (raider ? getRaidSiteWorth(player, rival, id) : raid && canRaidIn(id, rival, player) ? raidSystemBonus : 0);
+        + (raider ? getRaidSiteWorth(player, rival, id) : raid && canRaidIn(id, rival, player) ? raidSystemBonus : 0)
+        + (runCampaignHook("battleSiteBonus", player, rival, id) || 0);
     if (rival == null) { return null; }
     return getSystemIds().filter(id => (getShips(id, player.number).fresh > 0 || getFlagshipDiceAt(player, id) > 0 || imperial(id) > 0) && hasTargetsIn(id, rival)
         && canBattleIn(id, player.number, targetNumber))
@@ -2198,6 +2208,8 @@ function applyBattleToBoard(losses) {
             let damaged = battle.damagedBuildings;
             getBuildings(system, freeOwner).forEach(building => { building.damaged = damaged > 0; damaged--; });
         }
+        // A Ceasefire covers the Empire and the Free States too, not the Blight (campaign/fateboard.js)
+        if (kind != "blight" && typeof applyCeasefireAfterBattle == "function" && board.clusterTokens != null) { applyCeasefireAfterBattle(system, battle.attacker); }
         const done = (battle.attacker.turnPlan || []).find(item => item.action == "battle" && item.where != null && item.where.system == system && !item.applied);
         if (done != null) { done.applied = true; }
         syncPanelFromBoard(battle.attacker);
