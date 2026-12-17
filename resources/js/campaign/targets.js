@@ -71,7 +71,7 @@ function getCampaignTargetOptions(player) {
     if (!blightFriends.includes(getFateNumber(player)) && blightAnswer !== false) {
         // Not while it could battle a Rival its Fate hunts first (the Admiral and Outlaws): only Blight on its buildings
         const hunting = canBattlePrey(player) || loot.length > 0;
-        if (warlord && !hunting && getFleetForBattle(player) >= blightFleet) { options.push({ kind: "blight", reason: "warlord", value: weights.warlordBlight }); }
+        if (warlord && !hunting && getFleetForBattle(player) >= (hasBlightHunters(player) ? blightFleet / 2 : blightFleet)) { options.push({ kind: "blight", reason: "warlord", value: weights.warlordBlight }); }
         // Blight on its own buildings, at any time in the campaign (the user, 2026-11-27)
         else if (getBlightOnBuildings(player).length > 0) { options.push({ kind: "blight", reason: "threat", value: weights.threat }); }
         // Its ships on a planet it's come to build on, with Blight there (#259): from the board, not the turn
@@ -178,7 +178,7 @@ registerCampaignHook("specialBattleTarget", player => {
             : target.reason == "clear" ? "Its ships are on a planet with room to build: clearing the Blight there keeps it from hitting them in a Crisis."
             : target.reason == "threat" ? "Blight is on its buildings: it hits the ships guarding them in each Crisis, and destroys them at the Intermission if no ships are left."
             : "No battle with a Rival is worth it now: clearing the Blight keeps it from hitting its ships in a Crisis.";
-        where = "Each Blight takes 2 hits." + regent;
+        where = (hasBlightHunters(player) ? "Blight Hunters: each Blight takes only 1 hit." : "Each Blight takes 2 hits.") + regent;
     } else {
         why = target.reason == "warlord" ? "Chasing Warlord: Imperial ships destroyed are Trophies."
             : target.reason == "freeCity" ? "Its Fate, the Founder, counts a Free city only while the Empire doesn't control it." : "Its Fate, the Founder, advances for each system it controls: the Empire holds them now.";

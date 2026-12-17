@@ -223,7 +223,7 @@ function showBattleCampaignNote() {
     } else if (defender.campaignDefender == "free") {
         lines.push("<b>The Free States:</b> all the Free buildings in the system defend. Enter them as the defender's buildings. A raid takes exactly 1 resource of the planet's type. Destroying a Free city Provokes Outrage.");
     } else if (defender.campaignDefender == "blight") {
-        lines.push("<b>The Blight:</b> all the Blight in the system defends. Enter it as the defender's ships, fresh and damaged. It's Tough: 2 hits damage or destroy it, and 1 hit does nothing. Only hits count against it (not building hits), and it doesn't intercept. Blight destroyed becomes a Trophy.");
+        lines.push("<b>The Blight:</b> all the Blight in the system defends. Enter it as the defender's ships, fresh and damaged. " + (hasBlightHunters(attacker) ? "<b>Blight Hunters: 1 hit damages or destroys Blight</b>, instead of 2." : "It's Tough: 2 hits damage or destroy it, and 1 hit does nothing.") + " Only hits count against it (not building hits), and it doesn't intercept. Blight destroyed becomes a Trophy.");
     } else if (defender.campaignDefender == null) {
         if (isRegent(attacker) && isRegent(defender)) { lines.push("<b>Truce Law:</b> Regents can't battle each other in a system with Imperial ships."); }
         // The purple Imperial boxes count them (battle.js, #238)
@@ -239,7 +239,9 @@ registerCampaignHook("defenderPieces", defender => defender == null ? undefined 
 registerCampaignHook("battleTargets", () => {
     // Tough: a fresh Blight needs 4 hits to destroy, a damaged one 2, like 2 ships each. It doesn't intercept
     if (battle.defender.campaignDefender != "blight") { return undefined; }
-    return { fresh: battle.fresh * 2, damaged: battle.damaged * 2, limits: { interceptHits: 0 } };
+    // Blight Hunters: 1 hit each time, so like ordinary ships
+    const tough = hasBlightHunters(battle.attacker) ? 1 : 2;
+    return { fresh: battle.fresh * tough, damaged: battle.damaged * tough, limits: { interceptHits: 0 } };
 });
 
 function getFreeRaidTypes(system) {

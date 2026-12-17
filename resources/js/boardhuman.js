@@ -176,7 +176,7 @@ function isHumanActionPossible(player, type) {
     // Whether the board (or the Court) has a place for it now (#246)
     const n = player.number;
     switch (type) {
-        case "move": return getSystemsWithShips(n).length > 0 || (typeof hasFlagship == "function" && hasFlagship(player)) || (typeof hasImperialOfficers == "function" && hasImperialOfficers(n));
+        case "move": return getSystemsWithShips(n).length > 0 || getBlightMoveSources(player).length > 0 || (typeof hasFlagship == "function" && hasFlagship(player)) || (typeof hasImperialOfficers == "function" && hasImperialOfficers(n));
         case "battle": {
             if (getHumanBattlePlaces(player).length > 0) { return true; }
             // In a campaign: the Blight, the Empire or the Free States where its ships are
@@ -259,6 +259,8 @@ function undoBoardAction(index) {
         (action.imperial || []).forEach(place => { const there = getImperial(place.to); moveImperial(place.to, action.from, Math.min(place.fresh, there.fresh), Math.min(place.damaged, there.damaged)); });
         // Its Witnesses go back too (campaign/fateboard.js)
         if ((action.witnesses || 0) > 0 && typeof returnFateTokens == "function") { returnFateTokens(player, action.from, action.to, action.witnesses); }
+        // Blight that moved with them, or on its own (campaign/blightcards.js)
+        if (action.blight != null) { moveBlight(action.to, action.from, action.blight.fresh, action.blight.damaged); }
         if (action.slipstream) { player.slipstreamUsed = false; }
         if (action.flagship) { moveFlagship(player, action.to, action.from); }
     } else if (action.action == "build") {
@@ -279,6 +281,7 @@ function undoBoardAction(index) {
         if (action.kind == "ship") { removeShips(action.system, number, 1); addShips(action.system, number, 1, true); }
         else if (action.kind == "imperial") { const imperial = getImperial(action.system); if (imperial.fresh > 0) { setImperial(action.system, imperial.fresh - 1, imperial.damaged + 1); } }
         else if (action.kind == "flagshipPiece") { repairFlagshipPiece(player, action.slot, action.part, true); }
+        else if (action.kind == "blight") { repairBlight(action.system, true); }
         else if (action.kind == "free") { repairFreeBuilding(action.system, action.building, true); }
         else { setBuildingDamaged(action.system, number, action.kind, true); }
     } else if (action.action == "tax") {
@@ -451,7 +454,9 @@ function getHumanRepairOptions(player) {
     const flagship = typeof hasFlagship == "function" && hasFlagship(player) ? getFlagshipDamagedPieces(player).map(piece => ({ system: getFlagshipSystem(player), kind: "flagshipPiece", slot: piece.slot, part: piece.part, build: piece.kind, name: piece.name })) : [];
     const free = getFreeRepairOptions(number).map(item => ({ system: item.system, kind: "free", building: item.kind }));
     return ships.concat(buildings.filter((item, index) => buildings.findIndex(other => other.system == item.system && other.kind == item.kind) == index))
-        .concat(flagship, free, getImperialRepairSystems(number).map(id => ({ system: id, kind: "imperial" })));
+        .concat(flagship, free, getImperialRepairSystems(number).map(id => ({ system: id, kind: "imperial" })))
+        // Blight you control, in a campaign (campaign/blightcards.js)
+        .concat((runCampaignHook("blightRepairSystems", player) || []).map(id => ({ system: id, kind: "blight" })));
 }
 
 function getHumanTaxOptions(player) {
@@ -521,11 +526,12 @@ function renderHumanOptions(type) {
         return;
     } else if (type == "repair") {
         options = getHumanRepairOptions(player).map((option, index) => getOptionButton(
-            option.kind == "flagshipPiece" ? "A damaged <b>" + option.name + "</b> " + (option.part == "armor" ? "Armor" : "Upgrade") + " on your Flagship"
+            option.kind == "blight" ? "A damaged <b>Blight</b> <i class=\"bi bi-virus\"></i> at " + getSystemName(option.system)
+                : option.kind == "flagshipPiece" ? "A damaged <b>" + option.name + "</b> " + (option.part == "armor" ? "Armor" : "Upgrade") + " on your Flagship"
                 : option.kind == "free" ? "A damaged <b>Free " + option.building + "</b> at " + getSystemName(option.system)
                 : "A damaged " + (option.kind == "imperial" ? "Imperial ship" : option.kind) + " at " + getSystemName(option.system),
             option.kind == "imperial" ? "Turn it fresh side up: you're a Regent with pieces here" : option.kind == "flagshipPiece" ? "Turn it fresh side up: your Flagship board"
-                : option.kind == "free" ? "Turn it fresh side up: you control " + getSystemShortName(option.system) : "Turn it fresh side up", "humanRepair(" + index + ")", "humanOption" + index, option.system));
+                : option.kind == "free" || option.kind == "blight" ? "Turn it fresh side up: you control " + getSystemShortName(option.system) : "Turn it fresh side up", "humanRepair(" + index + ")", "humanOption" + index, option.system));
     } else if (type == "tax") {
         options = getHumanTaxOptions(player).map((option, index) => {
             const mine = option.owner == player.number;
@@ -597,6 +603,7 @@ function getRepairText(option) {
     if (option.kind == "imperial") { return "An Imperial ship at " + getSystemName(option.system); }
     if (option.kind == "flagshipPiece") { return "Your " + option.name + " " + (option.part == "armor" ? "Armor" : "Upgrade") + " (" + option.build + ")"; }
     if (option.kind == "free") { return "A Free " + option.building + " at " + getSystemName(option.system); }
+    if (option.kind == "blight") { return "Blight at " + getSystemName(option.system); }
     return "A " + option.kind + " at " + getSystemName(option.system);
 }
 
@@ -606,6 +613,7 @@ function humanRepair(index) {
     if (option == null) { return; }
     if (option.kind == "ship") { removeShips(option.system, player.number, 1, true); addShips(option.system, player.number, 1); }
     else if (option.kind == "imperial") { repairImperial(option.system); }
+    else if (option.kind == "blight") { repairBlight(option.system); }
     // Its Flagship's Upgrades and Armor, and Free buildings it controls (campaign rulebook pp.15, 22)
     else if (option.kind == "flagshipPiece") { repairFlagshipPiece(player, option.slot, option.part); }
     else if (option.kind == "free") { repairFreeBuilding(option.system, option.building); }
@@ -639,6 +647,33 @@ function humanTax(index) {
 function hasFlagshipAt(id, playerNumber) {
     // Its campaign Flagship is in this system (#85 stage 7d)
     return (getSystem(id).flagships || []).some(flagship => flagship.owner == playerNumber);
+}
+
+// Blight you control moves too, with a campaign card that lets it (campaign/blightcards.js): with your
+// ships or on its own, one system at a time, as it can't Catapult
+
+function getBlightMoveSources(player) {
+    return runCampaignHook("blightMoveSources", player) || [];
+}
+
+function getMoveBlightThere() {
+    // { fresh, damaged } where the Move is from, or null. Only with your own ships' Move
+    return humanMove != null && humanMove.from != null && humanMove.owner == null && !humanMove.slipstream && !humanMove.seeker && getBlightMoveSources(getTurnPlayer()).includes(humanMove.from) ? getBlight(humanMove.from) : null;
+}
+
+function isMovingBlight() {
+    return humanMove != null && (humanMove.blightFresh || 0) + (humanMove.blightDamaged || 0) > 0;
+}
+
+function canMoveBlightTo(from, to) {
+    return areAdjacent(from, to) && getSystem(to).blight != null;
+}
+
+function stepMoveBlight(field, change) {
+    const there = getMoveBlightThere();
+    if (there == null || (humanMove.to != null && !canMoveBlightTo(humanMove.from, humanMove.to))) { return; }
+    humanMove[field] = Math.min(Math.max((humanMove[field] || 0) + change, 0), there[field == "blightFresh" ? "fresh" : "damaged"]);
+    renderHumanMove();
 }
 
 function getMoveRoutes(from, to, playerNumber, movingFresh = null, withImperial = false) {
@@ -685,6 +720,8 @@ function chooseMoveFrom(from, render = true, owner = null) {
     // Imperial ships going with them (#238)
     humanMove.impFresh = 0;
     humanMove.impDamaged = 0;
+    humanMove.blightFresh = 0;
+    humanMove.blightDamaged = 0;
     // Its Flagship there moves too, unless untoggled (#85 stage 7d). Not with someone else's ships
     humanMove.flagship = owner == null && hasFlagshipAt(from, getTurnPlayer().number);
     humanMove.routes = [];
@@ -703,6 +740,7 @@ function chooseMoveTo(to) {
     const player = { number: getMoveOwner() };
     const imperial = isMovingImperial();
     humanMove.to = to;
+    if (isMovingBlight() && !canMoveBlightTo(humanMove.from, to)) { humanMove.blightFresh = 0; humanMove.blightDamaged = 0; }
     humanMove.routes = getMoveRoutes(humanMove.from, to, player.number, humanMove.fresh, imperial);
     // Sprinter Drives: one more step for its own fresh ships only, so no damaged or Imperial ones that far
     const once = getMoveDestinations(humanMove.from, player.number, humanMove.fresh, true, imperial);
@@ -897,10 +935,12 @@ function getMoveText() {
     const split = humanMove.damaged + (humanMove.impDamaged || 0) > 0;
     const drops = getMoveStops().map(id => ({ id: id, drop: getMoveDrop(id) })).filter(({ drop }) => moveFields.some(field => drop[field] > 0));
     // Imperial Officers can move Imperial ships on their own
-    const own = total > 0 || (!humanMove.flagship && imperial == 0);
+    const blight = (humanMove.blightFresh || 0) + (humanMove.blightDamaged || 0);
+    const own = total > 0 || (!humanMove.flagship && imperial + blight == 0);
     // The Judge's ships with the Judge's Chosen (campaign/cfates.js)
     return "Move " + (humanMove.owner != null ? "Player " + humanMove.owner + "'s " : "") + (humanMove.flagship ? "the Flagship" + (total + imperial > 0 ? " and " : "") : "") + (own ? total + " ship" + (total == 1 ? "" : "s") : "")
-        + (imperial > 0 ? (own ? " and " : "") + imperial + " Imperial ship" + (imperial == 1 ? "" : "s") : "") + " " + getSystemName(humanMove.from) + " &rarr; " + getSystemName(humanMove.to)
+        + (imperial > 0 ? (own ? " and " : "") + imperial + " Imperial ship" + (imperial == 1 ? "" : "s") : "")
+        + (blight > 0 ? (own || imperial > 0 || humanMove.flagship ? " and " : "") + blight + " Blight" : "") + " " + getSystemName(humanMove.from) + " &rarr; " + getSystemName(humanMove.to)
         + (drops.length > 0 ? ", leaving " + drops.map(({ id, drop }) => [getMoveShipsText(drop.fresh, drop.damaged, false, split), getMoveShipsText(drop.impFresh, drop.impDamaged, true, split)].filter(text => text != "").join(" and ") + " at " + getSystemName(id)).join(", ") : "")
         + (humanMove.breakGate ? " and break it" : "");
 }
@@ -922,7 +962,8 @@ function renderHumanMove() {
     // Slipstream Drive: from its Flagship only (campaign/flagships.js)
     // Imperial Officers: any system with Imperial ships too (#238)
     const imperialSources = !humanMove.slipstream && hasImperialOfficers(number) ? getSystemIds().filter(id => getSystem(id).imperial != null && hasImperialShips(id)) : [];
-    const sources = humanMove.slipstream ? [flagshipSystem] : sortSystemsInMapOrder([...new Set(getSystemsWithShips(number).concat(flagshipSystem != null ? [flagshipSystem] : [], imperialSources))]);
+    const blightSources = !humanMove.slipstream && !humanMove.seeker ? getBlightMoveSources(player) : [];
+    const sources = humanMove.slipstream ? [flagshipSystem] : sortSystemsInMapOrder([...new Set(getSystemsWithShips(number).concat(flagshipSystem != null ? [flagshipSystem] : [], imperialSources, blightSources))]);
     // The Judge's ships, with the Judge's Chosen (campaign/cfates.js)
     const chosen = !humanMove.slipstream && !humanMove.seeker && typeof getChosenMoveSources == "function" ? getChosenMoveSources(player) : null;
     if (sources.length == 0 && (chosen == null || chosen.ids.length == 0)) {
@@ -936,7 +977,8 @@ function renderHumanMove() {
             const starport = getBuildings(id, number, "starport").length > 0;
             const imperial = imperialSources.includes(id) ? getImperial(id).fresh + getImperial(id).damaged : 0;
             const own = ships.fresh + ships.damaged;
-            const sub = (own > 0 || imperial == 0 ? own + " ship" + (own == 1 ? "" : "s") : "") + (imperial > 0 ? (own > 0 ? ", " : "") + imperial + " Imperial" : "") + (starport ? ", starport" : "");
+            const blight = blightSources.includes(id) ? getBlight(id).fresh + getBlight(id).damaged : 0;
+            const sub = (own > 0 || imperial + blight == 0 ? own + " ship" + (own == 1 ? "" : "s") : "") + (imperial > 0 ? (own > 0 ? ", " : "") + imperial + " Imperial" : "") + (blight > 0 ? (own + imperial > 0 ? ", " : "") + blight + " Blight" : "") + (starport ? ", starport" : "");
             return getMoveChip(id, sub, id == humanMove.from && humanMove.owner == null, "chooseMoveFrom('" + id + "')");
         }).join("") + "</div>";
     if (chosen != null && chosen.ids.length > 0) {
@@ -968,14 +1010,20 @@ function renderHumanMove() {
         const none = humanMove.fresh + humanMove.damaged == 0;
         // Its ships and any Imperial ships it can take, in a grid: fresh and damaged in columns (#238)
         const imperialThere = humanMove.owner == null && canTakeImperial(humanMove.from, number) ? getImperial(humanMove.from) : null;
-        const damagedColumn = ships.damaged > 0 || (imperialThere != null && imperialThere.damaged > 0);
+        const blightThere = getMoveBlightThere();
+        const damagedColumn = ships.damaged > 0 || (imperialThere != null && imperialThere.damaged > 0) || (blightThere != null && blightThere.damaged > 0);
         const cell = (field, have) => getMoveStepper(humanMove[field] || 0, "stepMoveShips('" + field + "', -1)", "stepMoveShips('" + field + "', 1)") + "<small class=\"movegridof\">of " + have + "</small>";
         const rows = [{ label: humanMove.owner != null ? "Player " + humanMove.owner + "'s" : "Yours", fresh: cell("fresh", ships.fresh), damaged: ships.damaged > 0 ? cell("damaged", ships.damaged) : "" }];
         if (imperialThere != null) { rows.push({ label: "Imperial", imperial: true, fresh: imperialThere.fresh > 0 ? cell("impFresh", imperialThere.fresh) : "", damaged: imperialThere.damaged > 0 ? cell("impDamaged", imperialThere.damaged) : "" }); }
-        html += "<div class=\"small text-secondary mb-1\">Ships</div><div class=\"mb-2\">" + getMoveGrid(rows, damagedColumn, true)
+        if (blightThere != null) {
+            const blightCell = (field, have) => getMoveStepper(humanMove[field] || 0, "stepMoveBlight('" + field + "', -1)", "stepMoveBlight('" + field + "', 1)") + "<small class=\"movegridof\">of " + have + "</small>";
+            rows.push({ label: "<i class=\"bi bi-virus\"></i> Blight", fresh: blightThere.fresh > 0 ? blightCell("blightFresh", blightThere.fresh) : "", damaged: blightThere.damaged > 0 ? blightCell("blightDamaged", blightThere.damaged) : "" });
+        }
+        html += "<div class=\"small text-secondary mb-1\">" + (blightThere != null ? "Ships and Blight" : "Ships") + "</div><div class=\"mb-2\">" + getMoveGrid(rows, damagedColumn, true)
+            + (blightThere != null ? "<div class=\"small text-secondary mt-1\" id=\"moveBlightNote\">" + runCampaignHook("blightMoveNote", player, humanMove.from, humanMove.to) + "</div>" : "")
             + (imperialThere != null ? "<div class=\"small text-secondary mt-1\" id=\"moveImperialNote\">" + (hasImperialOfficers(number) ? "Imperial Officers: any of them, with or without your ships." : "Up to 1 Imperial ship for each of your ships moving with it.")
                 + " With Imperial ships, a Rival Regent's gate doesn't stop your Catapult (an Outlaw's still does)</div>" : "") + "</div>"
-            + (none && !isMovingImperial() && ships.fresh + ships.damaged + (imperialThere != null && hasImperialOfficers(number) ? 1 : 0) > 0 ?"<div class=\"small text-danger mb-2\" id=\"moveShipsReminder\"><i class=\"bi bi-exclamation-circle\"></i> Set how many ships you're moving</div>" : "");
+            + (none && !isMovingImperial() && !isMovingBlight() && ships.fresh + ships.damaged + (imperialThere != null && hasImperialOfficers(number) ? 1 : 0) > 0 ?"<div class=\"small text-danger mb-2\" id=\"moveShipsReminder\"><i class=\"bi bi-exclamation-circle\"></i> Set how many ships you're moving</div>" : "");
     }
     if (humanMove.to != null && humanMove.route != null) {
         const between = humanMove.route.slice(1, -1);
@@ -1022,7 +1070,7 @@ function isHumanMoveReady(number) {
     if (!areMoveDropsValid() || getMoveImperialProblem(number) != null) { return false; }
     // Slipstream Drive: either the Flagship alone or other ships, not both
     if (humanMove.slipstream) { return humanMove.flagship ? humanMove.fresh + humanMove.damaged == 0 : humanMove.fresh + humanMove.damaged > 0; }
-    if (humanMove.fresh + humanMove.damaged > 0) { return true; }
+    if (humanMove.fresh + humanMove.damaged > 0 || isMovingBlight()) { return true; }
     // Imperial Officers: Imperial ships on their own (#238)
     if (hasImperialOfficers(number) && isMovingImperial() && !humanMove.flagship) { return true; }
     const ships = getShips(humanMove.from, number);
@@ -1059,6 +1107,8 @@ function confirmHumanMove() {
     placed.forEach(place => moveShips(humanMove.from, place.to, number, place.fresh, place.damaged));
     imperial.forEach(place => moveImperial(humanMove.from, place.to, place.fresh, place.damaged));
     if (humanMove.flagship) { moveFlagship(player, humanMove.from, humanMove.to); }
+    const blight = isMovingBlight() ? { fresh: humanMove.blightFresh, damaged: humanMove.blightDamaged } : undefined;
+    if (blight != null) { moveBlight(humanMove.from, humanMove.to, blight.fresh, blight.damaged); }
     const witnesses = typeof carryFateTokens == "function" ? carryFateTokens(player, humanMove.from, humanMove.to, controlledFrom) : 0;
     // The Gate Wraith collapsed the gate: that can't be undone here
     const text = getMoveText().replace(/^Move /, "");
@@ -1073,7 +1123,7 @@ function confirmHumanMove() {
     // A Seeker Golem's Catapult uses none of its actions either (campaign/fatebots.js)
     const seeker = !!humanMove.seeker;
     if (owner != null) { syncPanelFromBoard(getPlayer(owner)); }
-    recordBoardAction(player, { action: "move", from: humanMove.from, to: humanMove.to, placed: placed, imperial: imperial, flagship: !!humanMove.flagship, witnesses: witnesses, slipstream: slipstream, free: slipstream || seeker,
+    recordBoardAction(player, { action: "move", from: humanMove.from, to: humanMove.to, placed: placed, imperial: imperial, blight: blight, flagship: !!humanMove.flagship, witnesses: witnesses, slipstream: slipstream, free: slipstream || seeker,
         owner: owner != null ? owner : undefined,
         text: (slipstream ? "Slipstream Drive: " : seeker ? "Seeker Golem: " : "") + (owner != null ? "Judge's Chosen: " : "") + text + (witnesses > 0 ? " (and " + witnesses + " Witness" + (witnesses == 1 ? "" : "es") + ")" : ""), undo: broken ? false : undefined });
     humanMove = null;

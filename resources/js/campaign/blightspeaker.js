@@ -145,6 +145,7 @@ function applySpawn(player, system) {
     const blight = getBlight(system);
     if (blight.fresh <= 0) { return; }
     setBlight(system, blight.fresh - 1, blight.damaged + 1);
+    noteBlightHarmed(player);
     // Only its Act II objective counts them
     if (placeDamagedBlight(system) && campaign.act == 2 && hasFate(player, blightSpeakerFate)) { advanceObjective(player, 1, "placed Blight with Spore Ships (Spread the Spores)"); }
 }

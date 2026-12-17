@@ -165,6 +165,7 @@ function resetPlayedThisTurn() {
         // A human player's prelude Fate actions done this turn (campaign/fatehuman.js)
         player.fateUsedThisTurn = [];
         player.fateSeedRoll = null;
+        player.angerRoll = null;
         // A human player's Lore actions done this turn, such as Summon once a turn (lorehuman.js)
         player.loreUsedThisTurn = [];
         // Overseer (Ruthless), once a turn (boardhuman.js)

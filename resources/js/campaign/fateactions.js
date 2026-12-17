@@ -34,6 +34,8 @@ function getFateActionOffers(player, wants, can) {
     }
     // The Blight Speaker: Spore Ships
     offers.push(...getSpawnOffers(player, can));
+    // Blight Fury's Anger, and Blight Reapers' Harvest for any holder (campaign/blightcards.js)
+    offers.push(...getAngerOffers(player, can), ...getHarvestOffers(player, can));
     // The Naturalist: Spore Guides
     if (isFateActionPlayer(player, 21, [3])) { add("Seed", "build", "seed"); }
     // The Founder: Freedom Fighters

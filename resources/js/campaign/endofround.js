@@ -506,6 +506,22 @@ function addHitLoss(into, outcome) {
     into.damaged += Math.max(outcome.before.fresh - outcome.after.fresh - Math.max(destroyed - outcome.before.damaged, 0), 0);
 }
 
+function getBlightStepHtml(item) {
+    // One system's Blight Crisis (board.js applyBlightCrises) as a step to tick: its hits, the system as a
+    // chip, then what to change on the table, a line each
+    const ships = (count, imperial) => count + (imperial ? " Imperial ship" : " ship") + (count == 1 ? "" : "s");
+    const changeLines = change => {
+        const imperial = change.who == "imperial";
+        const symbol = getGameIcon(imperial ? "imperial" : "ships");
+        const who = imperial ? "" : getPlayerTag(getPlayer(change.who)) + " ";
+        if (change.flagship != null) { return getStepLine(symbol, who + "<b>Flagship</b>: " + change.flagship); }
+        return [change.destroyDamaged > 0 ? getStepLine(symbol, who + "<b>Destroy " + ships(change.destroyDamaged, imperial) + "</b> (damaged)") : "",
+            change.destroyFresh > 0 ? getStepLine(symbol, who + "<b>Destroy " + ships(change.destroyFresh, imperial) + "</b> (fresh: 2 hits" + (change.destroyFresh == 1 ? "" : " each") + ")") : "",
+            change.damage > 0 ? getStepLine(symbol, who + "<b>Damage " + ships(change.damage, imperial) + "</b>") : ""].join("");
+    };
+    return getTickStep("<div class=\"stephead\">" + item.hits + " HIT" + (item.hits == 1 ? "" : "S") + " <i class=\"bi bi-virus\"></i></div><div class=\"stepchips\">" + getStepChip(item.id) + "</div>" + item.changes.map(changeLines).join(""));
+}
+
 function getBlightLosses() {
     // What the Blight Crises would do, without changing the board (board.js applyBlightCrises):
     // { imperial: { destroyed, damaged }, players: { number: { destroyed, damaged } } }
@@ -741,18 +757,8 @@ function startCrises() {
     const hit = campaign.blightCrisis.systems.filter(item => item.lines.length > 0);
     // Each system as a step to tick (the user's mock-up): its hits, the system as a chip, then what to
     // change on the table, a line each. A save from before keeps its words
-    const ships = (count, imperial) => count + (imperial ? " Imperial ship" : " ship") + (count == 1 ? "" : "s");
-    const changeLines = change => {
-        const imperial = change.who == "imperial";
-        const symbol = getGameIcon(imperial ? "imperial" : "ships");
-        const who = imperial ? "" : getPlayerTag(getPlayer(change.who)) + " ";
-        if (change.flagship != null) { return getStepLine(symbol, who + "<b>Flagship</b>: " + change.flagship); }
-        return [change.destroyDamaged > 0 ? getStepLine(symbol, who + "<b>Destroy " + ships(change.destroyDamaged, imperial) + "</b> (damaged)") : "",
-            change.destroyFresh > 0 ? getStepLine(symbol, who + "<b>Destroy " + ships(change.destroyFresh, imperial) + "</b> (fresh: 2 hits" + (change.destroyFresh == 1 ? "" : " each") + ")") : "",
-            change.damage > 0 ? getStepLine(symbol, who + "<b>Damage " + ships(change.damage, imperial) + "</b>") : ""].join("");
-    };
     const blightStep = item => item.changes == null ? step(getSystemName(item.id) + " &middot; " + item.hits + " hit" + (item.hits == 1 ? "" : "s"), tagPlayerNames(item.lines.join(". ")))
-        : getTickStep("<div class=\"stephead\">" + item.hits + " HIT" + (item.hits == 1 ? "" : "S") + " <i class=\"bi bi-virus\"></i></div><div class=\"stepchips\">" + getStepChip(item.id) + "</div>" + item.changes.map(changeLines).join(""));
+        : getBlightStepHtml(item);
     const blightHtml = hit.length > 0
         ? hit.map(blightStep).join("")
         : "<p class=\"small mb-0\">The Blight hits nothing: no ships share a system with it.</p>";

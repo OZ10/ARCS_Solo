@@ -409,6 +409,9 @@ function applyFateBoardStep(player, where) {
             break;
         }
         case "fate:spawn": applySpawn(player, system); break;
+        // Blight Fury and Blight Reapers (campaign/blightcards.js)
+        case "fate:anger": startBotAnger(player); break;
+        case "fate:harvest": applyHarvest(player, system); break;
         case "fate:seed": placeDamagedBlight(system); break;
         case "fate:revolt": {
             players.filter(other => other !== player).forEach(other => { const ships = getShips(system, other.number); if (ships.damaged > 0) { setShips(system, other.number, ships.fresh, 0); noteDestroyedShips(other.number, { before: ships, after: { fresh: ships.fresh, damaged: 0 } }); syncPanelFromBoard(other); } });

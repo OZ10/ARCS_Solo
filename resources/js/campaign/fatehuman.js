@@ -13,6 +13,8 @@ const fateCardActions = [
     ["break", "Break World", "battle", 11, [2]],
     // Spore Ships stays in play, so in Act III too, whatever its holder's Fate (campaign/blightspeaker.js)
     ["spawn", "Spawn", "build", 13, [2, 3]],
+    // Blight Fury (campaign/blightcards.js)
+    ["anger", "Anger", "battle", 13, [3]],
     ["seed", "Seed", "build", 21, [3]],
     ["revolt", "Incite Revolt", "battle", 2, [3]],
     ["portal", "Use the Portal", "move", 9, [3]],
@@ -57,6 +59,9 @@ function getFatePlaces(player, kind) {
         case "spawn":
             if (!canPlaceBlight()) { return []; }
             return getSystemIds().filter(id => controls(id) && getBlight(id).fresh > 0).map(id => place({ kind: "fate:spawn", system: id }, "Damage a fresh Blight, place a damaged one"));
+        case "anger":
+            // Anywhere there's Blight: the roll says which cluster (its own window, campaign/blightcards.js)
+            return getSystemIds().filter(hasBlight).map(id => place({ kind: "fate:anger", system: id }, ""));
         case "seed": {
             if (!canPlaceBlight()) { return []; }
             const cluster = player.fateSeedRoll || (player.fateSeedRoll = Math.floor(Math.random() * 6) + 1);
@@ -102,7 +107,8 @@ function getHumanFateSectionHtml(player) {
         const free = replaces == "prelude" ? !used.includes(kind) : use.left.some(slot => slot.types.includes(replaces));
         const why = replaces == "prelude" ? (used.includes(kind) ? "Done this turn" : "In your prelude")
             : (free ? "Instead of " + replacedActionNames[replaces] : "Your card has no " + humanBoardActionNames[replaces] + " left");
-        const sub = places.length == 0 ? "Nowhere on the board" : why;
+        const sub = places.length == 0 ? (kind == "anger" ? "No Blight on the board" : "Nowhere on the board")
+            : kind == "anger" && free ? (player.angerRoll != null ? "Blight Fury: you rolled " + player.angerRoll + ". Choose the cluster" : "Blight Fury: Blight Crises in the cluster you roll") : why;
         const button = "<button type=\"button\" class=\"btn btn-primary btn-sm turnact\" id=\"fateAct_" + kind + "\" onclick=\"openFateAction('" + kind + "')\"" + (free && places.length > 0 ? "" : " disabled") + ">" + name + "</button>";
         return getTurnRow("<i class=\"bi bi-stars\"></i>", name + (replaces == "prelude" ? "" : " <span class=\"small text-secondary\">(instead of " + replacedActionNames[replaces] + ")</span>"), sub, button);
     }).join("");
@@ -119,6 +125,7 @@ function showFateAction(kind) {
     const action = fateCardActions.find(item => item[0] == kind);
     if (kind == "pilgrims") { showPilgrimsWindow(player); return; }
     if (kind == "clue") { showClueWindow(player); return; }
+    if (kind == "anger") { showAngerWindow(player); return; }
     const places = getFatePlaces(player, kind);
     fateWindowPlaces = places;
     const intro = kind == "teach"
