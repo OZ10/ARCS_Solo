@@ -33,6 +33,7 @@ function isBlightSpeakerDone(player) {
 
 function getBlightHits(id) {
     // What a Blight Crisis there deals each player, after the Imperial ships take theirs
+    if (isProtectedFromBlight(id)) { return 0; }
     const blight = getBlight(id), imperial = getImperial(id);
     return Math.max(blight.fresh * 3 + blight.damaged - imperial.fresh * 2 - imperial.damaged, 0);
 }

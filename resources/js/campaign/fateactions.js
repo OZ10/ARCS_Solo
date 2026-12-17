@@ -29,13 +29,19 @@ function getFateActionOffers(player, wants, can) {
     // The Planet Breaker: Hammer Fragments, then the Planet Hammer
     if (isFateActionPlayer(player, 11, [2])) {
         add("Repair Hammer", "repair", "fragment");
-        add("Prepare", "build", "prepare");
-        add("Break World", "battle", "break");
     }
+    if (campaign != null && !player.isHuman && hasPlanetHammer(player)) {
+        add("Break World", "battle", "break");
+        add("Prepare", "build", "prepare");
+    }
+    // The Refugees' Resettle, for any holder (campaign/planetbreaker.js)
+    offers.push(...getResettleOffers(player, can));
     // The Blight Speaker: Spore Ships
     offers.push(...getSpawnOffers(player, can));
     // Blight Fury's Anger, and Blight Reapers' Harvest for any holder (campaign/blightcards.js)
     offers.push(...getAngerOffers(player, can), ...getHarvestOffers(player, can));
+    // Song of the Banner, and Happy Hosts for any holder (campaign/hegemon.js)
+    offers.push(...getBannerOffers(player, can), ...getPacifyOffers(player, can));
     // The Naturalist: Spore Guides
     if (isFateActionPlayer(player, 21, [3])) { add("Seed", "build", "seed"); }
     // The Founder: Freedom Fighters
@@ -65,13 +71,9 @@ function getFatePreludeOffers(player) {
     }
     // The Pathfinder: Clues to the Portal. With its Flagship at a planet with no Clue, it pays the resource it
     // has most of; the app places a bot holder's Clue, or asks a human holder (campaign/fatehuman.js)
-    const spot = isFateActionPlayer(player, 9, [2]) && campaign.portalHolder != null ? getClueSpot(player) : null;
-    if (spot != null) {
-        const pay = spot.pay.slice().sort((a, b) => player[b + "Value"] - player[a + "Value"])[0];
-        const costs = {};
-        costs[pay] = 1;
-        offers.push({ label: "Uncover a Clue", text: "spend 1 " + preludeResourceNames[pay] + " to uncover a Clue at its Flagship's planet, " + getSystemName(spot.system) + " (Uncovering Clues)", costs: costs, decided: true,
-            why: "Find the Portal: each Check Clue advances its objective, and the Portal is worth 8.", where: { kind: "fate:clue", system: spot.system } });
+    const clue = isFateActionPlayer(player, 9, [2]) ? getClueOffer(player) : null;
+    if (clue != null) {
+        offers.push(clue);
     } else if (isFateActionPlayer(player, 9, [2]) && campaign.portalHolder == null && preludeResources.some(resource => player[resource + "Value"] > 0)) {
         // A game saved before the app kept the Clues
         offers.push({ label: "Uncover a Clue", text: "with its Flagship at a planet with no Clue, spend 1 resource different from every planet type in that cluster. The player to its right places a Clue (Uncovering Clues). Take the resource off its panel" });

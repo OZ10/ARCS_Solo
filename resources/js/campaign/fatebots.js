@@ -97,8 +97,8 @@ const fateSetupOutrage = {
 // Advocate is in play; a failed Act II scraps it (courtdeck.js actTwoResolutions)
 // Lords Gain Power (80, the Warden's Act III): campaign/fiefs.js
 // Call for Armistice (25) and Mass Call for Armistice (26), the Founder's: campaign/commonwealth.js
-const laterFateEdicts = { 2: { 2: [25], 4: [45] }, 3: { 2: [26], 4: [45], 14: [60], 16: [80], 17: [65], 18: [85], 19: [70], 24: [15] } };
-const laterFateEdictsVersion = 4;
+const laterFateEdicts = { 2: { 2: [25], 4: [45] }, 3: { 2: [26], 4: [45], 14: [60], 15: [34, 35], 16: [80], 17: [65], 18: [85], 19: [70], 24: [15] } };
+const laterFateEdictsVersion = 5;
 
 // Fates the bots aren't dealt yet. None since bots negotiate in Summits (the Magnate, negotiation.js)
 const botsNotDealt = [];
@@ -370,6 +370,9 @@ function nextFateEdict() {
     if (number == 85) { showCaptiveRelease(); return; }
     if (number == 80) { showLordsGainPower(); return; }
     if (number == 25 || number == 26) { showCallForArmistice(number); return; }
+    // The Peacekeeper's (campaign/peacekeeper.js)
+    if (number == 34) { showEmpireBalks(); return; }
+    if (number == 35) { showPeaceDividends(); return; }
     if (number == 45) { showAdvocatesDemand(); return; }
     if (number == 55) { showImperialFoundries(); return; }
     if (number == 60) { showRebukeOfTheEmpaths(); return; }
@@ -992,7 +995,7 @@ registerCampaignHook("preludeOffers", (player, offers) => {
     if (getOverseersBlock(player) != null) { offers = offers.filter(offer => !offer.guildCard); }
     const marked = !hasOverseers(player) ? offers : offers.map(offer => getSelfDiscard(offer) != null
         ? { ...offer, decided: true, why: "Its objective advances 3 for a Guild card's Prelude that discards itself." } : offer);
-    return marked.concat(getGolemPreludeOffers(player), getFatePreludeOffers(player));
+    return arrangeFlagshipPrelude(player, marked.concat(getGolemPreludeOffers(player), getFatePreludeOffers(player)));
 });
 
 // Act I: 3 of its objective for each, so worth using for that alone while it isn't complete (#304)
@@ -1980,6 +1983,8 @@ function applyResolutions() {
         const rules = getResolutionRules(state.fate, campaign.act);
         // A failed Act II: Repressed Faith, and the Monopolies no one holds scrapped (doctrine.js, monopolies.js)
         applyDoctrineResolution(player, state);
+        applyBreakerResolution(player, state);
+        applyTokenResolution(player, state);
         applyMonopolyResolution(player, state);
         if (rules == null) { return; }
         // Cards that go back into the Court deck either way (Guild Overseers), or on a fail (Dealmakers, Stone-Speakers)

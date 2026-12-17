@@ -263,7 +263,7 @@ function useSlipstream() {
     });
 }
 
-function getBotSlipstreamOffer(player, targetNumber, wantsCity) {
+function getBotSlipstreamOffer(player, targetNumber, wantsCity, done = false) {
     // A bot's prelude: a Catapult from its Flagship's system, when the board has a useful Move there
     // that needs it: its Flagship alone to where its Fate or its next Upgrade wants it, or its ships only
     // (the Flagship stays). Ships going to battle come first
@@ -278,10 +278,12 @@ function getBotSlipstreamOffer(player, targetNumber, wantsCity) {
         const options = getMoveDestinations(from, player.number, 0).filter(id => isGate(id) || !plain.includes(id));
         const fateMove = getFateMoveTarget(player);
         if (fateMove == null || !fateMove.flagship) { alone = getFlagshipBuildMove(player, () => true, 0, options); }
-        else if (where != null && where.flagshipMove && options.includes(where.to)) { alone = where; }
+        else { alone = getFlagshipFateMove(player, fateMove, () => true, options, done); }
     } finally { botSlipstream = null; }
     const ships = where == null || where.from != from || where.flagshipMove || where.count == 0 || plain.includes(where.to) ? null : where;
-    if (ships != null && (alone == null || getMoveKind(ships.why) == "battle")) { return { ...ships, slipstream: true, noFlagship: true }; }
+    // Its Fate's Flagship comes before its ships' battle (v171226.03)
+    const forFate = alone != null && /for its Fate/.test(alone.why);
+    if (ships != null && (alone == null || (getMoveKind(ships.why) == "battle" && !forFate))) { return { ...ships, slipstream: true, noFlagship: true }; }
     return alone == null ? null : { ...alone, count: 0, damaged: 0, slipstream: true };
 }
 

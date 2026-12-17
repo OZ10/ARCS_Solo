@@ -569,7 +569,8 @@ function battleStep(field, change) {
     }
     battle[field] = Math.max(minimum, (battle[field] || 0) + change);
     // A Bunker is Tough: 2 hits damage it, 4 destroy it (campaign/cfates.js)
-    if (field == "bunkerHits") { battle.bunkerHits = Math.min(battle.bunkerHits, 4); }
+    // A Banner isn't: 1 damages it, 2 destroy it (campaign/hegemon.js)
+    if (field == "bunkerHits") { battle.bunkerHits = Math.min(battle.bunkerHits, getBunkerHitLimit()); }
     // Never more than the board has in the battle system, fresh and damaged together (#195)
     const caps = getBattleCaps();
     const pairKey = damagedOf != null ? field : freshOf;
@@ -1205,6 +1206,11 @@ function setDestroyedKind(index, kind) {
     showCityEffects();
 }
 
+function getBunkerHitLimit() {
+    // The hits that destroy a campaign's Bunker (Tough), or a Banner
+    return battle.bunker != null && battle.bunker.kind == "banner" ? 2 : 4;
+}
+
 function getBattleLosses() {
     // What each side lost since the first roll, from the counts now
     const lost = (before, after) => Math.max(before - after, 0);
@@ -1218,7 +1224,7 @@ function getBattleLosses() {
         defenderImperial: lost((battle.start.impDefFresh || 0) + (battle.start.impDefDamaged || 0), (battle.impDefFresh || 0) + (battle.impDefDamaged || 0)),
         // The Judge's ships with the Judge's Chosen, and a Bunker's 4th hit (campaign/cfates.js)
         attackerJudge: lost((battle.start.judgeFresh || 0) + (battle.start.judgeDamaged || 0), (battle.judgeFresh || 0) + (battle.judgeDamaged || 0)),
-        bunkerDestroyed: battle.bunker != null && (battle.start.bunkerHits || 0) < 4 && (battle.bunkerHits || 0) >= 4
+        bunkerDestroyed: battle.bunker != null && (battle.start.bunkerHits || 0) < getBunkerHitLimit() && (battle.bunkerHits || 0) >= getBunkerHitLimit()
     };
 }
 

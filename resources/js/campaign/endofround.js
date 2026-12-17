@@ -143,7 +143,7 @@ function afterBotSummitCallIns() {
     if (roundEvent.summitCalled && players.some(other => other.isHuman)) { showBotSummitNegotiations(); return; }
     // With only bots, their deals are settled straight away
     if (roundEvent.summitCalled) {
-        const results = runBotOffersSilently();
+        const results = (getPeacekeeper() != null ? runBotBrokers() : []).concat(runBotOffersSilently());
         if (results.length > 0) { roundEvent.summitNote += "<br>" + results.join("<br>"); }
     }
     afterSummit();
@@ -173,6 +173,8 @@ function showSummit() {
         + "<p class=\"small mb-0\">Player " + player.number + " is " + (getCampaignPlayer(player).title == "regent" ? "a Regent" : "an Outlaw") + (isFirstRegent(player) ? " and the First Regent" : "") + ". The Council is " + (isCouncilDecided() ? "Decided" : "In Session") + ".</p></div>"
         // Deals with the bots (negotiation.js)
         + getOfferResultsHtml()
+        // Broker Peace (the Peacekeeper, Act III: peacekeeper.js)
+        + getPeaceSectionHtml("human")
         + getNegotiationsHtml("human")
         + "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" onclick=\"endSummit()\">End the Summit</button>", player);
 }
@@ -330,6 +332,11 @@ function botSummit(player) {
     if (forgive != null && (called || forgive.gain >= summitWeights.callForDeal)) {
         notes.push((called ? "" : "Player " + player.number + " (bot) calls a Summit. ") + botForgives(player));
         called = true;
+    }
+    // Broker Peace (the Peacekeeper, Act III: peacekeeper.js)
+    if (!called && canBotCallForPeace(player)) {
+        called = true;
+        notes.push("Player " + player.number + " (bot) calls a Summit <b>to broker Peace</b> (Peace Accords).");
     }
     // Rivals' Favors it holds: it calls them in to force what it's chasing
     roundEvent.callIns = getFavorCallIns(player);
@@ -527,7 +534,7 @@ function getBlightLosses() {
     // { imperial: { destroyed, damaged }, players: { number: { destroyed, damaged } } }
     const result = { imperial: { destroyed: 0, damaged: 0 }, players: {} };
     const add = addHitLoss;
-    getSystemIds().filter(hasBlight).forEach(id => {
+    getSystemIds().filter(id => hasBlight(id) && !isProtectedFromBlight(id)).forEach(id => {
         const system = getSystem(id);
         const hits = system.blight.fresh * 3 + system.blight.damaged;
         const imperial = hitPieces({ ...system.imperial }, hits);
@@ -728,7 +735,9 @@ function startCrises() {
         // The Naturalist's Blight Society first: a human Naturalist is asked (campaign/cfates.js)
         const society = getBlightSocietyChoice();
         if (society == null) { showBlightSocietyChoice(); return; }
-        campaign.blightCrisis = { key: key, systems: applyBlightCrises(society.systems), society: society };
+        // Imperial Protectors: none in systems the Empire controls (campaign/blightcards.js)
+        const guarded = getProtectedSystems();
+        campaign.blightCrisis = { key: key, systems: applyBlightCrises(society.systems.concat(guarded)), society: society, guarded: guarded };
         // The Survivalist's Protect Against the Blight: each Blight Crisis at a planet with a Bunker (#292)
         countBunkerCrises(campaign.blightCrisis.systems.map(item => item.id));
         // Blight Hunger (the Blight Speaker, Act III): the pieces the Blight destroyed go on it (acttwo.js)
@@ -761,9 +770,10 @@ function startCrises() {
         : getBlightStepHtml(item);
     const blightHtml = hit.length > 0
         ? hit.map(blightStep).join("")
-        : "<p class=\"small mb-0\">The Blight hits nothing: no ships share a system with it.</p>";
+        : "<p class=\"small mb-0\">The Blight hits nothing" + ((campaign.blightCrisis.guarded || []).length > 0 ? " else" : ": no ships share a system with it") + ".</p>";
     showCampaignWindow("Crises", "<p class=\"mb-2\">Resolve these in order on the table and tick each one. Dice: " + getDiceHtml(dice) + "</p>"
         + "<div class=\"turnsection\"><div class=\"turnlabel\">1 &middot; Blight Crises</div>"
+        + ((campaign.blightCrisis.guarded || []).length > 0 ? doneStep("Imperial Protectors", getProtectorsText(campaign.blightCrisis.guarded)) : "")
         + getBlightSocietyStepHtml(doneStep)
         + "<div class=\"small text-secondary mb-2\">The app has dealt the hits on its board (each fresh Blight 3, each damaged 1; Imperial ships first, then every player's ships there, fresh before damaged). Change the table to match:</div>"
         + blightHtml

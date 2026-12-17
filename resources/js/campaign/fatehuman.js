@@ -9,13 +9,17 @@ const fateCardActions = [
     ["seat", "Claim Fief", "tax", 16, [2, 3]],
     ["bunker", "Build a Bunker", "build", 18, [3]],
     ["fragment", "Repair Hammer", "repair", 11, [2]],
-    ["prepare", "Prepare", "build", 11, [2]],
-    ["break", "Break World", "battle", 11, [2]],
+    // The Planet Hammer, a Lore card, so in Act III too (campaign/planetbreaker.js)
+    ["prepare", "Prepare", "build", 11, [2, 3]],
+    ["break", "Break World", "battle", 11, [2, 3]],
     // Spore Ships stays in play, so in Act III too, whatever its holder's Fate (campaign/blightspeaker.js)
     ["spawn", "Spawn", "build", 13, [2, 3]],
     // Blight Fury (campaign/blightcards.js)
     ["anger", "Anger", "battle", 13, [3]],
     ["seed", "Seed", "build", 21, [3]],
+    // Song of the Banner, a Lore card, so in Act III too (campaign/hegemon.js). Once a turn each
+    ["spirits", "Call Spirits", "tax", 10, [2, 3]],
+    ["bodies", "Call Bodies", "build", 10, [2, 3]],
     ["revolt", "Incite Revolt", "battle", 2, [3]],
     ["portal", "Use the Portal", "move", 9, [3]],
     ["awaken", "Awaken", "influence", 5, [1]],
@@ -26,9 +30,12 @@ const fateCardActions = [
     ["clue", "Uncover a Clue", "prelude", 9, [2]]
 ];
 
+// Those instead of an action that are still once a turn
+const onceATurnFateActions = ["spirits", "bodies"];
+
 function getFateCardActions(player) {
     if (typeof campaign == "undefined" || campaign == null) { return []; }
-    return fateCardActions.filter(([kind, , , fate, acts]) => (kind == "spawn" ? hasSporeShips(player) : hasFate(player, fate)) && acts.includes(campaign.act))
+    return fateCardActions.filter(([kind, , , fate, acts]) => (kind == "spawn" ? hasSporeShips(player) : onceATurnFateActions.includes(kind) ? hasSongOfTheBanner(player) : ["prepare", "break"].includes(kind) ? hasPlanetHammer(player) || (campaign.act == 2 && hasFate(player, fate)) : hasFate(player, fate)) && acts.includes(campaign.act))
         // The Clues need the app to hold the secret planet: a bot to their right
         .filter(([kind]) => kind != "clue" || isClueHolderBot());
 }
@@ -47,26 +54,30 @@ function getFatePlaces(player, kind) {
                 .map(id => place({ kind: "fate:seat", system: id }, "Your city · cluster " + getCluster(id) + " has no Seat"));
         }
         case "bunker":
+            if (!canBuildBunker(player)) { return []; }
             return getSystemIds().filter(id => isPlanet(id) && hasLoyalPiece(id, n) && !has(id, ["bunker"])).map(id => place({ kind: "fate:bunker", system: id }, tagPlayerNames(getPiecesText(id))));
         case "fragment":
             return getSystemIds().filter(id => controls(id) && has(id, ["hammerFragment"])).map(id => place({ kind: "fate:fragment", system: id }, "A Hammer Fragment you control"));
         case "prepare":
-            if ((player.hammerFragments || 0) < 6) { return []; }
+            if (!hasPlanetHammer(player)) { return []; }
             return getSystemIds().filter(id => isPlanet(id) && controls(id) && !has(id, ["hammer", "brokenWorld"])).map(id => place({ kind: "fate:prepare", system: id }, "A planet you control"));
         case "break":
             if (player.preparedThisTurn) { return []; }
             return getSystemIds().filter(id => controls(id) && has(id, ["hammer"])).map(id => place({ kind: "fate:break", system: id }, "Everyone Provokes " + preludeResourceNames[getPlanetResource(id)] + " Outrage; every building there is destroyed"));
+        case "spirits":
+            return getBannerSystems().filter(id => getSpiritsGain(player, id) > 0).map(id => place({ kind: "fate:spirits", system: id }, "Gain " + getSpiritsGain(player, id) + " " + preludeResourceNames[getPlanetResource(id)]));
+        case "bodies":
+            if (getShipSupply(player) == 0) { return []; }
+            return getBannerSystems().map(id => place({ kind: "fate:bodies", system: id, count: Math.min(2, getShipSupply(player)) }, tagPlayerNames(getPiecesText(id))));
         case "spawn":
             if (!canPlaceBlight()) { return []; }
             return getSystemIds().filter(id => controls(id) && getBlight(id).fresh > 0).map(id => place({ kind: "fate:spawn", system: id }, "Damage a fresh Blight, place a damaged one"));
         case "anger":
             // Anywhere there's Blight: the roll says which cluster (its own window, campaign/blightcards.js)
             return getSystemIds().filter(hasBlight).map(id => place({ kind: "fate:anger", system: id }, ""));
-        case "seed": {
-            if (!canPlaceBlight()) { return []; }
-            const cluster = player.fateSeedRoll || (player.fateSeedRoll = Math.floor(Math.random() * 6) + 1);
-            return getSystemIds().filter(id => getCluster(id) == cluster && getBlight(id).fresh + getBlight(id).damaged == 0).map(id => place({ kind: "fate:seed", system: id, roll: cluster }, "Rolled " + cluster + ": no Blight here"));
-        }
+        case "seed":
+            // Any with no Blight: the roll says which cluster (its own window, campaign/blightcards.js)
+            return canPlaceBlight() ? getSeedSystems().map(id => place({ kind: "fate:seed", system: id }, "")) : [];
         case "revolt": {
             const damaged = id => getImperial(id).damaged + players.filter(other => other !== player).reduce((total, other) => total + getShips(id, other.number).damaged, 0);
             return getSystemIds().filter(id => getBuildings(id, freeOwner, "city").some(city => !city.damaged) && damaged(id) > 0).map(id => place({ kind: "fate:revolt", system: id }, damaged(id) + " damaged Rival or Imperial ships destroyed"));
@@ -104,10 +115,12 @@ function getHumanFateSectionHtml(player) {
     const used = player.fateUsedThisTurn || [];
     const rows = actions.map(([kind, name, replaces]) => {
         const places = kind == "pilgrims" ? getPilgrimMoves(player) : kind == "clue" ? (getClueSpot(player) != null ? [1] : []) : getFatePlaces(player, kind);
-        const free = replaces == "prelude" ? !used.includes(kind) : use.left.some(slot => slot.types.includes(replaces));
+        const once = onceATurnFateActions.includes(kind) && used.includes(kind);
+        const free = replaces == "prelude" ? !used.includes(kind) : !once && use.left.some(slot => slot.types.includes(replaces));
         const why = replaces == "prelude" ? (used.includes(kind) ? "Done this turn" : "In your prelude")
-            : (free ? "Instead of " + replacedActionNames[replaces] : "Your card has no " + humanBoardActionNames[replaces] + " left");
-        const sub = places.length == 0 ? (kind == "anger" ? "No Blight on the board" : "Nowhere on the board")
+            : once ? "Once a turn: used" : (free ? (onceATurnFateActions.includes(kind) ? "Song of the Banner: " + (kind == "spirits" ? "2 resources of a planet with a Banner" : "2 fresh ships at a Banner") : "Instead of " + replacedActionNames[replaces]) : "Your card has no " + humanBoardActionNames[replaces] + " left");
+        const sub = places.length == 0 ? (kind == "anger" ? "No Blight on the board" : once ? why : onceATurnFateActions.includes(kind) ? getSongBlock(player, kind) : kind == "bunker" && !canBuildBunker(player) ? "No agent in your supply to scrap, or no Bunker left" : "Nowhere on the board")
+            : kind == "seed" && free ? (player.fateSeedRoll != null ? "Spore Guides: you rolled " + player.fateSeedRoll + ". Choose the system" : "Spore Guides: a damaged Blight in the cluster you roll")
             : kind == "anger" && free ? (player.angerRoll != null ? "Blight Fury: you rolled " + player.angerRoll + ". Choose the cluster" : "Blight Fury: Blight Crises in the cluster you roll") : why;
         const button = "<button type=\"button\" class=\"btn btn-primary btn-sm turnact\" id=\"fateAct_" + kind + "\" onclick=\"openFateAction('" + kind + "')\"" + (free && places.length > 0 ? "" : " disabled") + ">" + name + "</button>";
         return getTurnRow("<i class=\"bi bi-stars\"></i>", name + (replaces == "prelude" ? "" : " <span class=\"small text-secondary\">(instead of " + replacedActionNames[replaces] + ")</span>"), sub, button);
@@ -126,10 +139,14 @@ function showFateAction(kind) {
     if (kind == "pilgrims") { showPilgrimsWindow(player); return; }
     if (kind == "clue") { showClueWindow(player); return; }
     if (kind == "anger") { showAngerWindow(player); return; }
+    if (kind == "seed") { showSeedWindow(player); return; }
     const places = getFatePlaces(player, kind);
     fateWindowPlaces = places;
     const intro = kind == "teach"
         ? "<p class=\"mb-2\">Attach <b>Faithful card " + getCampaignPlayer(player).faithfulTop + "</b> to a Guild card whose suit matches a planet with your Loyal city. Then the app scraps the bottom non-Event card of the action discard pile.</p><div class=\"turnlabel\">Attach it to</div>"
+        : kind == "bunker" ? "<p class=\"mb-2\">Scrap <b>1 agent</b> from your supply" + (getAgentsLeft(player) != null ? " (you have " + getAgentsLeft(player) + ")" : "") + " to build a Bunker. Choose where:</p>"
+        : kind == "spirits" ? "<p class=\"mb-2\">Gain <b>2 resources</b> of a planet with a Banner" + (getEmptySlots(player) < 2 ? " (you have 1 empty slot, so 1)" : "") + ". Which?</p>"
+        : kind == "bodies" ? "<p class=\"mb-2\">Place <b>" + Math.min(2, getShipSupply(player)) + " fresh ship" + (getShipSupply(player) == 1 ? "" : "s") + "</b> at a planet with a Banner. Which?</p>"
         : "<p class=\"mb-2\">Choose where:</p>";
     showLeaderWindow(player, action[1], intro + "<div class=\"d-grid gap-2 mb-2\">"
         + places.map((option, index) => "<button type=\"button\" class=\"btn btn-outline-secondary text-start " + (option.where.system != null ? getSystemBarClass(option.where.system) : "") + "\" id=\"fatePlace" + index + "\" onclick=\"confirmFateAction('" + kind + "', " + index + ")\">"
@@ -152,12 +169,15 @@ function confirmFateAction(kind, index) {
         if (rivals.length > 1) { showBunkerRivalChoice(player, index, rivals); return; }
         option.where.rival = rivals.length == 1 ? rivals[0].number : null;
     }
+    const spirits = kind == "spirits" ? { resource: getPlanetResource(option.where.system), count: getSpiritsGain(player, option.where.system) } : null;
     if (kind == "teach") { applyTeach(player, option.where.to); }
     else { applyFateBoardStep(player, option.where); }
     // What the card gives besides the board: a Bunker's Captive, a Witness's Psionic
     if (kind == "bunker") { setPlayerResource(player, "captives", (player.captivesValue || 0) + 1); }
     if (kind == "witness") { setPlayerResource(player, "psionics", player.psionicsValue + 1); }
+    if (spirits != null) { setPlayerResource(player, spirits.resource, player[spirits.resource + "Value"] + spirits.count); }
     recordFateAction(player, kind, action[2], action[1] + ": " + option.label);
+    if (spirits != null) { showSlotAdvice(player, [spirits.resource]); }
     closeLeaderWindow();
 }
 
@@ -219,8 +239,10 @@ function confirmAwakenPick() {
 
 function recordFateAction(player, kind, replaces, text) {
     // In place of an action, it uses one up; a prelude one is once a turn
+    if (onceATurnFateActions.includes(kind)) { player.fateUsedThisTurn = (player.fateUsedThisTurn || []).concat(kind); }
     if (replaces != "prelude") { recordBoardAction(player, { action: replaces, text: text, undo: false }); return; }
-    player.fateUsedThisTurn = (player.fateUsedThisTurn || []).concat(kind);
+    // Banners and Clues more than once ("You can do this multiple times"; a Clue isn't once a turn either)
+    if (kind != "banner" && kind != "clue") { player.fateUsedThisTurn = (player.fateUsedThisTurn || []).concat(kind); }
     syncPanelFromBoard(player);
     SaveAllSettings();
 }
@@ -291,6 +313,7 @@ function setUpClues() {
     if (pathfinder == null) { return null; }
     const holder = getPlayerToRight(pathfinder);
     campaign.portalHolder = holder.number;
+    campaign.clueLog = [];
     if (holder.isHuman) { return "Player " + holder.number + " (to the Pathfinder's right) secretly writes down the Portal's planet, and holds Clues to the Portal"; }
     const planets = getSystemIds().filter(id => isPlanet(id));
     campaign.portalPlanet = planets[Math.floor(Math.random() * planets.length)];
@@ -315,16 +338,21 @@ function resolveClue(player, system) {
 }
 
 function placeClue(player, system, result) {
-    // On the board, and the Pathfinder's objective: 1 for a Check, 8 for the Portal
+    // On the board, and the Pathfinder's objective: 1 for a Check, 8 for the Portal. Returns what the
+    // planet's cities and starports gave (campaign/pathfinder.js), as text, or null
+    noteClue(system, result);
+    const gained = applyClueGains(player, system);
     if (result == "portal") {
         getSystemIds().forEach(id => { getSystem(id).tokens = getTokens(id).filter(token => token.kind != "clue"); });
         addToken(system, "portal", null, 0);
         advanceObjective(player, 8, "found the Portal (Find the Portal)");
     } else {
         addToken(system, "clue", null, result == "check" ? 0 : 1);
-        if (result == "check") { advanceObjective(player, 1, "a Check Clue (Find the Portal)"); }
+        // "This cannot complete your objective"
+        if (result == "check" && getCampaignPlayer(player).objective > 1) { advanceObjective(player, 1, "a Check Clue (Find the Portal)"); }
     }
     SaveAllSettings();
+    return gained;
 }
 
 const clueResultText = { check: "&#10003; Check: right cluster or right symbol", x: "&#10007; X: neither", portal: "the Portal: this is the planet" };
@@ -338,6 +366,7 @@ function showClueWindow(player) {
     showLeaderWindow(player, "Uncover a Clue", "<div class=\"small text-secondary mb-2\">Uncovering Clues &middot; your prelude</div>"
         + "<p class=\"mb-2\">Your Flagship is at " + getSystemName(spot.system) + ", with no Clue. Spend 1 resource that isn't a type of planet in cluster " + getCluster(spot.system) + ":</p>"
         + "<div class=\"d-flex flex-wrap gap-2 mb-3\">" + spot.pay.map(resource => "<button type=\"button\" class=\"btn " + (resource == clueWindowPay ? "btn-secondary" : "btn-outline-secondary") + "\" onclick=\"chooseCluePay('" + resource + "')\">" + preludeResourceNames[resource] + "</button>").join("") + "</div>"
+        + (getClueGainsText(player, spot.system) != null ? "<p class=\"mb-2\">" + getClueGainsText(player, spot.system) + ".</p>" : "")
         + "<div class=\"alert alert-secondary py-2 small mb-3\">" + getPlayerTag(holder) + " (a bot) chose the Portal's planet at setup. The app keeps it secret and places the Clue for them.</div>"
         + "<button type=\"button\" class=\"btn btn-primary w-100\" id=\"clueConfirm\" onclick=\"confirmClue()\">Spend 1 " + preludeResourceNames[clueWindowPay] + " and uncover the Clue</button>");
 }
@@ -355,9 +384,10 @@ function confirmClue() {
     if (spot == null) { return; }
     setPlayerResource(player, clueWindowPay, player[clueWindowPay + "Value"] - 1);
     const result = resolveClue(player, spot.system);
-    placeClue(player, spot.system, result);
+    const gained = placeClue(player, spot.system, result);
     recordFateAction(player, "clue", "prelude", "A Clue at " + getSystemName(spot.system));
     showLeaderWindow(player, "Uncover a Clue", "<p class=\"mb-2\">The Clue at " + getSystemName(spot.system) + ":</p><div class=\"battleroll\">" + clueResultText[result] + "</div>"
+        + (gained != null ? "<p class=\"mb-2\">" + gained + ": the app has done it.</p>" : "")
         + "<p class=\"small text-secondary\">Place it on the table. It's on the app's board, and your objective has moved.</p><button type=\"button\" class=\"btn btn-primary w-100\" onclick=\"closeLeaderWindow()\">OK</button>");
 }
 

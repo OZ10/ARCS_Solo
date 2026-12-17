@@ -948,6 +948,7 @@ function confirmPrelude() {
     const record = (step == "guild") ? player.guildActions : player.prelude;
     record.spent = record.offers.filter((offer, index) => document.getElementById("preludeOffer" + index).checked);
     applyPrelude(player, record.spent);
+    if (step != "guild") { record.spent.forEach(offer => Object.entries(offer.costs || {}).forEach(([resource, amount]) => runCampaignHook("preludeSpent", player, resource, amount))); }
 
     // Where to put anything it gained
     showSlotAdvice(player, record.spent.flatMap(offer => Object.keys(offer.gains || {}).filter(resource => preludeResources.includes(resource))));
@@ -1218,6 +1219,7 @@ function spendPrelude(resource, payWith = null) {
     const options = getPreludePayOptions(player, resource);
     const pay = payWith != null && options.includes(payWith) ? payWith : options[0];
     setPlayerResource(player, pay, player[pay + "Value"] - 1);
+    runCampaignHook("preludeSpent", player, pay, 1);
     player.preludeSpent = getPreludeSpent(player).concat(pay == resource ? { resource: resource } : { resource: resource, paidWith: pay });
     preludePayChoosing = null;
     SaveAllSettings();
@@ -1617,6 +1619,7 @@ function undoPrelude(index) {
         // What it was paid with comes back (a Loyal card, #237)
         const paid = spent.paidWith || spent.resource;
         setPlayerResource(player, paid, player[paid + "Value"] + 1, true);
+        runCampaignHook("preludeSpent", player, paid, -1);
     } else if (spent.lore != null) {
         undoHumanLoreSpent(player, spent);
     } else {

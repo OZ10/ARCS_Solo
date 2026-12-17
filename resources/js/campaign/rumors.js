@@ -36,7 +36,9 @@ function setUpRumors() {
     }
     // A bot Pirate: the app chooses the Haven, and where the True and False Rumors go
     const planets = getRumorPlanets();
-    const haven = pick(planets);
+    // Any planet, but more often one where it has pieces, and no Rival has (Laugh at Your Rivals' Folly)
+    const likely = id => !hasLoyalPiece(id, pirate.number) ? 1 : players.some(other => other !== pirate && hasLoyalPiece(id, other.number)) ? 2 : 4;
+    const haven = pick(planets.flatMap(id => Array(likely(id)).fill(id)));
     const used = [haven];
     const take = list => { const choice = pick(list.filter(id => !used.includes(id))); if (choice != null) { used.push(choice); } return choice; };
     const tokens = [];
@@ -216,6 +218,15 @@ function flipRumor(index, isTrue = null) {
 // The end of Act III: the guesses (mock-up R3)
 
 let havenGuesses = null;
+
+function getHavenMove(player) {
+    // A bot Pirate with enough on its Hoard: one of its pieces in the Haven's system, and one that stays
+    // (Laugh at Your Rivals' Folly, 2). Its reason on screen mustn't say it's the Haven
+    const rumors = campaign.rumors;
+    if (player.isHuman || rumors == null || rumors.mode != "app" || rumors.haven == null || getHoardCount(player) < 2) { return null; }
+    const haven = rumors.haven, others = getBuildings(haven, player.number).length > 0 || hasFlagshipAt(haven, player.number);
+    return { flagship: false, test: id => id == haven && !hasLoyalPiece(id, player.number), hold: id => id == haven && !others ? 1 : 0, why: "to hold the planet there" };
+}
 
 function needsHavenGuesses() {
     return typeof campaign != "undefined" && campaign != null && campaign.act == 3 && campaign.rumors != null && !campaign.rumors.done;

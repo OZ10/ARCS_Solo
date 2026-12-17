@@ -61,7 +61,16 @@ function pickBunkerRival(player) {
     return rivals.length == 0 ? null : rivals.slice().sort((a, b) => a.powerValue - b.powerValue)[0].number;
 }
 
+const bunkerTokens = 9;
+
+function canBuildBunker(player) {
+    // An agent in its supply to scrap, and a Bunker token left
+    return getAgentsLeft(player) !== 0 && player.agentsOut !== true && getBunkerCount(player.number) < bunkerTokens;
+}
+
 function captureForBunker(player, rivalNumber) {
+    const state = getCampaignPlayer(player);
+    state.agentsScrapped = (state.agentsScrapped || 0) + 1;
     const rival = rivalNumber != null ? getPlayer(rivalNumber) : null;
     if (rival == null) { return; }
     rival.agentsCaptive = (rival.agentsCaptive || 0) + 1;
@@ -312,7 +321,10 @@ function getBattleExtras(system) {
         if (ships.fresh + ships.damaged > 0) { extras.judge = { owner: judge.number, fresh: ships.fresh, damaged: ships.damaged }; }
     }
     const bunker = getBunkerToken(system, defender);
-    if (bunker != null) { extras.bunker = { damaged: bunker.damaged === true }; }
+    if (bunker != null) { extras.bunker = { damaged: bunker.damaged === true, kind: "bunker" }; }
+    // Or the Hegemon's Banner, harmed like a building (campaign/hegemon.js)
+    const banner = bunker == null ? getBannerToken(system, defender.number) : null;
+    if (banner != null) { extras.bunker = { damaged: banner.damaged === true, kind: "banner" }; }
     return extras;
 }
 
@@ -345,6 +357,7 @@ registerCampaignHook("battleBoxes", () => {
     bunkerBox.classList.toggle("d-none", extras.bunker == null);
     if (extras.bunker != null) {
         const hits = battle.bunkerHits || 0;
+        if (extras.bunker.kind == "banner") { bunkerBox.innerHTML = getBannerBoxHtml(hits); return undefined; }
         const state = hits >= 4 ? " Now: destroyed." : hits >= 2 ? " Now: damaged." : "";
         bunkerBox.innerHTML = "<div class=\"boardgrouplabel\">Defender Bunker <span class=\"small\">(Tough)</span></div><div class=\"d-flex gap-1 justify-content-center\">"
             + getBattleTileHtml("Hits on it", "bunkerHits", hits, "hit on the Bunker") + "</div>"
@@ -359,7 +372,8 @@ registerCampaignHook("battleResultsHtml", losses => {
     if (judge != null && losses.attackerJudge > 0) {
         lines.push(getPlayerTag(judge) + "'s ships with " + getPlayerTag(battle.attacker) + " (Judge's Chosen): " + losses.attackerJudge + " destroyed, taken by " + getPlayerTag(battle.defender) + " as trophies");
     }
-    if (losses.bunkerDestroyed) { lines.push(getPlayerTag(battle.defender) + "'s Bunker destroyed: " + getPlayerTag(battle.defender) + " scraps 1 Captive"); }
+    if (losses.bunkerDestroyed && battle.bunker.kind == "banner") { lines.push(getPlayerTag(battle.defender) + "'s Banner destroyed, taken by " + getPlayerTag(battle.attacker) + " as a trophy"); }
+    else if (losses.bunkerDestroyed) { lines.push(getPlayerTag(battle.defender) + "'s Bunker destroyed: " + getPlayerTag(battle.defender) + " scraps 1 Captive"); }
     return lines.length > 0 ? lines.map(line => "<div class=\"mt-1\">" + line + "</div>").join("") : undefined;
 });
 
@@ -380,6 +394,7 @@ registerCampaignHook("battleToBoard", (system, losses) => {
         syncPanelFromBoard(judge);
     }
     // A Bunker: damaged at 2 hits; destroyed at 4, and the attacker scraps 1 of the Survivalist's Captives
+    if (battle.bunker != null && battle.bunker.kind == "banner") { applyBannerHits(system, losses); return undefined; }
     const bunker = battle.bunker != null ? getBunkerToken(system, battle.defender) : null;
     if (bunker != null) {
         if (losses.bunkerDestroyed) {
@@ -560,7 +575,7 @@ function placeConspiracyRefill() {
 // all systems with its Loyal ships
 
 function getBlightSocietySystems(player) {
-    return getSystemIds().filter(id => hasBlight(id) && (getShips(id, player.number).fresh + getShips(id, player.number).damaged > 0
+    return getSystemIds().filter(id => hasBlight(id) && !isProtectedFromBlight(id) && (getShips(id, player.number).fresh + getShips(id, player.number).damaged > 0
         || (getFlagships(id) || []).some(flagship => flagship.owner == player.number)));
 }
 
@@ -568,12 +583,12 @@ function getBlightSocietyPlayer() {
     // The Naturalist that can use it now, or null
     if (campaign == null || campaign.act != 3) { return null; }
     const player = players.find(other => hasFate(other, 21));
-    return player != null && player.psionicsValue > 0 && !(player.outraged || []).includes("psionics") && getBlightSocietySystems(player).length > 0 ? player : null;
+    return player != null && player.psionicsValue > 0 && getBlightSocietySystems(player).length > 0 ? player : null;
 }
 
-function wantsBlightSociety(player) {
-    // A bot spends it, unless it's chasing Empath with its Psionics
-    return !(declaredAmbitions.includes("empath") && isChasingAmbition(player, "empath"));
+function wantsBlightSociety(player, cluster = null) {
+    // A bot spends it if the Crises would hit its own ships, unless it's chasing Empath with its Psionics
+    return getBlightSocietySystems(player).some(id => (cluster == null || getCluster(id) == cluster) && getBlightHits(id) > 0) && !(declaredAmbitions.includes("empath") && isChasingAmbition(player, "empath"));
 }
 
 function getBlightSocietyChoice() {

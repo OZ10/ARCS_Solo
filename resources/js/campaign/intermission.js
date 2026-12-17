@@ -119,7 +119,7 @@ function getIntermissionStepHtml(item) {
             case "ships": return getStepLine(getGameIcon("ships"), getPlayerTag(getPlayer(change.owner)) + " <b>destroy " + plural(change.count, "damaged ship") + "</b>");
             case "place": return getStepLine(getGameIcon("ships"), getPlayerTag(getPlayer(change.owner)) + " has no ships or starports: <b>place " + change.count + " fresh ships</b>");
             case "building": {
-                const icon = getGameIcon(change.building == "city" ? "cities" : "starports");
+                const icon = change.token != null ? "<i class=\"bi bi-flag\"></i>" : getGameIcon(change.building == "city" ? "cities" : "starports");
                 return getStepLine(icon, "<b>Destroy " + owner(change.owner) + (change.damaged ? " damaged " : " ") + change.building + "</b>" + (change.blight ? ": Blight and no ships" : ""));
             }
             default: return "";
@@ -163,6 +163,8 @@ function applyIntermission() {
             // Ships held as Trophies go home too (#160)
             player.shipsTrophy = 0;
             player.starportsTrophy = 0;
+            // And those captured by Happy Hosts, and Banners (hegemon.js)
+            if (campaign.players[player.number] != null) { campaign.players[player.number].shipsCaptive = 0; campaign.players[player.number].bannerTrophies = 0; }
         });
         returnBlightTrophies();
         campaign.imperialTrophies = 0;

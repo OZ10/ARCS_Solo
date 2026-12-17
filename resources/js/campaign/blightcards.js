@@ -26,6 +26,26 @@ function hasBlightSociety(player) {
     return campaign != null && campaign.act == 3 && hasFate(player, naturalistFate);
 }
 
+// Imperial Protectors, a Law once the Steward completes Act I: Blight Crises don't happen in systems the
+// Empire controls (any fresh Imperial ship there)
+
+function hasImperialProtectors() {
+    // The Resolution's cards go into the Court deck with where they're from (campaign/courtdeck.js)
+    return campaign != null && campaign.courtDeck != null && campaign.courtDeck.changes.some(change => change.from == getFate(1).name + ", Act I completed");
+}
+
+function isProtectedFromBlight(id) {
+    return isEmpireControlled(id) && hasImperialProtectors();
+}
+
+function getProtectedSystems() {
+    return hasImperialProtectors() ? getSystemIds().filter(id => hasBlight(id) && isEmpireControlled(id)) : [];
+}
+
+function getProtectorsText(systems) {
+    return "The Empire controls " + systems.map(getSystemName).join(", ") + ": no Blight Crises there.";
+}
+
 function getBlightCardName(player) {
     // The card that lets it move and repair Blight it controls, or null
     return hasBlightFury(player) ? "Blight Fury" : hasBlightSociety(player) ? "Blight Society" : null;
@@ -142,7 +162,7 @@ registerCampaignHook("blightFleetNeeded", (player, blight) => {
 
 function getAngerEffects(cluster) {
     // What its Crises would do, the board unchanged (board.js applyBlightCrises): [{ id, hits, losses }]
-    return getSystemIds().filter(id => getCluster(id) == cluster && hasBlight(id)).map(id => {
+    return getSystemIds().filter(id => getCluster(id) == cluster && hasBlight(id) && !isProtectedFromBlight(id)).map(id => {
         const system = getSystem(id), hits = system.blight.fresh * 3 + system.blight.damaged;
         const losses = [];
         const add = (who, pieces, dealt) => { const loss = { who: who, destroyed: 0, damaged: 0 }; addHitLoss(loss, hitPieces({ ...pieces }, dealt)); if (loss.destroyed + loss.damaged > 0) { losses.push(loss); } };
@@ -214,7 +234,8 @@ function getAngerLossText(player, loss) {
 function getAngerEffectHtml(player, cluster) {
     // "1 ▲ · 3 hits · Player 2 1 destroyed, 1 damaged", a line for each system
     return getAngerEffects(cluster).map(item => "<div>" + getSystemShortName(item.id) + " &middot; " + item.hits + " hit" + (item.hits == 1 ? "" : "s") + " &middot; "
-        + (item.losses.length > 0 ? item.losses.map(loss => getAngerLossText(player, loss)).join("; ") : "no ships there") + "</div>").join("") || "<div>No Blight here</div>";
+        + (item.losses.length > 0 ? item.losses.map(loss => getAngerLossText(player, loss)).join("; ") : "no ships there") + "</div>").join("") 
+        || "<div>" + (getProtectedSystems().some(id => getCluster(id) == cluster) ? "No Crises here: the Empire protects it" : "No Blight here") + "</div>";
 }
 
 // A human player's windows: what each roll would do, then the cluster to choose, then what it did
@@ -237,7 +258,7 @@ function renderAnger() {
         const rows = [1, 2, 3, 4, 5, 6].map(cluster => {
             const effects = getAngerEffects(cluster), destroyed = getAngerDestroyed(cluster), mine = getAngerDestroyed(cluster, player.number);
             const damaged = effects.some(item => item.losses.length > 0);
-            const what = effects.length == 0 ? "no Blight" : destroyed == 0 ? (damaged ? "ships damaged, none destroyed" : "no ships there") : null;
+            const what = effects.length == 0 ? (getProtectedSystems().some(id => getCluster(id) == cluster) ? "the Empire protects it" : "no Blight") : destroyed == 0 ? (damaged ? "ships damaged, none destroyed" : "no ships there") : null;
             return "<div class=\"d-flex justify-content-between py-1 border-bottom small\"><b>Cluster " + cluster + "</b><span class=\"" + (what != null ? "text-secondary" : "") + "\">"
                 + (what || destroyed + " destroyed" + (mine == 0 ? "" : mine == destroyed ? ", <b>all yours</b>" : ", <b>" + mine + " yours</b>")) + "</span></div>";
         }).join("");
@@ -304,7 +325,7 @@ function startAnger(player, anger) {
     const systems = society == null ? [] : getBlightSocietySystems(society).filter(id => getCluster(id) == anger.cluster);
     if (systems.length == 0) { resolveAnger(player, anger, null, []); return; }
     if (!society.isHuman) {
-        const spend = wantsBlightSociety(society);
+        const spend = wantsBlightSociety(society, anger.cluster);
         resolveAnger(player, anger, spend ? society : null, spend ? systems : []);
         return;
     }
@@ -324,7 +345,8 @@ function answerAngerSociety(spend) {
 function resolveAnger(player, anger, society, prevented, now = false) {
     // On the app's board, then a window with what to change on the table
     if (society != null) { setPlayerResource(society, "psionics", society.psionicsValue - 1); showCampaignPanel(society); }
-    const spared = getSystemIds().filter(id => getCluster(id) != anger.cluster || prevented.includes(id));
+    const guarded = getProtectedSystems().filter(id => getCluster(id) == anger.cluster);
+    const spared = getSystemIds().filter(id => getCluster(id) != anger.cluster || prevented.includes(id) || guarded.includes(id));
     const results = applyBlightCrises(spared);
     countBunkerCrises(results.map(item => item.id));
     const hunger = feedBlightHunger(results);
@@ -334,7 +356,8 @@ function resolveAnger(player, anger, society, prevented, now = false) {
     const html = "<p class=\"small mb-2\">Rolled <span class=\"die\">" + anger.roll + "</span>" + (anger.cost > 0 ? ", changed to <b>" + anger.cluster + "</b>" : "") + ". The app has dealt the hits on its board. Change the table to match:</p>"
         + (anger.cost > 0 ? getTickStep(getStepLine("", getPlayerTag(player) + " spends <b>" + getPsionicsText(anger.cost) + "</b>")) : "")
         + (society != null ? getTickStep(getStepLine("", getPlayerTag(society) + " spends <b>" + getPsionicsText(1) + "</b> (Blight Society): no Crises at " + prevented.map(getSystemName).join(", "))) : "")
-        + (hit.length > 0 ? hit.map(getBlightStepHtml).join("") : "<p class=\"small mb-2\">The Blight hits nothing: no ships share a system with it there.</p>")
+        + (guarded.length > 0 ? "<p class=\"small mb-2\"><b>Imperial Protectors:</b> " + getProtectorsText(guarded) + "</p>" : "")
+        + (hit.length > 0 ? hit.map(getBlightStepHtml).join("") : "<p class=\"small mb-2\">The Blight hits nothing" + (guarded.length > 0 ? " else" : "") + (guarded.length > 0 ? "" : ": no ships share a system with it there") + ".</p>")
         + (hunger != null ? getTickStep("<div class=\"stephead\">BLIGHT HUNGER</div><div class=\"small\">" + hunger + "</div>") : "")
         + "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" id=\"angerClose\" onclick=\"closeLeaderWindow()\">Done</button>";
     const show = () => showLeaderWindow(player, "Anger: Crises in cluster " + anger.cluster, html);
@@ -432,4 +455,137 @@ function getHarvestOffers(player, can) {
     const name = preludeResourceNames[choice.resource];
     return [{ label: "Harvest instead of a Tax", text: "destroy a damaged Blight at " + getSystemName(choice.system) + ", back to the supply, to gain 1 " + name + " (Blight Reapers)", gains: { [choice.resource]: 1 }, decided: true,
         why: choice.need >= 2 ? "It's chasing an ambition with " + name + "." : "It needs " + name + ", and has no city to tax.", where: { kind: "fate:harvest", system: choice.system } }];
+}
+
+// Seed (Spore Guides, the Naturalist), instead of a Build: roll the number die, each of its agents returned
+// from the Court changes the roll by 1 ("6" wraps to "1"), then 1 damaged Blight in a system of that
+// cluster with none
+
+const seedWeights = {
+    agent: 0.8,      // an agent back from a Court card
+    agentWinning: 2, // from one it could secure now
+    agentBeaten: 0.3 // from one where a Rival has more
+};
+
+function getSeedSystems(cluster = null) {
+    return getSystemIds().filter(id => (cluster == null || getCluster(id) == cluster) && !hasBlight(id));
+}
+
+function getSeedAgentsText(agents) {
+    return agents.map(item => item.count + " agent" + (item.count == 1 ? "" : "s") + " from " + getCourtCard(item.card).name).join(" and ");
+}
+
+function returnSeedAgents(player, agents) {
+    (agents || []).forEach(item => {
+        const entry = courtMarket.find(other => other.number == item.card);
+        if (entry != null) { entry.agents[player.number] = Math.max(getMarketAgents(entry, player) - item.count, 0); }
+    });
+}
+
+function getCourtAgents(player) {
+    // Its agents on Court cards: [{ card, count }]
+    return courtMarket.filter(entry => getMarketAgents(entry, player) > 0).map(entry => ({ card: entry.number, count: getMarketAgents(entry, player) }));
+}
+
+function chooseSeed(player, roll, getWorth) {
+    // A bot's: { system, agents } with the agents it would miss least, or null with nowhere to place it
+    const w = seedWeights;
+    const each = courtMarket.flatMap(entry => {
+        const own = getMarketAgents(entry, player), rival = Math.max(...getRivalAgents(entry, player));
+        const cost = canSecureEntry(entry, player) ? w.agentWinning : rival > own ? w.agentBeaten : w.agent;
+        return Array.from({ length: own }, () => ({ card: entry.number, cost: cost }));
+    }).sort((a, b) => a.cost - b.cost);
+    const options = getSeedSystems().filter(id => getAngerCost(roll, getCluster(id)) <= each.length).map(id => {
+        const used = each.slice(0, getAngerCost(roll, getCluster(id)));
+        return { system: id, used: used, worth: getWorth(id) - used.reduce((total, agent) => total + agent.cost, 0) };
+    }).sort((a, b) => b.worth - a.worth || a.used.length - b.used.length);
+    if (options.length == 0) { return null; }
+    const cards = [...new Set(options[0].used.map(agent => agent.card))];
+    return { system: options[0].system, agents: cards.map(card => ({ card: card, count: options[0].used.filter(agent => agent.card == card).length })) };
+}
+
+// A human player's window: roll, then the system, then which agents come back
+
+let seedPick = null;
+
+function showSeedWindow(player) {
+    seedPick = { system: null, agents: {} };
+    renderSeed();
+}
+
+function getSeedPickCost(player) {
+    return seedPick.system == null ? 0 : getAngerCost(player.fateSeedRoll, getCluster(seedPick.system));
+}
+
+function renderSeed() {
+    const player = getTurnPlayer(), held = getCourtAgents(player);
+    const have = held.reduce((total, item) => total + item.count, 0);
+    const agents = count => count + " agent" + (count == 1 ? "" : "s");
+    if (player.fateSeedRoll == null) {
+        showLeaderWindow(player, "Seed", "<div class=\"small text-secondary mb-2\">Spore Guides &middot; instead of a Build</div>"
+            + "<p class=\"mb-2\">Roll the number die: 1 damaged Blight goes in a system of that cluster with no Blight. " + (have > 0 ? "You have <b>" + agents(have) + "</b> in the Court: each one you return to your supply changes the roll by 1." : "You have no agents in the Court to change the roll.") + "</p>"
+            + "<div class=\"turnsection\"><div class=\"turnlabel\">Systems with no Blight</div>" + [1, 2, 3, 4, 5, 6].map(cluster => "<div class=\"d-flex justify-content-between align-items-center gap-2 py-1 border-bottom small\"><b class=\"text-nowrap\">Cluster " + cluster + "</b><span class=\"text-end\">"
+                + (getSeedSystems(cluster).map(getSystemShortName).join(", ") || "<span class=\"text-secondary\">none</span>") + "</span></div>").join("") + "</div>"
+            + "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" id=\"seedRoll\" onclick=\"rollSeed()\"><i class=\"bi bi-dice-5\"></i> Roll</button>"
+            + "<button type=\"button\" class=\"btn btn-link w-100\" onclick=\"closeLeaderWindow()\">Don't</button>");
+        return;
+    }
+    const roll = player.fateSeedRoll, cost = getSeedPickCost(player);
+    const clusters = [1, 2, 3, 4, 5, 6].filter(cluster => getAngerCost(roll, cluster) <= have).sort((a, b) => getAngerCost(roll, a) - getAngerCost(roll, b) || a - b);
+    const systems = clusters.flatMap(cluster => getSeedSystems(cluster));
+    const places = clusters.map(cluster => {
+        const spend = getAngerCost(roll, cluster), free = getSeedSystems(cluster);
+        return "<div class=\"turnsection mb-2\"><div class=\"d-flex justify-content-between\"><span class=\"turnlabel\">Cluster " + cluster + "</span><span class=\"small text-secondary\">" + (spend == 0 ? "as rolled" : "return " + agents(spend)) + "</span></div>"
+            + (free.length == 0 ? "<div class=\"small text-secondary\">Blight in every system</div>" : "<div class=\"d-flex gap-2 flex-wrap\">" + free.map(id => "<button type=\"button\" class=\"btn btn-sm " + (id == seedPick.system ? "btn-secondary" : "btn-outline-secondary") + " " + getSystemBarClass(id) + "\" id=\"seed_" + id + "\" onclick=\"pickSeed('" + id + "')\">"
+                + getSystemShortName(id) + (getControllerFor(id, player.number) == player.number ? "<small class=\"d-block" + (id == seedPick.system ? "" : " text-secondary") + "\">you control</small>" : "") + "</button>").join("") + "</div>") + "</div>";
+    }).join("");
+    // Which agents, when it takes some and there's a choice
+    const chosen = Object.values(seedPick.agents).reduce((total, count) => total + count, 0);
+    const step = (card, by, off) => "<button type=\"button\" class=\"btn btn-sm btn-outline-secondary\" id=\"seedAgent" + (by > 0 ? "More" : "Less") + "_" + card + "\" onclick=\"stepSeedAgent(" + card + ", " + by + ")\"" + (off ? " disabled" : "") + ">" + (by > 0 ? "+" : "&minus;") + "</button>";
+    const agentRows = cost == 0 ? "" : "<div class=\"turnsection mb-2\"><div class=\"turnlabel\">Return " + agents(cost) + " to your supply</div>" + held.map(item => {
+        const taken = seedPick.agents[item.card] || 0;
+        return "<div class=\"d-flex align-items-center gap-2 py-1 small\"><span class=\"flex-grow-1\">" + getCourtCard(item.card).name + "<span class=\"d-block text-secondary\">you have " + agents(item.count) + " there</span></span>"
+            + step(item.card, -1, taken == 0) + "<b>" + taken + "</b>" + step(item.card, 1, taken >= item.count || chosen >= cost) + "</div>";
+    }).join("") + "</div>";
+    const ready = seedPick.system != null && chosen == cost;
+    showLeaderWindow(player, "Seed", "<div class=\"d-flex align-items-center gap-2 mb-2\"><span class=\"turnlabel mb-0\">The app rolled</span><span class=\"die\">" + roll + "</span><span class=\"small text-secondary ms-auto\">" + agents(have) + " in the Court</span></div>"
+        + "<p class=\"small text-secondary mb-2\">" + (systems.length == 0 ? "There's Blight in every system you can reach, so nothing is placed." : "Choose where the damaged Blight goes:") + "</p>" + places + agentRows
+        + "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" id=\"seedDone\" onclick=\"confirmSeed()\"" + (ready || systems.length == 0 ? "" : " disabled") + ">"
+        + (systems.length == 0 ? "Done: nothing to place" : seedPick.system == null ? "Choose the system" : !ready ? "Choose " + (cost - chosen) + " more to return" : "Place a damaged Blight at " + getSystemShortName(seedPick.system) + (cost > 0 ? ", return " + agents(cost) : "")) + "</button>");
+}
+
+function rollSeed() {
+    // Kept for the turn, so closing the window doesn't roll again
+    const player = getTurnPlayer();
+    if (player.fateSeedRoll == null) { player.fateSeedRoll = Math.floor(Math.random() * 6) + 1; SaveAllSettings(); }
+    renderSeed();
+}
+
+function pickSeed(system) {
+    const player = getTurnPlayer(), held = getCourtAgents(player);
+    seedPick = { system: system, agents: {} };
+    // No choice of agents: those it has
+    const cost = getSeedPickCost(player);
+    if (cost > 0 && (held.length == 1 || held.reduce((total, item) => total + item.count, 0) == cost)) { held.forEach(item => { seedPick.agents[item.card] = Math.min(item.count, cost); }); }
+    renderSeed();
+}
+
+function stepSeedAgent(card, by) {
+    seedPick.agents[card] = Math.max((seedPick.agents[card] || 0) + by, 0);
+    renderSeed();
+}
+
+function confirmSeed() {
+    const player = getTurnPlayer(), roll = player.fateSeedRoll;
+    if (roll == null || seedPick == null) { return; }
+    const system = seedPick.system;
+    const agents = Object.entries(seedPick.agents).filter(([, count]) => count > 0).map(([card, count]) => ({ card: Number(card), count: count }));
+    if (system != null) {
+        if (agents.reduce((total, item) => total + item.count, 0) != getSeedPickCost(player)) { return; }
+        applyFateBoardStep(player, { kind: "fate:seed", system: system, roll: roll, agents: agents });
+    }
+    player.fateSeedRoll = null;
+    seedPick = null;
+    recordFateAction(player, "seed", "build", "Seed: " + (system == null ? "rolled " + roll + ", nowhere to place Blight" : "a damaged Blight at " + getSystemName(system) + (agents.length > 0 ? ", " + getSeedAgentsText(agents) + " returned" : "")));
+    closeLeaderWindow();
 }

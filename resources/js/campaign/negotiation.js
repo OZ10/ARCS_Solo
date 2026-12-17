@@ -451,6 +451,7 @@ function showBotSummitNegotiations() {
     setOrShowCampaignWindow("Summit: Player " + player.number + " calls it to order",
         "<div class=\"turnsection\"><div class=\"setstep\"><span class=\"setnum\">&#10003;</span><span>" + roundEvent.summitNote + "</span></div></div>"
         + getOfferResultsHtml()
+        + getPeaceSectionHtml("bot")
         + getNegotiationsHtml("bot")
         + "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" onclick=\"endBotSummit()\">End the Summit</button>", player);
 }

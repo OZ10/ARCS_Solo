@@ -217,6 +217,7 @@ function runSetupSteps(then, number = null) {
     // A human Pirate's Rumors (campaign/rumors.js)
     if (step.kind == "rumors") { showRumorSetupWindow(getPlayer(step.player)); }
     // A human Overlord's Outrage for 2 ships (#292)
+    if (step.kind == "portal") { showPortalSetupWindow(getPlayer(step.player)); }
     if (step.kind == "overlordOutrage") { showOverlordSetupWindow(getPlayer(step.player)); }
 }
 
@@ -448,6 +449,8 @@ function applyFateSetupsToBoard(act) {
     }
     // The Gate Wraith: the Twisted Passage, and its first Passage (campaign/gatewraith.js)
     if (act == 3) { setUpTwistedPassage().forEach((line, index) => add(getGateWraith(), capitalise(line), index == 0 ? "Roll the event die" : "Put a Passage token", index > 0)); }
+    // The Portal no one found in Act II (campaign/pathfinder.js)
+    if (act == 3) { setUpRecordedPortal(); }
     // The Pirate's Rumors of the Haven (campaign/rumors.js)
     if (act == 3) { const rumors = setUpRumors(); if (rumors != null) { add(getPirate(), rumors, "Place 2 True", true); } }
     const pathfinder = players.find(player => hasFate(player, 9));

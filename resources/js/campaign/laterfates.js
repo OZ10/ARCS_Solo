@@ -33,7 +33,8 @@ const laterFates = {
             auto: [{ reason: "resources in the Imperial Trust (Ensure the Emperor's Tribute)", amount: () => trustResources.reduce((total, resource) => total + campaign.trust[resource], 0) },
                 { reason: "clusters where the Empire controls systems (Expand the Empire)", amount: player => isFirstRegent(player) ? boardObjectiveCounts.empireClusters() : 0 }] },
         act3: { setup: "Add Imperial Sponsor (23); put the Sponsored token on the First Regent tile. Scrap Govern the Imperial Reach (03-05) and add Govern with Authority (24-26): the First Regent picks the one on top.",
-            grand: "Entrench the Empire in the Reach", conditions: ["You're a Regent, and the Empire controls all Outlaw cities or there are no Outlaws.", "You're the First Regent, and the Imperial Trust has more resources than the current chapter."] } },
+            grand: "Entrench the Empire in the Reach", conditions: ["You're a Regent, and the Empire controls all Outlaw cities or there are no Outlaws.", "You're the First Regent, and the Imperial Trust has more resources than the current chapter."],
+            count: player => boardGrandCounts.steward(player) } },
     2: { act2: { start: startByCount(12, 14, 16), setup: "Gain Founder of the Commonwealth (13) and the Commonwealth Ambition marker. Add Commonwealth Ambition (14) and Call for Armistice (15), with 2 Armistices (16-17) under it. Give a Member title (18-21) to each player, you too. Add Commonwealth Membership (22).",
             text: "<b>Distribute Power Fairly:</b> when the Commonwealth wins its ambition, 2 for each Member. <b>Protect Freedom:</b> at the end of a chapter, 1 for each Free city the Empire doesn't control.",
             auto: [{ reason: "Free cities the Empire doesn't control (Protect Freedom)", amount: () => boardObjectiveCounts.freeCitiesOutsideEmpire() }],
@@ -69,7 +70,8 @@ const laterFates = {
             // Both counted as they happen, for bots and human players (campaign/acttwo.js, #284)
         },
         act3: { setup: "Gain Sower of Division (25).",
-            grand: "Form a Dominant Power Bloc", conditions: ["More Guild cards than each Rival.", "Have the initiative marker."] } },
+            grand: "Form a Dominant Power Bloc", conditions: ["More Guild cards than each Rival.", "Have the initiative marker."],
+            count: player => boardGrandCounts.partisan(player) } },
     7: { act2: { start: startAll(30), setup: "Shuffle Command Chaos (13) into the Court deck.",
             text: "<b>Expand the Navy's Holdings:</b> at the end of a chapter, if a Regent, 1 for each planet the Empire controls. <b>Crush the Empire's Foes:</b> while a Regent, 2 for each Outlaw piece taken as a Trophy in battle. <b>Dominate Rival Regents:</b> while a Regent, 2 for each Regent agent you capture.",
             auto: [{ reason: "planets the Empire controls (Expand the Navy's Holdings)", amount: player => isRegent(player) ? boardObjectiveCounts.empirePlanets() : 0 }],
@@ -99,13 +101,15 @@ const laterFates = {
             text: "<b>Plant Banners of the New Order:</b> at the end of a chapter, 1 for each Banner on the map, and 1 more for each if you won any ambitions.",
             auto: [{ reason: "for the Banners on the map (Plant Banners of the New Order)", amount: player => boardObjectiveCounts.banners() * (getAmbitionsWonThisChapter(player) > 0 ? 2 : 1) }] },
         act3: { setup: "Gain Happy Hosts (12).",
-            grand: "Form One Body, One Mind", conditions: ["No Rival won Tyrant.", "More Banners on the map than the current chapter."] } },
+            grand: "Form One Body, One Mind", conditions: ["No Rival won Tyrant.", "More Banners on the map than the current chapter."],
+            count: player => boardGrandCounts.hegemon(player) } },
     11: { act2: { start: startAll(12), setup: "Gain a Flagship (a fresh starport on Slipstream Drive). Gain Sycophants (02) and Hammer Fragments (03), with Planet Hammer (04) and 5 Refugees (05-09) under it. Roll the event die and put a Hammer Fragment on each planet of the rolled symbol.",
             text: "<b>Repair the Planet Hammer:</b> 1 for each Fragment taken from the map. <b>Crush a Planet into Dust:</b> 6 when you use Break World and flip a Hammer token.",
             // Counted as they're taken, by a bot or in a human player's Fate window (campaign/fateboard.js, fatehuman.js)
         },
         act3: { setup: "Put the pieces back on the Breaking Worlds. Remember: Broken World tokens make everyone Provoke Outrage.",
-            grand: "Break the Worlds of the Reach", conditions: ["No Rival won Warlord, and every player has Outrage.", "No Rival won Warlord, and more buildings on Breaking Worlds than the current chapter, or no buildings on the map."] } },
+            grand: "Break the Worlds of the Reach", conditions: ["No Rival won Warlord, and every player has Outrage.", "No Rival won Warlord, and more buildings on Breaking Worlds than the current chapter, or no buildings on the map."],
+            count: player => boardGrandCounts.planetBreaker(player) } },
     12: { act2: { start: startByCount(24, 21, 18), setup: "Gain a Flagship (fresh starports on Tractor Beam and Defense Array). Gain Pirate Hoard (02) and Pirate Fleet (03). Place 1 ship on the gate of each cluster with no Loyal ships.",
             text: "<b>Grow Your Hoard:</b> at the end of a chapter, 1 for each resource on the Hoard. <b>Embarrass Your Rivals:</b> at the end of a chapter, 2 for each resource type the Hoard has more of than each Rival.",
             // Both from the panels (cardstores.js, #304)
@@ -114,7 +118,9 @@ const laterFates = {
         act3: { setup: "Shuffle 2 Rumors Spread (09-10) into the Court deck. Place 2 True and 2 False Rumor tokens face down (the True ones mark the Haven's cluster and planet symbol). Add Rumors of the Haven (11) and Sharing Rumors (12). At the end of Act III, Rivals guess the Haven's planet: a right guess is +10 for them and -10 for the Pirate; no right guess is +10 for the Pirate.",
             // Nothing to declare with fewer than 2 on the Hoard
             skip: player => getHoardCount(player) < 2,
-            grand: "Laugh at Your Rivals' Folly", conditions: ["The Hoard has 2+ resources, and you truthfully declare no Rival pieces are in the Haven's system.", "The Hoard has 2+ resources, and you truthfully declare one of your pieces is there."] } },
+            grand: "Laugh at Your Rivals' Folly", conditions: ["The Hoard has 2+ resources, and you truthfully declare no Rival pieces are in the Haven's system.", "The Hoard has 2+ resources, and you truthfully declare one of your pieces is there."],
+            // null for a human Pirate, whose Haven the app doesn't know
+            count: player => boardGrandCounts.pirate(player) } },
     13: { act2: { start: startByCount(18, 16, 14), setup: "Gain Spore Ships (02). Scrap 2 Loyal ships, then make up 8 Loyal ships on the map.",
             text: "<b>Contact an Ancient Intelligence:</b> for each ambition you win, 1 for each Blight in systems with your ships. <b>Spread the Spores:</b> 1 each time you place Blight with Spore Ships.",
             auto: [{ reason: "for Blight in systems with its ships (Contact an Ancient Intelligence)", amount: player => boardObjectiveCounts.blightWithShips(player) * getAmbitionsWonThisChapter(player) }],
@@ -126,10 +132,12 @@ const laterFates = {
             count: player => boardGrandCounts.blightSpeaker(player) } },
     14: { act2: { start: startByCount(16, 14, 12), setup: "Clear all your Outrage. Gain Witnesses (02) and Well of Empathy (03). Put a Witness token on each Weapon planet (spyglass side up). Make up 8 Loyal ships.",
             text: "<b>Commit to Pacifism:</b> at the end of a chapter, 2 if you have no Trophies, and 1 if you have no Captives. <b>Spread Empathy:</b> 1 for each Psionic spent in your Prelude while Empath is declared.",
-            auto: [{ reason: "no Trophies (Commit to Pacifism)", amount: player => player.trophiesValue == 0 ? 2 : 0 }, { reason: "no Captives (Commit to Pacifism)", amount: player => player.captivesValue == 0 ? 1 : 0 }],
-            ask: [{ text: "How many Psionics did it spend in its Preludes while Empath was declared this chapter?", per: 1 }] },
+            auto: [{ reason: "no Trophies (Commit to Pacifism)", amount: player => player.trophiesValue == 0 ? 2 : 0 }, { reason: "no Captives (Commit to Pacifism)", amount: player => player.captivesValue == 0 ? 1 : 0 },
+                { reason: "for Psionics spent in its Preludes while Empath was declared (Spread Empathy)", amount: player => getCampaignPlayer(player).psionicsSpent || 0 }],
+            },
         act3: { setup: "Add Empathy for All (09), with its reminder (10) by the card play area. Add Reconcile with the Outraged (11) and Rebuke of the Empaths (12).",
-            grand: "Demonstrate Nonviolence", conditions: ["No Trophies or Captives.", "Rivals together have more Psionics than you."] } },
+            grand: "Demonstrate Nonviolence", conditions: ["No Trophies or Captives.", "Rivals together have more Psionics than you."],
+            count: player => boardGrandCounts.pacifist(player) } },
     15: { act2: { start: startByCount(18, 16, 14), setup: "With 2 players, return the Weapons on Warlord. Clear all your Outrage, then Provoke Outrage of Weapons. Gain Oath of Peace (02) and Arsenal Keepers (03). Make up 8 Loyal ships.",
             text: "<b>Restrict the Weapons Supply:</b> at the end of a chapter, 1 for each Weapon you have. <b>Control the Arms Manufacturers:</b> at the end of a chapter, 1 for each Weapon planet you control.",
             auto: [{ reason: "Weapons held (Restrict the Weapons Supply)", amount: player => player.weaponsValue },
@@ -143,7 +151,8 @@ const laterFates = {
             auto: [{ reason: "for the Seats it controls (Control the Fiefs' Seats)", amount: player => boardObjectiveCounts.seats(player) * 2 },
                 { reason: "for the cities in Fiefs it's Lord of (Lord Over the Fiefs)", amount: player => countFiefCities(player) }] },
         act3: { setup: "Put the 6 Court tokens (1st-6th) by the Court. Add Feudal Courts (18) and Lords Gain Power (19).",
-            grand: "Return to the Old Ways", conditions: ["Lord of more Fiefs than each Rival.", "Control more Seats than the current chapter."] } },
+            grand: "Return to the Old Ways", conditions: ["Lord of more Fiefs than each Rival.", "Control more Seats than the current chapter."],
+            count: player => boardGrandCounts.warden(player) } },
 
     17: { act3: { start: startAll(20), setup: "With a Flagship, you may Resettle. Gain Sycophants (02). Add Reach Rejects Overlord (03). With no Outrage, you may Provoke Outrage once to place 2 ships at a planet of that type.",
             text: "<b>Rule by Fear Alone:</b> at the end of a chapter, 1 for each resource type you have that matches your Outrage. <b>Control by Fear Alone:</b> at the end of a chapter, 2 for each planet type you control that matches your Outrage.",
@@ -237,6 +246,8 @@ registerCampaignHook("ambitionsScored", results => {
     players.forEach(player => {
         const state = getCampaignPlayer(player);
         state.ambitionsWon = (state.ambitionsWon || 0) + results.filter(result => result.player === player && result.place == 1).length;
+        // Grand ambitions are scored with the ambitions, before Trophies and Captives go back (the Pacifist)
+        state.nonviolent = (player.trophiesValue || 0) + (player.captivesValue || 0) == 0;
         state.ambitionWins = results.filter(result => result.player === player && result.place == 1).map(result => result.ambition);
         // The Survivalist's Keep the People Safe: now, before Tyrant returns the Captives (#292)
         if (hasFate(player, 18)) { state.keepSafe = (state.keepSafe || 0) + state.ambitionWins.length * Math.min(player.captivesValue || 0, getBunkerCount(player.number)); }
@@ -252,6 +263,14 @@ registerCampaignHook("ambitionsScored", results => {
     return undefined;
 });
 
+registerCampaignHook("preludeSpent", (player, resource, count) => {
+    // Spread Empathy (the Pacifist, Act II): "for each Psionic spent in your Prelude while Empath is declared"
+    if (campaign == null || campaign.act != 2 || !hasFate(player, 14) || resource != "psionics" || !declaredAmbitions.includes("empath")) { return undefined; }
+    const state = getCampaignPlayer(player);
+    state.psionicsSpent = Math.max((state.psionicsSpent || 0) + count, 0);
+    return undefined;
+});
+
 function applyLaterAutoObjectives() {
     // At the end of a chapter in Acts II and III, what the app can count
     if (campaign.act == 1) { return; }
@@ -259,7 +278,10 @@ function applyLaterAutoObjectives() {
         const state = getCampaignPlayer(player);
         const data = getLaterFate(state.fate, campaign.act);
         // Act III grand ambitions the board can check (campaign/fateboard.js)
-        if (data != null && data.grand != null && data.count != null) { applyGrandAmbitions(player, Math.min(data.count(player), 2)); return; }
+        // Portal Seekers: "In scoring, you fulfil a grand ambition if you control the Portal token"
+        const seekers = campaign.act == 3 && (player.guildCards || []).includes(321) && getPortalSystem() != null && getControllerFor(getPortalSystem(), player.number) == player.number ? 1 : 0;
+        if (data != null && data.grand != null && data.count != null && data.count(player) != null) { applyGrandAmbitions(player, Math.min(data.count(player) + seekers, 2)); return; }
+        if (data == null || data.grand == null) { applyGrandAmbitions(player, seekers); }
         if (data == null || state.objective == null || state.objective == 0) { return; }
         (data.auto || []).forEach(auto => {
             const amount = auto.amount(player);
@@ -276,7 +298,7 @@ function getLaterChapterQuestions() {
         const data = getLaterFate(state.fate, campaign.act);
         if (data == null) { return; }
         // Grand ambitions the board can check are scored without a question (applyLaterAutoObjectives)
-        if (data.grand != null && (data.count != null || (data.skip != null && data.skip(player)))) { return; }
+        if (data.grand != null && ((data.count != null && data.count(player) != null) || (data.skip != null && data.skip(player)))) { return; }
         if (data.grand != null) {
             // Act III "A" and "B" Fates: their grand ambitions, scored with the ambitions
             const power = grandAmbitionPower[roundNumber] || grandAmbitionPower[4];
@@ -302,7 +324,7 @@ function applyGrandAmbitions(player, fulfilled) {
 }
 
 function resetChapterCounts() {
-    players.forEach(player => { const state = getCampaignPlayer(player); state.ambitionsWon = 0; state.ambitionWins = []; state.idealPower = 0; state.keepSafe = 0; state.bunkerCrises = 0; });
+    players.forEach(player => { const state = getCampaignPlayer(player); state.ambitionsWon = 0; state.ambitionWins = []; state.idealPower = 0; state.keepSafe = 0; state.bunkerCrises = 0; state.psionicsSpent = 0; });
     campaign.scoredAmbitions = [];
     campaign.tiesForFirst = 0;
     campaign.flockMarkers = 0;

@@ -211,7 +211,7 @@ function applyAgainstHegemony(player, onlyRivals) {
         const index = tokens.findIndex(token => token.kind == "banner" && token.owner == banner.owner);
         if (index >= 0) { tokens.splice(index, 1); }
     });
-    if (taken.length > 0) { adjustCounter(player, "trophies", taken.length); }
+    if (taken.length > 0) { takeBannerTrophy(player, taken.length); }
     players.forEach(syncPanelFromBoard);
     SaveAllSettings();
     return taken.length == 0 ? "No Banners taken." : "Took " + taken.length + " Banner" + (taken.length == 1 ? " as a Trophy" : "s as Trophies") + ", from " + [...new Set(taken.map(banner => getSystemName(banner.id)))].join(", ") + ". Do the same on the table.";
@@ -1020,20 +1020,8 @@ function applyPlanetEaterCrisis(dice, gone = []) {
     if (again != dice.symbol) { return { line: rolled + ", not the same symbol, so nothing happens.", leaving: [] }; }
     const id = dice.cluster + diceSymbolLetters[dice.symbol];
     if (getSystem(id) == null) { return { line: rolled + ", the same symbol, but the rolled planet isn't in play.", leaving: [] }; }
-    if (!getTokens(id).some(token => token.kind == "brokenWorld")) { addToken(id, "brokenWorld", null); }
-    const resource = getPlanetResource(id);
-    const name = preludeResourceNames[resource];
-    // Outrage discards that type's Guild cards (slots.js provokeOutrage): name them
-    const lost = players.map(player => ({ player: player, cards: getPlayerGuildCards(player).filter(card => card != null && card.resource == resource && !card.keepOnOutrage) })).filter(item => item.cards.length > 0);
-    players.forEach(player => provokeOutrage(player, resource, { card: "Planet-Eater Loose" }));
-    const destroyed = getBuildings(id).slice().map(building => {
-        removeBuilding(id, building.owner, building.kind);
-        return (typeof building.owner == "number" ? "Player " + building.owner + "'s " : "a Free ") + building.kind;
-    });
-    players.forEach(syncPanelFromBoard);
-    // That type's Guild cards in the Court are scrapped; their agents go back
-    const scrapped = courtMarket.filter(entry => { const card = getCourtCard(entry.number); return !gone.includes(entry.number) && card != null && card.type == "guild" && card.resource == resource; });
-    scrapped.forEach(entry => getCourtDeck().changes.push({ number: entry.number, copies: -1, from: "Scrapped by Planet-Eater Loose" }));
+    const name = preludeResourceNames[getPlanetResource(id)];
+    const { resource, lost, destroyed, scrapped } = applyBreakingWorlds(id, "Planet-Eater Loose", gone);
     refreshTurnSummary();
     return { line: rolled + ", the same symbol. A Broken World goes on " + getSystemName(id) + " (no building slots from now on). Everyone Provokes " + name + " Outrage" + (lost.length > 0 ? " (" + lost.map(item => "Player " + item.player.number + " discards " + item.cards.map(card => card.name).join(" and ")).join("; ") + ")" : "") + ". "
         + (destroyed.length > 0 ? "Destroyed there, no Trophies: " + destroyed.join(", ") + ". " : "No buildings there to destroy. ")

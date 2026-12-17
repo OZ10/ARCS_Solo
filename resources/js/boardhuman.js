@@ -282,6 +282,7 @@ function undoBoardAction(index) {
         else if (action.kind == "imperial") { const imperial = getImperial(action.system); if (imperial.fresh > 0) { setImperial(action.system, imperial.fresh - 1, imperial.damaged + 1); } }
         else if (action.kind == "flagshipPiece") { repairFlagshipPiece(player, action.slot, action.part, true); }
         else if (action.kind == "blight") { repairBlight(action.system, true); }
+        else if (action.kind == "token") { runCampaignHook("repairToken", action.system, number, action.token, true); }
         else if (action.kind == "free") { repairFreeBuilding(action.system, action.building, true); }
         else { setBuildingDamaged(action.system, number, action.kind, true); }
     } else if (action.action == "tax") {
@@ -456,7 +457,9 @@ function getHumanRepairOptions(player) {
     return ships.concat(buildings.filter((item, index) => buildings.findIndex(other => other.system == item.system && other.kind == item.kind) == index))
         .concat(flagship, free, getImperialRepairSystems(number).map(id => ({ system: id, kind: "imperial" })))
         // Blight you control, in a campaign (campaign/blightcards.js)
-        .concat((runCampaignHook("blightRepairSystems", player) || []).map(id => ({ system: id, kind: "blight" })));
+        .concat((runCampaignHook("blightRepairSystems", player) || []).map(id => ({ system: id, kind: "blight" })))
+        // And its Banners and Bunkers (campaign/hegemon.js)
+        .concat(runCampaignHook("tokensToRepair", player) || []);
 }
 
 function getHumanTaxOptions(player) {
@@ -528,6 +531,7 @@ function renderHumanOptions(type) {
         options = getHumanRepairOptions(player).map((option, index) => getOptionButton(
             option.kind == "blight" ? "A damaged <b>Blight</b> <i class=\"bi bi-virus\"></i> at " + getSystemName(option.system)
                 : option.kind == "flagshipPiece" ? "A damaged <b>" + option.name + "</b> " + (option.part == "armor" ? "Armor" : "Upgrade") + " on your Flagship"
+                : option.kind == "token" ? "Your damaged <b>" + capitalise(option.token) + "</b> at " + getSystemName(option.system)
                 : option.kind == "free" ? "A damaged <b>Free " + option.building + "</b> at " + getSystemName(option.system)
                 : "A damaged " + (option.kind == "imperial" ? "Imperial ship" : option.kind) + " at " + getSystemName(option.system),
             option.kind == "imperial" ? "Turn it fresh side up: you're a Regent with pieces here" : option.kind == "flagshipPiece" ? "Turn it fresh side up: your Flagship board"
@@ -604,6 +608,7 @@ function getRepairText(option) {
     if (option.kind == "flagshipPiece") { return "Your " + option.name + " " + (option.part == "armor" ? "Armor" : "Upgrade") + " (" + option.build + ")"; }
     if (option.kind == "free") { return "A Free " + option.building + " at " + getSystemName(option.system); }
     if (option.kind == "blight") { return "Blight at " + getSystemName(option.system); }
+    if (option.kind == "token") { return "Your " + capitalise(option.token) + " at " + getSystemName(option.system); }
     return "A " + option.kind + " at " + getSystemName(option.system);
 }
 
@@ -614,11 +619,12 @@ function humanRepair(index) {
     if (option.kind == "ship") { removeShips(option.system, player.number, 1, true); addShips(option.system, player.number, 1); }
     else if (option.kind == "imperial") { repairImperial(option.system); }
     else if (option.kind == "blight") { repairBlight(option.system); }
+    else if (option.kind == "token") { runCampaignHook("repairToken", option.system, player.number, option.token, false); }
     // Its Flagship's Upgrades and Armor, and Free buildings it controls (campaign rulebook pp.15, 22)
     else if (option.kind == "flagshipPiece") { repairFlagshipPiece(player, option.slot, option.part); }
     else if (option.kind == "free") { repairFreeBuilding(option.system, option.building); }
     else { setBuildingDamaged(option.system, player.number, option.kind, false); }
-    recordBoardAction(player, { action: "repair", system: option.system, kind: option.kind, slot: option.slot, part: option.part, building: option.building, text: getRepairText(option) });
+    recordBoardAction(player, { action: "repair", system: option.system, kind: option.kind, slot: option.slot, part: option.part, building: option.building, token: option.token, text: getRepairText(option) });
     closeHumanBoardAction();
 }
 
@@ -1218,7 +1224,7 @@ function fillBattleFromSystem(system) {
     battle.judgeFresh = extras.judge != null ? extras.judge.fresh : 0;
     battle.judgeDamaged = extras.judge != null ? extras.judge.damaged : 0;
     battle.bunker = extras.bunker || null;
-    battle.bunkerHits = extras.bunker != null && extras.bunker.damaged ? 2 : 0;
+    battle.bunkerHits = extras.bunker != null && extras.bunker.damaged ? getBunkerHitLimit() / 2 : 0;
     battle.freshBuildings = buildings.filter(building => !building.damaged).length;
     battle.damagedBuildings = buildings.filter(building => building.damaged).length;
     // What they are, fresh first, so the window needn't ask (#160)

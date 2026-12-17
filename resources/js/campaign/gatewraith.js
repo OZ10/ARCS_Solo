@@ -164,8 +164,9 @@ function noteDeadShips(owner, count, holder) {
 }
 
 function getDeadLiveShips(playerNumber) {
-    // On the card, out of its supply
-    return hasTwistedPassage() && board.deadLive != null ? board.deadLive.card[playerNumber] || 0 : 0;
+    // On the card, out of its supply. Those captured by Happy Hosts are too (campaign/hegemon.js)
+    const captured = campaign != null && campaign.players != null && campaign.players[playerNumber] != null ? campaign.players[playerNumber].shipsCaptive || 0 : 0;
+    return captured + (hasTwistedPassage() && board.deadLive != null ? board.deadLive.card[playerNumber] || 0 : 0);
 }
 
 function applyDeadLive() {

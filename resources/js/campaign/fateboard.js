@@ -68,6 +68,10 @@ const boardObjectiveCounts = {
     passages: () => typeof getPassageGates == "function" ? getPassageGates().length : 0
 };
 
+function didRivalWin(player, ambition) {
+    return players.some(other => other !== player && campaign.players[other.number] != null && (getCampaignPlayer(other).ambitionWins || []).includes(ambition));
+}
+
 // Act III grand ambitions the board can check: how many of the two are fulfilled
 const boardGrandCounts = {
     // The Admiral: a Regent controlling 9+ planets; a Regent with more Loyal ships on the map than each Rival
@@ -94,6 +98,44 @@ const boardGrandCounts = {
         const guild = court.filter(number => { const card = getCourtCard(number); return card != null && card.type == "guild"; }).length;
         return (countGuildSuits(player) > roundNumber ? 1 : 0) + (guild * 2 > court.length ? 1 : 0);
     },
+    // The Steward: a Regent, and the Empire controls every Outlaw's city (or there are no Outlaws); First
+    // Regent, with more resources in the Imperial Trust than the current chapter
+    steward: player => {
+        const outlaws = players.filter(isOutlawPlayer).map(other => other.number);
+        const cities = getSystemIds().filter(id => getBuildings(id, null, "city").some(city => outlaws.includes(city.owner)));
+        return (isRegent(player) && (outlaws.length == 0 || cities.every(isEmpireControlled)) ? 1 : 0) + (isFirstRegent(player) && getTrustTotal() > roundNumber ? 1 : 0);
+    },
+    // The Partisan: more Guild cards than each Rival; the initiative marker
+    partisan: player => {
+        const cards = other => getPlayerGuildCards(other).filter(card => card != null && card.type == "guild").length;
+        return (players.filter(other => other !== player).every(other => cards(other) < cards(player)) ? 1 : 0) + (player.hasInitiative ? 1 : 0);
+    },
+    // The Pirate: 2 or more on the Hoard, and no Rival pieces in the Haven's system; and pieces of its own
+    // there. Only for a bot, whose Haven the app knows: a human Pirate declares them (null, so it's asked)
+    pirate: player => {
+        if (campaign.rumors == null || campaign.rumors.mode != "app" || campaign.rumors.haven == null) { return null; }
+        if (getHoardCount(player) < 2) { return 0; }
+        const haven = campaign.rumors.haven;
+        return (players.some(other => other !== player && hasLoyalPiece(haven, other.number)) ? 0 : 1) + (hasLoyalPiece(haven, player.number) ? 1 : 0);
+    },
+    // The Hegemon: no Rival won Tyrant; more Banners on the map than the current chapter
+    hegemon: player => (didRivalWin(player, "tyrant") ? 0 : 1) + (countTokens("banner") > roundNumber ? 1 : 0),
+    // The Planet Breaker: no Rival won Warlord, and every player has Outrage; and more buildings on
+    // Breaking Worlds than the current chapter, or none on the map
+    planetBreaker: player => didRivalWin(player, "warlord") ? 0 : (players.filter(other => typeof other.number == "number" && !other.isNeutral).every(other => (other.outraged || []).length > 0) ? 1 : 0)
+        + ((campaign.brokenBuildings || 0) > roundNumber || getSystemIds().every(id => getBuildings(id).length == 0) ? 1 : 0),
+    // The Warden: Lord of more Fiefs than each Rival; controls more Seats than the current chapter
+    warden: player => {
+        const lordOf = number => getFiefs().filter(fief => fief.lord == number).length;
+        return (players.filter(other => other !== player).every(other => lordOf(other.number) < lordOf(player.number)) ? 1 : 0) + (boardObjectiveCounts.seats(player) > roundNumber ? 1 : 0);
+    },
+    // The Pacifist: no Trophies or Captives (as Warlord and Tyrant are scored, before they go back:
+    // laterfates.js); its Rivals hold more Psionics together than it does
+    pacifist: player => {
+        const noted = getCampaignPlayer(player).nonviolent;
+        const peaceful = noted != null ? noted : (player.trophiesValue || 0) + (player.captivesValue || 0) == 0;
+        return (peaceful ? 1 : 0) + (players.filter(other => other !== player).reduce((total, other) => total + (other.psionicsValue || 0), 0) > (player.psionicsValue || 0) ? 1 : 0);
+    },
     // The Blight Speaker: no Rival won Warlord; Blight Hunger holds more pieces than the current chapter
     blightSpeaker: player => {
         const rivalWon = players.some(other => other !== player && (getCampaignPlayer(other).ambitionWins || []).includes("warlord"));
@@ -115,6 +157,12 @@ function getFateMoveTarget(player) {
     }
     // The Blight Speaker: the Blight its objective counts, or what feeds its Blight Hunger (campaign/blightspeaker.js)
     if (typeof getBlightSpeakerTarget == "function" && campaign != null && campaign.act > 1 && hasFate(player, 13)) { return getBlightSpeakerTarget(player); }
+    // The Pirate (Act III): a piece in its Haven (campaign/rumors.js)
+    if (campaign != null && campaign.act == 3 && hasFate(player, 12)) { return getHavenMove(player); }
+    // The Pathfinder (Act III): the Portal, and the way there for its Pilgrims (campaign/pathfinder.js)
+    if (campaign != null && campaign.act == 3 && hasFate(player, 9)) { return getPilgrimTarget(player); }
+    // The Planet Breaker with its Planet Hammer (campaign/planetbreaker.js)
+    if (campaign != null && campaign.act > 1 && hasFate(player, 11) && hasPlanetHammer(player)) { return getHammerTarget(player); }
     const steer = getSteer(player);
     const text = steer == null ? null : getSteerField(steer, "move", player, null);
     if (text == null) { return null; }
@@ -122,7 +170,7 @@ function getFateMoveTarget(player) {
     const has = (id, kind) => getTokens(id).some(token => token.kind == kind);
     const blight = id => getBlight(id).fresh + getBlight(id).damaged > 0;
     // Rival ships or buildings, a Bunker included (it's a building), but not Witnesses or Pilgrims (Banners)
-    const others = id => players.some(other => other !== player && (hasShipsOrBuildings(id, other.number) || getTokens(id).some(token => token.kind == "bunker" && token.owner == other.number))) || getBuildings(id, freeOwner).length > 0 || getImperial(id).fresh + getImperial(id).damaged > 0 || blight(id);
+    const others = id => players.some(other => other !== player && (hasShipsOrBuildings(id, other.number) || getTokens(id).some(token => token.kind == "bunker" && token.owner == other.number))) || getBuildings(id, freeOwner).length > 0 || getImperial(id).fresh + getImperial(id).damaged > 0;
     const notMine = id => getChapterController(id) != n;
     // The Pathfinder: a planet with no Clue, in a cluster where it holds a resource to pay for one
     // (Uncovering Clues: different from every planet type there), when there is such a planet
@@ -130,10 +178,15 @@ function getFateMoveTarget(player) {
     const canPayClue = id => { const types = getSystemIds().filter(other => isPlanet(other) && getCluster(other) == getCluster(id)).map(getPlanetResource);
         return preludeResources.some(resource => player[resource + "Value"] > 0 && !types.includes(resource)); };
     const payable = /no Clue/.test(text) && getSystemIds().some(id => noClue(id) && canPayClue(id));
+    // Nothing to pay with, or the Portal found: its Flagship has other things to do
+    if (/no Clue/.test(text) && (!payable || !isSeekingPortal(player))) { return null; }
+    const candidates = payable ? getPortalCandidates() : [];
     const targets = [
-        [/no Clue/, true, id => noClue(id) && (!payable || canPayClue(id))],
+        // The best to learn from, or where the Portal may be (campaign/pathfinder.js)
+        [/no Clue/, true, id => noClue(id) && canPayClue(id), id => getClueWorth(id, candidates)],
         [/no Banner/, true, id => isPlanet(id) && !has(id, "banner") && !others(id)],
-        [/Hammer Fragment/, true, id => has(id, "hammerFragment")],
+        // One it controls, or could with its Flagship and the ships there
+        [/Hammer Fragment/, true, id => has(id, "hammerFragment") && canTakeFragment(player, id)],
         [/with fresh Blight/, false, id => getBlight(id).fresh > 0],
         [/Weapon planet/, false, id => getPlanetResource(id) == "weapons"],
         // The Founder (Act I): every system it controls counts
@@ -148,6 +201,8 @@ function getFateMoveTarget(player) {
     const match = targets.find(([pattern]) => pattern.test(text));
     if (match == null) { return null; }
     const target = { flagship: match[1], test: match[2], why: "for its Fate: " + text.replace(/^(its Flagship|ships) to /, "to ") };
+    if (match[3] != null) { target.score = match[3]; }
+    if (/Hammer Fragment/.test(text)) { target.escort = id => getMostRivalFresh(player, id) - getShips(id, n).fresh; }
     if (match[1] || !/to control it/.test(text)) { return target; }
     // A place to take control of, and then hold: the fresh ships that keep it (hold)
     const place = match[2];
@@ -159,11 +214,24 @@ function getFateMoveTarget(player) {
 registerCampaignHook("controlFirst", player => campaign.act == 2 && hasFate(player, 15) ? true : undefined);
 
 registerCampaignHook("leavesImperial", (player, where) => {
+    // Its Flagship going to plant a Banner: Imperial ships there would stop it
+    if (where.flagshipMove && /no Banner/.test(where.why || "")) { return true; }
     // On its way to control a place for its Fate: Imperial ships there would give it to the First Regent
     if (!/for its Fate/.test(where.why || "") || (campaign.firstRegent != null && Number(campaign.firstRegent) == player.number)) { return undefined; }
     const fate = getFateMoveTarget(player);
     return fate != null && fate.control ? true : undefined;
 });
+
+function canTakeFragment(player, id) {
+    // Repair Hammer takes one it controls: now, or with its Flagship there, the fresh ships with it, and
+    // for a Regent the Imperial ships (the Presence Law)
+    const n = player.number, at = getFlagshipSystem(player);
+    if (getControllerFor(id, n) == n) { return true; }
+    if (isEmpireControlled(id) || (at != null && at != id && hasImperialShips(at))) { if (canCommandEmpire(n)) { return true; } }
+    if (isEmpireControlled(id)) { return false; }
+    const with_ = at == null ? 0 : at == id ? 1 : getShips(at, n).fresh + 1;
+    return getShips(id, n).fresh + with_ > getMostRivalFresh(player, id);
+}
 
 function getMostRivalFresh(player, id) {
     // The most fresh ships any one Rival has there, a Flagship included
@@ -276,7 +344,8 @@ function getFateBoardOffer(player, kind, can) {
     const controls = id => getControllerFor(id, n) == n;
     const fresh = id => getShips(id, n).fresh;
     const rivalPieces = id => players.some(other => other !== player && (hasShipsOrBuildings(id, other.number) || getTokens(id).some(token => token.kind == "bunker" && token.owner == other.number))) || getBuildings(id, freeOwner).length > 0
-        || getImperial(id).fresh + getImperial(id).damaged > 0 || getBlight(id).fresh + getBlight(id).damaged > 0;
+        // Planting Banners: "no ships or buildings that are not Loyal". Blight is neither (v171226.03)
+        || getImperial(id).fresh + getImperial(id).damaged > 0;
     const best = (ids, score) => ids.slice().sort((a, b) => score(b) - score(a))[0] || null;
 
     switch (kind) {
@@ -291,6 +360,7 @@ function getFateBoardOffer(player, kind, can) {
         case "bunker": {
             // The Survivalist's Building Bunkers: a planet with no Bunker where it has a piece, its
             // cities first, then where Blight could strike
+            if (!canBuildBunker(player)) { return null; }
             const planets = getSystemIds().filter(id => isPlanet(id) && hasLoyalPiece(id, n) && !getTokens(id).some(token => token.kind == "bunker"));
             const system = best(planets, id => getBuildings(id, n, "city").length * 2 + (getSystemIds().some(other => getCluster(other) == getCluster(id) && getBlight(other).fresh + getBlight(other).damaged > 0) ? 1 : 0));
             // The agent from the Rival with the least Power: Captive Release can't touch it (campaign/cfates.js)
@@ -307,26 +377,28 @@ function getFateBoardOffer(player, kind, can) {
         }
         case "prepare": {
             // With the Planet Hammer: a Hammer token at a planet it controls, the one with most Rival buildings
-            if ((player.hammerFragments || 0) < 6) { return null; }
-            const planets = getSystemIds().filter(id => isPlanet(id) && controls(id) && !getTokens(id).some(token => token.kind == "hammer" || token.kind == "brokenWorld"));
-            const system = best(planets, id => getBuildings(id).filter(building => building.owner != n).length - getBuildings(id, n).length);
+            if (!hasPlanetHammer(player)) { return null; }
+            // Not while a Hammer token waits at a planet it controls
+            const at = getHammerSystem();
+            if (at != null && controls(at)) { return null; }
+            const system = best(getSystemIds().filter(id => canBreakAt(id) && controls(id) && getBreakWorth(player, id) > 0), id => getBreakWorth(player, id));
             return system == null ? null : { where: { kind: "fate:prepare", system: system }, text: "place a Hammer token at " + getSystemName(system) + " (Prepare)",
-                why: "It holds the Planet Hammer: Break World there later advances its objective 6." };
+                why: campaign.act == 3 ? "It holds the Planet Hammer: buildings it destroys there count for Break the Worlds of the Reach." : "It holds the Planet Hammer: Break World there later advances its objective 6." };
         }
         case "break": {
             // Break World: a Hammer token at a planet it controls, not placed this turn
-            if (player.preparedThisTurn) { return null; }
+            if (player.preparedThisTurn || !hasPlanetHammer(player)) { return null; }
             const system = getSystemIds().find(id => controls(id) && getTokens(id).some(token => token.kind == "hammer"));
             return system == null ? null : { where: { kind: "fate:break", system: system }, text: "flip the Hammer token at " + getSystemName(system) + " (Break World): everyone Provokes " + preludeResourceNames[getPlanetResource(system)] + " Outrage, and every building there is destroyed (no Trophies, no Ransack)",
-                why: "Crush a Planet into Dust: its objective advances 6." };
+                why: campaign.act == 3 ? "Everyone Outraged, and more buildings on Breaking Worlds (Break the Worlds of the Reach)." : "Crush a Planet into Dust: its objective advances 6." };
         }
         case "seed": {
             // The Naturalist's Seed: the app rolls the number die; a damaged Blight in a system with none in
-            // that cluster, one it controls first
-            const cluster = Math.floor(Math.random() * 6) + 1;
-            const systems = canPlaceBlight() ? getSystemIds().filter(id => getCluster(id) == cluster && getBlight(id).fresh + getBlight(id).damaged == 0) : [];
-            const system = best(systems, id => (controls(id) ? 2 : 0) + fresh(id) / 10);
-            return system == null ? null : { where: { kind: "fate:seed", system: system, roll: cluster }, text: "rolled " + cluster + ": place a damaged Blight at " + getSystemName(system) + " (Seed)",
+            // that cluster, one it controls first. Agents it returns from the Court change the roll (campaign/blightcards.js)
+            const roll = Math.floor(Math.random() * 6) + 1;
+            const seed = canPlaceBlight() ? chooseSeed(player, roll, id => (controls(id) ? 2 : 0) + fresh(id) / 10) : null;
+            return seed == null ? null : { where: { kind: "fate:seed", system: seed.system, roll: roll, agents: seed.agents },
+                text: "rolled " + roll + (seed.agents.length > 0 ? ", changed to " + getCluster(seed.system) + " by returning " + getSeedAgentsText(seed.agents) + " to its supply" : "") + ": place a damaged Blight at " + getSystemName(seed.system) + " (Seed)",
                 why: "Live in the Garden: systems it controls with Blight count for it." };
         }
         case "revolt": {
@@ -397,22 +469,16 @@ function applyFateBoardStep(player, where) {
             if (player.hammerFragments >= 6) { showMessageToast("Player " + n, "All 6 Hammer Fragments: it takes the Planet Hammer. Warn everyone, and flip Hammer Fragments."); }
             break;
         }
-        case "fate:prepare": addToken(system, "hammer", n); player.preparedThisTurn = true; break;
-        case "fate:break": {
-            removeToken(system, "hammer");
-            addToken(system, "brokenWorld", null);
-            const resource = getPlanetResource(system);
-            players.forEach(other => provokeOutrage(other, resource, { card: "Break World" }));
-            getBuildings(system).slice().forEach(building => removeBuilding(system, building.owner, building.kind));
-            advanceObjective(player, 6, "used Break World (Crush a Planet into Dust)");
-            players.forEach(other => { if (typeof other.number == "number") { syncPanelFromBoard(other); } });
-            break;
-        }
+        // "If one is already on the map, return it to your supply first"
+        case "fate:prepare": getSystemIds().forEach(id => removeToken(id, "hammer")); addToken(system, "hammer", n); player.preparedThisTurn = true; break;
+        // Rivals may battle first, then Breaking Worlds (campaign/planetbreaker.js)
+        case "fate:break": startBreakWorld(player, system); break;
+        case "fate:resettle": applyResettle(player, system); break;
         case "fate:spawn": applySpawn(player, system); break;
         // Blight Fury and Blight Reapers (campaign/blightcards.js)
         case "fate:anger": startBotAnger(player); break;
         case "fate:harvest": applyHarvest(player, system); break;
-        case "fate:seed": placeDamagedBlight(system); break;
+        case "fate:seed": returnSeedAgents(player, where.agents); placeDamagedBlight(system); break;
         case "fate:revolt": {
             players.filter(other => other !== player).forEach(other => { const ships = getShips(system, other.number); if (ships.damaged > 0) { setShips(system, other.number, ships.fresh, 0); noteDestroyedShips(other.number, { before: ships, after: { fresh: ships.fresh, damaged: 0 } }); syncPanelFromBoard(other); } });
             const imperial = { ...getImperial(system) }; setImperial(system, imperial.fresh, 0);
@@ -420,6 +486,10 @@ function applyFateBoardStep(player, where) {
             break;
         }
         case "fate:banner": addToken(system, "banner", n); break;
+        // Song of the Banner and Happy Hosts (campaign/hegemon.js). Call Spirits' resources are the offer's
+        case "fate:spirits": break;
+        case "fate:bodies": addShips(system, n, Math.min(where.count, getShipSupply(player))); break;
+        case "fate:pacify": applyPacify(player); break;
         case "fate:pilgrims": {
             (where.steps || []).forEach(step => {
                 const tokens = getTokens(step.from);
