@@ -99,8 +99,8 @@ const fateSetupOutrage = {
 // Call for Armistice (25) and Mass Call for Armistice (26), the Founder's: campaign/commonwealth.js
 // Imperial Quorum (2) and Imperial Sponsor (5), the Steward's: campaign/steward.js. With Imperial Sponsor, Govern
 // with Authority takes the place of Govern the Imperial Reach
-const laterFateEdicts = { 2: { 1: [2], 2: [25], 4: [45] }, 3: { 1: [2, 5], 2: [26], 4: [45], 14: [60], 15: [34, 35], 16: [80], 17: [65], 18: [85], 19: [70], 24: [15] } };
-const laterFateEdictsVersion = 6;
+const laterFateEdicts = { 2: { 1: [2], 2: [25], 4: [45] }, 3: { 1: [2, 5], 2: [26], 4: [45], 5: [10], 14: [60], 15: [34, 35], 16: [80], 17: [65], 18: [85], 19: [70], 24: [15] } };
+const laterFateEdictsVersion = 7;
 
 // Fates the bots aren't dealt yet. None since bots negotiate in Summits (the Magnate, negotiation.js)
 const botsNotDealt = [];
@@ -148,6 +148,12 @@ function isWinningAnAmbition(player) {
 
 registerCampaignHook("courtCard", number => fateGuildCards.find(card => card.number == number));
 
+registerCampaignHook("takeAttached", (player, entry) => {
+    // Lore attached to a card the Caretaker secures counts as secured too (caretaker.js); what else is taken goes on
+    noteLoreSecured(player, (entry.attached || []).filter(isLoreCourtNumber).length);
+    return undefined;
+});
+
 // The + list on a player panel (panel.js): its Fate's own setup Guild cards, to put back one the app
 // missed (#291)
 registerCampaignHook("addableGuildCards", player => {
@@ -167,6 +173,8 @@ function applyFateSetups(act) {
         state.objectiveLog = [];
         // The Caretaker shuffles a 4th Event card into the action deck in Act II (events.js)
         if (act == 2 && state.fate == 5) { campaign.extraEvent = true; }
+        // "Flip all Sleeping Golems to Awake"
+        if (act >= 2 && state.fate == 5) { flipGolemsAwake(); }
         // The Partisan adds Partisan Seizing for everyone (#284); it stays in the rules booklet
         if (act == 2 && state.fate == 6) { campaign.partisanLaw = true; }
         // The setups' Outrage, before the cards they give: Arsenal Keepers is a Weapon card (#304)
@@ -283,7 +291,10 @@ registerCampaignHook("afterScoring", carryOn => {
     // Then The Dead Live's ships come back on the Twisted Passage (campaign/gatewraith.js)
     if (typeof applyDeadLive == "function") { applyDeadLive(); }
     // Escape the Reach: once its grand ambitions are counted, the Magnate scraps a Monopoly (monopolies.js)
-    if (showMonopolyScrap(() => { if (showChapterObjectivesIfAny(carryOn) !== true) { carryOn(); } })) { return true; }
+    // And the Caretaker's, which are to scrap a Lore card and a Golem (caretaker.js)
+    const objectives = () => { if (showChapterObjectivesIfAny(carryOn) !== true) { carryOn(); } };
+    if (showMonopolyScrap(() => { if (!showCaretakerScrap(objectives)) { objectives(); } })) { return true; }
+    if (showCaretakerScrap(objectives)) { return true; }
     return showChapterObjectivesIfAny(carryOn);
 });
 
@@ -369,6 +380,7 @@ function nextFateEdict() {
     setRoundEventStep("fateEdict");
     // Judge Sets Agenda (15) and Captive Release (85): campaign/cfates.js
     if (number == sponsorEdict) { showImperialSponsor(); return; }
+    if (number == appetiteEdict) { showGolemsSate(); return; }
     if (number == 15) { showJudgeSetsAgenda(); return; }
     if (number == 20) { showGainMonopolies(); return; }
     if (number == 85) { showCaptiveRelease(); return; }
@@ -927,12 +939,14 @@ registerCampaignHook("applyOffer", (player, offer) => {
     if (offer.golem) {
         // Its action, then Sleeping into a Rival's slot, and the Caretaker's objective (Use the Golems)
         const golems = getGolems(player);
-        const index = offer.golemIndex != null && golems[offer.golemIndex] != null ? offer.golemIndex : golems.findIndex(golem => golem.awake);
+        // By its type: spending one moves the others along
+        const planned = offer.golemType != null ? golems.findIndex(golem => golem.awake && golem.type == offer.golemType) : offer.golemIndex ?? -1;
+        const index = golems[planned] != null && golems[planned].awake ? planned : offer.golemType != null ? -1 : golems.findIndex(golem => golem.awake);
         if (index >= 0) {
             applyGolemAction(player, golems[index].type, offer.golemChoice);
             passGolem(player, index, offer.giveTo);
+            noteGolemSpent(player);
         }
-        noteGolemSpent(player);
     }
     const discarded = getSelfDiscard(offer);
     if (discarded != null) { advanceAdvocate(player, 3, "Used the Prelude of " + discarded.name + ", which discards itself"); }
@@ -1118,15 +1132,10 @@ function chooseParadeFleets(playerNumber, id) {
 
 function getChapterQuestions() {
     // What the objectives window asks at the end of a chapter in Act I: the Founder's systems as an
-    // Outlaw, the Golems other players spent for the Caretaker
-    if (campaign.act != 1) { return []; }
-    // (The Founder's systems are counted from the board: applyActOneAutoObjectives)
-    const founders = [];
-    const caretakers = players.filter(player => hasFate(player, 5) && getCampaignPlayer(player).objective > 0)
-        .map(player => ({ player: player, text: "How many Golems did other players spend in their Preludes this chapter?" + (player.isHuman ? " (Count your own too.)" : " (The app counted its own.)"),
-            reason: "Golems spent in Preludes (Use the Golems)", multiplier: 2, othersOnly: !player.isHuman }));
-    // (The Believer's pips are known from its top Faithful card: the ambitionsScored hook)
-    return founders.concat(caretakers);
+    // Outlaw, the Golems other players spent for the Caretaker. The app counts them all: the Founder's systems
+    // from the board (applyActOneAutoObjectives), Golems as they're spent (noteGolemSpent), and the Believer's
+    // pips from its top Faithful card (the ambitionsScored hook)
+    return [];
 }
 
 // The Believer (Fate 8). Spread the Good Word: for each ambition it wins, 1 for each action pip on
@@ -1293,7 +1302,7 @@ function getHeldGolems() {
 
 function getFreeGolemTypes(except = null) {
     // The types no one holds; except: a Golem whose own type doesn't count against it
-    const held = getHeldGolems().filter(golem => golem !== except).map(golem => golem.type).filter(type => type != null);
+    const held = getHeldGolems().filter(golem => golem !== except).map(golem => golem.type).concat(getScrappedGolems()).filter(type => type != null);
     return golemTypeOrder.slice(1).filter(type => !held.includes(type));
 }
 
@@ -1322,9 +1331,10 @@ function flipGolemsAwake() {
     players.filter(player => campaign.players[player.number] != null).forEach(player => { getGolems(player).forEach(golem => { golem.awake = true; }); showCampaignPanel(player); });
 }
 
-function getGolemReceiver(giver) {
-    // Where a bot's spent Golem goes: the Rival leading on Power with an empty resource slot (the user)
-    return players.filter(other => other !== giver && campaign.players[other.number] != null && getEmptySlots(other) > 0)
+function getGolemReceiver(giver, given = {}) {
+    // Where a bot's spent Golem goes: the Rival leading on Power with an empty resource slot (the user).
+    // given: { player number: Golems it's already getting this Prelude }
+    return players.filter(other => other !== giver && campaign.players[other.number] != null && getEmptySlots(other) > (given[other.number] || 0))
         .sort((a, b) => (b.powerValue || 0) - (a.powerValue || 0))[0] || null;
 }
 
@@ -1426,7 +1436,7 @@ function getGolemPanelHtml(player) {
     const onHearth = golems.map((golem, index) => isOnHearth(player, golem) ? chip(golem, index) : "").join("");
     const inSlots = golems.map((golem, index) => isOnHearth(player, golem) ? "" : chip(golem, index)).join("");
     // Only Golems no one holds, and none once all 4 are held
-    const canAdd = getHeldGolems().length < golemTypeOrder.length - 1 && getFreeGolemTypes().length > 0;
+    const canAdd = getHeldGolems().length + getScrappedGolems().length < golemTypeOrder.length - 1 && getFreeGolemTypes().length > 0;
     const plus = canAdd ? "<button type=\"button\" class=\"brchip\" onclick=\"golemAdding = " + n + "; showCampaignPanel(getPlayer(" + n + "))\">+ Golem</button>" : "";
     const adding = golemAdding == n && canAdd ? "<div class=\"favors\">" + getFreeGolemTypes().map(type => "<button type=\"button\" class=\"brchip\" onclick=\"addGolem(" + n + ", '" + type + "')\">" + golemTypes[type].name + "</button>").join("")
         + "<button type=\"button\" class=\"brchip\" onclick=\"golemAdding = null; showCampaignPanel(getPlayer(" + n + "))\">Cancel</button></div>" : "";
@@ -1742,22 +1752,22 @@ function getGolemPreludeOffers(player) {
     if (player.isHuman || campaign == null || campaign.players[player.number] == null) { return []; }
     const golems = getGolems(player);
     const caretaker = hasFate(player, 5);
-    // In Act III the Caretaker keeps its last Golem, for its grand ambition (steering.js)
-    const keep = caretaker && campaign.act == 3 ? 1 : 0;
-    const offers = [];
-    let spent = 0;
+    const offers = [], given = {};
+    let passed = 0;
     golems.forEach((golem, index) => {
-        if (!golem.awake || golems.length - spent <= keep) { return; }
+        if (!golem.awake) { return; }
         const plan = getBotGolemUse(player, golem);
         const careClose = !caretaker && getCaretaker() != null && (getCampaignPlayer(getCaretaker()).objective ?? 99) <= caretakerCloseObjective;
         const needsSpace = !caretaker && getEmptySlots(player) == 0;
-        if (plan == null && !(needsSpace || caretaker)) { return; }
+        const to = getGolemReceiver(player, given);
+        // The Caretaker keeps them while they serve its Fate (campaign/caretaker.js)
+        const reason = caretaker ? getCaretakerSpendReason(player, golem, plan, to, passed, offers.length) : null;
+        if (caretaker ? reason == null : plan == null && !needsSpace) { return; }
         if (careClose && !needsSpace) { return; }
-        const to = getGolemReceiver(player);
-        spent++;
+        if (to != null) { passed++; given[to.number] = (given[to.number] || 0) + 1; }
         offers.push({ label: "Spend a Golem", golem: true, golemIndex: index, golemType: golem.type, golemChoice: plan != null ? plan.choice : null, giveTo: to != null ? to.number : null, decided: true,
-            text: "spend its Awake " + getGolemName(golem) + " Golem" + (plan != null ? ": " + plan.text : " (for the space)") + ". Then it goes Sleeping into " + (to != null ? "Player " + to.number + "'s empty resource slot" : "its own slot (no Rival has room)"),
-            why: plan != null ? plan.why : caretaker ? "Each Golem spent advances its objective 2." : "Its resource slots are full." });
+            text: "spend its Awake " + getGolemName(golem) + " Golem" + (plan != null ? ": " + plan.text : caretaker ? "" : " (for the space)") + ". Then it goes Sleeping into " + (to != null ? "Player " + to.number + "'s empty resource slot" : "its own slot (no Rival has room)"),
+            why: caretaker ? reason : plan != null ? plan.why : "Its resource slots are full." });
     });
     return offers;
 }
@@ -1914,7 +1924,7 @@ function getFateTurnSection(player) {
     if (hasFate(player, 5)) {
         const golems = getCampaignPlayer(player).golems || 0;
         html += "<div class=\"empirenote\"><b>Golems:</b> it has " + golems + ". Each ambition it wins advances its objective 2 for each Golem, and each Golem anyone spends in a Prelude advances it 2. "
-            + "It Awakens Golems it controls on the map (Golem Beacon), and spends them in its Prelude.</div>";
+            + "It Awakens Golems it controls on the map (Golem Beacon), and keeps them for the ambitions it can win. It spends them when no Rival has room to take one, when that completes its objective, or at the end of the Act.</div>";
     }
     if (hasFate(player, 4)) {
         html += "<div class=\"empirenote\"><b>Guild Overseers:</b> " + (!hasOverseers(player) ? "it no longer has them." : isPlacedInDeclaredAmbition(player)
@@ -1990,6 +2000,7 @@ function applyResolutions() {
         applyBreakerResolution(player, state);
         applyTokenResolution(player, state);
         applyMonopolyResolution(player, state);
+        applyCaretakerResolution(player, state);
         if (rules == null) { return; }
         // Cards that go back into the Court deck either way (Guild Overseers), or on a fail (Dealmakers, Stone-Speakers)
         const lose = (rules.lose || []).concat(state.completed ? [] : rules.loseOnFail || []);

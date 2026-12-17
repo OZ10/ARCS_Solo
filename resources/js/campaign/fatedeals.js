@@ -418,7 +418,7 @@ function getLibrariansTurn() {
 }
 
 function getLoreDeck() {
-    const used = new Set(players.flatMap(player => player.lore || []));
+    const used = new Set(players.flatMap(player => player.lore || []).concat(campaign.scrappedLore || []));
     courtMarket.forEach(entry => {
         if (isLoreCourtNumber(entry.number)) { used.add(entry.number - loreCourtBase); }
         (entry.attached || []).filter(isLoreCourtNumber).forEach(number => used.add(number - loreCourtBase));

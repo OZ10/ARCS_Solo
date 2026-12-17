@@ -62,9 +62,12 @@ const laterFates = {
             count: player => boardGrandCounts.advocate(player) } },
     5: { act2: { start: startByCount(7, 8, 9), setup: "Gain Librarians (13). Add Knowledge Set Free (14). Shuffle the extra Event card (15) into the action deck (the app adds it). Flip Sleeping Golems Awake.",
             text: "<b>Collect the Galaxy's Knowledge:</b> 2 for each lore card you secure, and 1 each time a Rival gives you a lore card in Negotiations. <b>Build the Largest Collection:</b> at the end of a chapter, 1 for each Rival you have more lore than.",
-            ask: [{ text: "How many lore cards did it secure this chapter?", per: 2 }, { text: "How many Rivals does it have more lore than?", per: 1 }] },
+            // Lore it secures is counted as it happens (campaign/caretaker.js), and given ones (fatedeals.js)
+            auto: [{ amount: player => countRivalsWithLessLore(player), reason: "for Rivals it has more Lore than (Build the Largest Collection)" }] },
         act3: { setup: "Add Golems Sate Their Appetite (21). Flip Sleeping Golems Awake.",
-            grand: "Consume Dangerous Lore with the Golems, but Silence Them", conditions: ["At the end of the chapter, you have a Golem and choose to scrap 1 lore card (not Golem Hearth).", "At the end of the chapter, you choose to scrap 1 Golem."] } },
+            grand: "Consume Dangerous Lore with the Golems, but Silence Them", conditions: ["At the end of the chapter, you have a Golem and choose to scrap 1 lore card (not Golem Hearth).", "At the end of the chapter, you choose to scrap 1 Golem."],
+            // Chosen in a window of their own (campaign/caretaker.js showCaretakerScrap)
+            skip: () => true } },
     6: { act2: { start: startByCount(18, 14, 12), setup: "Add Partisan Seizing (16) for everyone, with its reminder (03) by the card play area. Gain People's Hero (17).",
             text: "<b>Show Your Leadership:</b> 1 for each action card you play while you have the initiative. <b>Burnish Your Image:</b> when you clear Outrage with People's Hero, 1 for each Guild card you have.",
             // Both counted as they happen, for bots and human players (campaign/acttwo.js, #284)
@@ -271,6 +274,10 @@ registerCampaignHook("preludeSpent", (player, resource, count) => {
     return undefined;
 });
 
+function getPortalSeekersCount(player) {
+    return campaign.act == 3 && (player.guildCards || []).includes(321) && getPortalSystem() != null && getControllerFor(getPortalSystem(), player.number) == player.number ? 1 : 0;
+}
+
 function applyLaterAutoObjectives() {
     // At the end of a chapter in Acts II and III, what the app can count
     if (campaign.act == 1) { return; }
@@ -279,9 +286,11 @@ function applyLaterAutoObjectives() {
         const data = getLaterFate(state.fate, campaign.act);
         // Act III grand ambitions the board can check (campaign/fateboard.js)
         // Portal Seekers: "In scoring, you fulfil a grand ambition if you control the Portal token"
-        const seekers = campaign.act == 3 && (player.guildCards || []).includes(321) && getPortalSystem() != null && getControllerFor(getPortalSystem(), player.number) == player.number ? 1 : 0;
+        const seekers = getPortalSeekersCount(player);
+        // The Caretaker's go with the ones it fulfils, in its own window, when it has a Golem
+        if (campaign.act == 3 && hasFate(player, 5) && getGolems(player).length > 0) { return; }
         if (data != null && data.grand != null && data.count != null && data.count(player) != null) { applyGrandAmbitions(player, Math.min(data.count(player) + seekers, 2)); return; }
-        if (data == null || data.grand == null) { applyGrandAmbitions(player, seekers); }
+        if (data == null || data.grand == null || hasFate(player, 5)) { applyGrandAmbitions(player, seekers); }
         if (data == null || state.objective == null || state.objective == 0) { return; }
         (data.auto || []).forEach(auto => {
             const amount = auto.amount(player);

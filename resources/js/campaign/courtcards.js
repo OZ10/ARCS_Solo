@@ -67,8 +67,10 @@ function getLoreCourtCard(number) {
 }
 
 function getLoreCourtValue(player) {
-    // The Caretaker in Act II collects Lore (Collect the Galaxy's Knowledge)
-    return loreCourtValue + (hasFate(player, 5) && campaign.act == 2 ? loreCollectorValue : 0);
+    // The Caretaker in Act II collects Lore (Collect the Galaxy's Knowledge). In Act III it needs 1 to scrap in
+    // each chapter left, while it has a Golem (Consume Dangerous Lore)
+    const wanted = hasFate(player, 5) && (campaign.act == 2 || (campaign.act == 3 && getGolems(player).length > 0 && (player.lore || []).length < chaptersInAct[3] - roundNumber + 1));
+    return loreCourtValue + (wanted ? loreCollectorValue : 0);
 }
 
 registerCampaignHook("secureCard", (entry, player) => {
@@ -84,6 +86,7 @@ registerCampaignHook("secureCard", (entry, player) => {
     player.lore = (player.lore || []).concat(card.lore);
     showGuildCardsRow(player);
     showMessageToast("Player " + player.number, "Secures " + card.name + " and keeps it as Lore.");
+    noteLoreSecured(player, 1);
     return true;
 });
 

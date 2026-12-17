@@ -668,6 +668,14 @@ header {
 }
 .btn.ambpick.off,
 .btn.ambpick:disabled { opacity: 0.45; }
+/* The Caretaker's windows (campaign/caretaker.js): cards and Golems to scrap */
+.caretakerpick .btn.ambpick.active {
+  background: #eef3ff;
+  border-color: #2b59c3;
+  color: inherit;
+}
+.caretakerpick .btn.ambpick i.bi-circle { color: #b9c0c9; }
+.caretakerpick .btn.ambpick i.bi-check-circle-fill { color: #2b59c3; }
 .ambpickicon {
   flex: none;
   width: 24px;

@@ -71,6 +71,10 @@ function findGolem(type) {
 
 function takeUnstableGolem(player, type) {
     const name = golemTypes[type].name;
+    if (getScrappedGolems().includes(type)) { return "The " + name + " is out of the game: nothing to take."; }
+    // Not told which Golem is which: it's one of those, as no Golem is left on the map by now
+    const unknown = getHeldGolemList().find(item => item.golem.type == null);
+    if (findGolem(type) == null && unknown != null) { unknown.golem.type = type; }
     const found = findGolem(type);
     if (found != null && found.holder === player) {
         getGolems(player)[found.index].awake = true;
