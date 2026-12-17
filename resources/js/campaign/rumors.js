@@ -189,6 +189,138 @@ registerCampaignHook("voxCard", (player, card, choose, close) => {
 
 registerCampaignHook("voxUsable", (player, card) => card.number == rumorsSpreadNumber ? getRumorsSpreadChoices(player).length > 0 : undefined);
 
+// Rumors of the Haven (F12 11): "In battle, if a player steals anything from the Pirate, they may also
+// place 1 agent on a Rumor without a Loyal agent". Anywhere: no Loyal pieces needed there
+
+function getOpenRumors(player) {
+    const state = typeof campaign != "undefined" && campaign != null && campaign.act == 3 ? campaign.rumors : null;
+    if (state == null || state.pirate == player.number) { return []; }
+    return state.tokens.map((token, index) => ({ token: token, index: index })).filter(item => !item.token.up && !item.token.agents.includes(player.number));
+}
+
+function getUnknownRumor(player, items) {
+    const known = ((campaign.rumors.known || {})[player.number] || []).map(item => item.index);
+    return items.find(item => !known.includes(item.index)) || null;
+}
+
+registerCampaignHook("stoleInBattle", (attacker, defender) => {
+    if (defender == null || typeof defender.number != "number" || attacker == null || campaign == null || campaign.rumors == null || defender.number != campaign.rumors.pirate) { return undefined; }
+    const open = getOpenRumors(attacker);
+    if (open.length == 0 || !hasAgentToGive(attacker)) { return undefined; }
+    if (attacker.isHuman) { queueLeaderWindow(() => showStolenRumor(attacker.number)); return undefined; }
+    const pick = getUnknownRumor(attacker, open);
+    return pick == null ? undefined : "For stealing from the Pirate: " + placeRumorsSpreadAgent(attacker, pick.index) + ". Do the same on the table";
+});
+
+function showStolenRumor(number) {
+    const player = getPlayer(number), open = getOpenRumors(player);
+    if (open.length == 0) { closeLeaderWindow(); return; }
+    showLeaderWindow(player, "Rumors of the Haven", "<p class=\"mb-2\">You stole from the Pirate, so you may place 1 agent on a Rumor. You may then peek at it.</p>"
+        + "<div class=\"d-flex flex-wrap gap-1 mb-2\">" + open.map(item => "<button type=\"button\" class=\"btn btn-sm btn-outline-secondary text-start movechip " + getSystemBarClass(item.token.system) + "\" id=\"stolenRumor" + item.index + "\" onclick=\"placeStolenRumor(" + number + ", " + item.index + ")\">" + getSystemName(item.token.system) + "</button>").join("") + "</div>"
+        + "<button type=\"button\" class=\"btn btn-link w-100\" id=\"stolenRumorNo\" onclick=\"closeLeaderWindow()\">Don't</button>");
+}
+
+function placeStolenRumor(number, index) {
+    const player = getPlayer(number);
+    const token = campaign.rumors.tokens[index], secret = campaign.rumors.mode == "app";
+    placeRumorsSpreadAgent(player, index);
+    SaveAllSettings();
+    showLeaderWindow(player, "Rumors of the Haven", "<p class=\"mb-2\">Place 1 agent from your supply on the Rumor at " + getSystemName(token.system) + ".</p>"
+        + (secret ? "<div id=\"stolenRumorSays\"><button type=\"button\" class=\"btn btn-outline-primary w-100\" id=\"stolenRumorPeek\" onclick=\"document.getElementById('stolenRumorSays').innerHTML = '<div class=&quot;slotadvice small&quot;>For you only: ' + getRumorTruthText(campaign.rumors.tokens[" + index + "], campaign.rumors.tokens[" + index + "].truth) + '</div>'\">Peek at it: only you look</button></div>"
+            : "<p class=\"small text-secondary\">Now peek at the token on the table.</p>")
+        + "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" id=\"stolenRumorDone\" onclick=\"closeLeaderWindow()\">Done</button>");
+}
+
+// Sharing Rumors (F12 12), a Negotiation action for the Pirate's Rivals: "A Rival places their Loyal agent
+// on a Rumor token that has your Loyal agent". A part of a deal (fatedeals.js), "rumor:index"
+
+const rumorDealValues = { get: 1.5, give: 0.5, giveLeader: 1 };
+
+function getRumorPlainName(id) {
+    // For a list, where icons can't be drawn
+    return getCluster(id) + " " + { a: "\u25b2", c: "\u263e", h: "\u2b22" }[getRumorPlanetLetter(id)] + " " + preludeResourceNames[getPlanetResource(id)];
+}
+
+function getSharedRumors(owner, other) {
+    // The Rumors with owner's agent that other could add theirs to
+    const state = typeof campaign != "undefined" && campaign != null && campaign.act == 3 ? campaign.rumors : null;
+    if (state == null || other == null || typeof other.number != "number" || [owner.number, other.number].includes(state.pirate) || !hasAgentToGive(other)) { return []; }
+    return getOpenRumors(other).filter(item => item.token.agents.includes(owner.number));
+}
+
+function getRumorAgentCount(player) {
+    // Its agents on Rumors, out of its supply
+    return campaign == null || campaign.rumors == null ? 0 : campaign.rumors.tokens.filter(token => (token.agents || []).includes(player.number)).length;
+}
+
+// The Rumors Spread Crisis: "In the rolled cluster, flip all Rumor tokens face up and return all agents on
+// them. If this flipped any Rumors, discard this card". With the real tokens, the Crises window asks what they say
+
+function applyRumorsSpreadCrisis(dice) {
+    // { line, leaving }
+    const state = campaign.rumors;
+    const found = state == null ? [] : state.tokens.map((token, index) => ({ token: token, index: index })).filter(item => !item.token.up && getCluster(item.token.system) == dice.cluster);
+    if (found.length == 0) { return { line: "No Rumor is face down in cluster " + dice.cluster + ", so this card stays.", leaving: [] }; }
+    found.forEach(item => flipRumorToken(item.index));
+    const say = item => getSystemName(item.token.system) + (state.mode == "app" ? " is " + getRumorTruthText(item.token, item.token.truth).replace(/^<b>(True|False)<\/b>/, (all, word) => "<b>" + word + "</b>") : "");
+    return { line: "Flip face up " + (found.length == 1 ? "the Rumor" : "the Rumors") + " in cluster " + dice.cluster + ", and return the agents on " + (found.length == 1 ? "it" : "them") + ": " + found.map(say).join("; ") + ". Discard this card.", leaving: [rumorsSpreadNumber] };
+}
+
+function getRumorsCrisisExtra() {
+    // With the real tokens, what each one just flipped says
+    const state = campaign.rumors;
+    if (state == null) { return ""; }
+    return state.tokens.map((token, index) => token.up && token.truth === null ? "<div class=\"small mt-1\" data-rumorsays=\"" + index + "\">" + getSystemName(token.system) + " says <label class=\"ms-2\"><input class=\"form-check-input\" type=\"radio\" name=\"rumorSays" + index + "\" value=\"true\"> True</label>"
+        + "<label class=\"ms-2\"><input class=\"form-check-input\" type=\"radio\" name=\"rumorSays" + index + "\" value=\"false\"> False</label></div>" : "").join("");
+}
+
+function applyRumorsCrisisChoices() {
+    // false if one isn't answered
+    const rows = [...document.querySelectorAll("#campaignBody [data-rumorsays]")];
+    const answers = rows.map(row => ({ index: Number(row.dataset.rumorsays), says: row.querySelector("input:checked") }));
+    if (answers.some(answer => answer.says == null)) { showMessageToast("Rumors Spread", "Say whether each Rumor you flipped is True or False."); return false; }
+    answers.forEach(answer => { campaign.rumors.tokens[answer.index].truth = answer.says.value == "true" ? "either" : false; players.forEach(player => learnRumor(player.number, answer.index, campaign.rumors.tokens[answer.index].truth)); });
+    return true;
+}
+
+// The Seek the Portal Crisis (F9 09): "In turn order, each player must scrap 1 Loyal ship on the map"
+
+function getShipToScrap(player) {
+    // A damaged ship first, then one from its biggest group: the one it misses least
+    return getSystemsWithShips(player.number).map(id => ({ id: id, ships: getShips(id, player.number) })).filter(item => item.ships.fresh + item.ships.damaged > 0)
+        .sort((a, b) => Number(b.ships.damaged > 0) - Number(a.ships.damaged > 0) || (b.ships.fresh + b.ships.damaged) - (a.ships.fresh + a.ships.damaged))[0] || null;
+}
+
+function scrapOneShip(player, id, damaged) {
+    const ships = getShips(id, player.number);
+    setShips(id, player.number, ships.fresh - (damaged ? 0 : 1), ships.damaged - (damaged ? 1 : 0));
+    player.scrappedShips = (player.scrappedShips || 0) + 1;
+    syncPanelFromBoard(player);
+    return "Player " + player.number + " scraps 1 " + (damaged ? "damaged" : "fresh") + " ship at " + getSystemName(id);
+}
+
+function applySeekPortalCrisis() {
+    const lines = getTurnOrder().filter(player => !player.isHuman).map(player => { const pick = getShipToScrap(player); return pick == null ? "Player " + player.number + " has no ships on the map" : scrapOneShip(player, pick.id, pick.ships.damaged > 0); });
+    return lines.length > 0 ? lines.join(". ") + "." : "Each player scraps 1 ship.";
+}
+
+function getSeekPortalCrisisExtra() {
+    return players.filter(player => player.isHuman).map(player => {
+        const options = getSystemsWithShips(player.number).flatMap(id => [["damaged", getShips(id, player.number).damaged], ["fresh", getShips(id, player.number).fresh]].filter(([, count]) => count > 0).map(([kind]) => ({ id: id, kind: kind })));
+        if (options.length == 0) { return "<div class=\"small text-secondary\">Player " + player.number + " has no ships on the map.</div>"; }
+        return "<div class=\"small mb-1\">" + tagPlayerNames("Player " + player.number) + ": choose the ship you scrap.</div>" + options.map((option, index) => "<label class=\"d-flex align-items-center gap-2 small mb-1\"><input class=\"form-check-input m-0\" type=\"radio\" name=\"portalCrisis" + player.number + "\" value=\"" + option.id + "|" + option.kind + "\"" + (index == 0 ? " checked" : "") + ">" + option.kind + " ship at " + getSystemName(option.id) + "</label>").join("");
+    }).join("");
+}
+
+function applySeekPortalCrisisChoices() {
+    players.filter(player => player.isHuman).forEach(player => {
+        const chosen = document.querySelector("#campaignBody input[name=portalCrisis" + player.number + "]:checked");
+        if (chosen == null) { return; }
+        const [id, kind] = chosen.value.split("|");
+        showMessageToast("Seek the Portal", scrapOneShip(player, id, kind == "damaged") + ". Do the same on the table.");
+    });
+}
+
 function peekRumor(index, playerNumber) {
     rumorPeek = { index: index, player: playerNumber };
     renderRumorsWindow();
@@ -201,16 +333,22 @@ function answerRumor(index, playerNumber, isTrue) {
     renderRumorsWindow();
 }
 
+function flipRumorToken(index) {
+    // Face up, its agents back, and everyone knows what it says (with the real token, once that's been said)
+    const token = campaign.rumors.tokens[index];
+    token.up = true;
+    token.agents = [];
+    if (token.truth !== null) { players.forEach(player => learnRumor(player.number, index, token.truth)); }
+    const placed = getTokens(token.system).find(item => item.kind == "rumor");
+    if (placed != null) { placed.side = 1; }
+}
+
 function flipRumor(index, isTrue = null) {
     const state = campaign.rumors;
     const token = state.tokens[index];
     // The real token: what it says, from the button tapped
     if (state.mode == "table" && token.truth === null) { token.truth = isTrue ? "either" : false; }
-    token.up = true;
-    token.agents = [];
-    players.forEach(player => learnRumor(player.number, index, token.truth));
-    const placed = getTokens(token.system).find(item => item.kind == "rumor");
-    if (placed != null) { placed.side = 1; }
+    flipRumorToken(index);
     SaveAllSettings();
     renderRumorsWindow();
 }

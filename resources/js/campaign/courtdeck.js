@@ -357,6 +357,8 @@ function getDeckOutOfPlay(number) {
 }
 
 registerCampaignHook("courtPool", () => getDeckNumbers().map(getCourtCard)
+    // Claims of Nobility, put back into the deck with the card it was attached to (campaign/warden.js)
+    .concat(getClaims() != null && getClaims().deck ? [claimsCard] : [])
     // Lore cards no one holds (courtcards.js)
     .concat(loreCards.filter(lore => !players.some(player => (player.lore || []).includes(lore.number))).map(lore => getLoreCourtCard(loreCourtBase + lore.number))));
 

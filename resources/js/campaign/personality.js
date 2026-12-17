@@ -36,12 +36,14 @@ const fateCharacters = {
         risk: 0.7, nerve: 1, steady: 0.5, huntsFirst: true,
         hunts: (player, rival) => isRegent(player) && !isRegent(rival) ? "an Outlaw" : null },
     // The Pirate: an opportunist. The richest Rival it can raid, and the least guarded
-    12: { name: "Opportunist", text: "travels to rob whoever has the most to steal and the fewest ships guarding it, before it builds or taxes, spares buildings to raid them again, and drives a hard bargain.",
+    12: { name: "Opportunist", text: "gathers a fleet, then travels to rob whoever has the most to steal and the fewest ships guarding it, before it builds or taxes, spares buildings to raid them again, and drives a hard bargain.",
         spare: 0.5, roams: true,
         huntsFirst: player => wantsLoot(player),
         hunts: (player, rival) => wantsLoot(player) && getLootWorth(player, rival) > 0 ? "with " + getStealableCount(rival) + " resource" + (getStealableCount(rival) == 1 ? "" : "s") + " to steal for its Hoard" : null,
         target: (player, rival) => {
             const held = getStealableCount(rival);
+            // While it fills its Hoard, the loot decides: one with nothing to take hardly counts
+            if (wantsLoot(player)) { return canRaidSomewhere(player, rival) ? getLootWorth(player, rival) * 3 - (held == 0 ? 3 : 0) : -3; }
             if (held == 0 || !canRaidSomewhere(player, rival)) { return 0; }
             const others = players.filter(other => other !== player && other !== rival);
             return (others.every(other => held >= getStealableCount(other)) ? 1 : 0) + (others.every(other => getLightestGuard(player, rival) <= getLightestGuard(player, other)) ? 0.75 : 0);
@@ -155,9 +157,26 @@ registerCampaignHook("battlePersonality", (player, personality) => {
         moodSwing: personality.moodSwing * scaleCharacter(character.steady), spareBuildings: scaleCharacter(character.spare) };
 });
 
+// The dice (ships and its Flagship's) the Pirate gathers before it goes raiding, and the fewest it fights
+// fresh ships with: one die rarely rolls the keys (the user, 2026-12-17)
+const raidFleetDice = 4, raidFewestDice = 2;
+
+function isLoneCity(odds) {
+    // Only cities of theirs there, with no ships or Flagship, and no ambition or Loyal card to destroy them for
+    if (odds.system == null || odds.rival == null || typeof odds.rival.number != "number") { return false; }
+    const n = odds.rival.number, buildings = getBuildings(odds.system, n), ships = getShips(odds.system, n);
+    return buildings.length > 0 && buildings.every(building => building.kind == "city") && ships.fresh + ships.damaged == 0 && !hasFlagshipAt(odds.system, n)
+        && !["warlord", "tyrant"].some(ambition => declaredAmbitions.includes(ambition) && isChasingAmbition(odds.player, ambition)) && getLoyalCities(odds.player, odds.rival).length == 0;
+}
+
+registerCampaignHook("raidFleet", player => !player.isHuman && wantsLoot(player) ? raidFleetDice : undefined);
+
 registerCampaignHook("goodOdds", odds => {
     // Good odds to it, where that isn't as many ships as theirs. undefined: as every bot sees them
     const character = getCharacter(odds.player);
+    // Nor a city on its own: it would spare it, so the Battle window says not to attack
+    if (odds.mine > 0 && odds.player != null && !odds.player.isHuman && wantsLoot(odds.player) && isLoneCity(odds)) { return false; }
+    if (odds.mine > 0 && odds.mine < raidFewestDice && odds.theirFresh > 0 && !odds.player.isHuman && wantsLoot(odds.player)) { return false; }
     if (character == null || !character.nerve || getCharacterStrength() < 1 || odds.mine == 0 || odds.theirFresh == 0) { return undefined; }
     if (character.nerve > 0 && odds.mine < nerveShips) { return undefined; }
     return odds.mine + character.nerve >= odds.theirs;

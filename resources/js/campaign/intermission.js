@@ -171,6 +171,7 @@ function applyIntermission() {
         trustResources.forEach(resource => { campaign.trust[resource] = 0; });
         if (players.length == 2) { neutralCounts = {}; }
         const council = getCouncilEntry();
+        clearClaimsFromCourt();
         courtMarket = (council != null) ? [{ number: councilNumber, agents: {}, decided: council.decided }] : [];
         // The initiative to the player with the most Power
         const highest = players.slice().sort((a, b) => powers[b.number] - powers[a.number] || getTurnOrderPosition(a) - getTurnOrderPosition(b))[0];

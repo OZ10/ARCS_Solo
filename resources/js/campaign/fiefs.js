@@ -52,6 +52,13 @@ function getFeudalRelation(a, b, system) {
     return null;
 }
 
+registerCampaignHook("noCityOutrage", (attacker, defender, system) => {
+    // Feudal Law: "Vassals do not Provoke Outrage if they destroy a Rival Vassal's city in the Fief"
+    if (system == null || typeof attacker != "number" || typeof defender != "number" || attacker == defender) { return undefined; }
+    const cluster = getCluster(system);
+    return isVassalIn(attacker, cluster) && isVassalIn(defender, cluster) ? true : undefined;
+});
+
 function getFeudalBattleNote() {
     // The Battle window's warning (mock-up L2)
     const attacker = battle.attacker, defender = battle.defender;
@@ -85,14 +92,16 @@ function applyFeudalLaw() {
 function getFiefPanelHtml(player) {
     // A Lord's Fiefs and its Vassals, or where it's a Vassal (mock-up L3)
     const fiefs = getFiefs();
-    if (fiefs.length == 0) { return ""; }
+    // Claims of Nobility and Warden's Levy (campaign/warden.js)
+    const cards = getWardenPanelHtml(player);
+    if (fiefs.length == 0) { return cards; }
     const own = fiefs.filter(fief => fief.lord == player.number);
     const vassalOf = fiefs.filter(fief => isVassalIn(player.number, fief.cluster));
-    if (own.length == 0 && vassalOf.length == 0) { return ""; }
+    if (own.length == 0 && vassalOf.length == 0) { return cards; }
     const vassals = fief => players.filter(other => isVassalIn(other.number, fief.cluster)).map(other => "Player " + other.number);
     return "<div class=\"small mb-1\">"
         + (own.length > 0 ? "<div><b>Lord of</b> " + own.map(fief => "Cluster " + fief.cluster + (vassals(fief).length > 0 ? " (Vassals: " + vassals(fief).join(", ") + ")" : "")).join("; ") + "</div>" : "")
-        + (vassalOf.length > 0 ? "<div><b>Vassal</b> in " + vassalOf.map(fief => "Cluster " + fief.cluster + " (Lord: Player " + fief.lord + ")").join("; ") + "</div>" : "") + "</div>";
+        + (vassalOf.length > 0 ? "<div><b>Vassal</b> in " + vassalOf.map(fief => "Cluster " + fief.cluster + " (Lord: Player " + fief.lord + ")").join("; ") + "</div>" : "") + "</div>" + cards;
 }
 
 function countFiefCities(player) {

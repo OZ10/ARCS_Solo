@@ -179,7 +179,11 @@ const fateSteers = {
         name: "Warden",
         notes: ["<b>Moves to clusters with no Seat</b>, and Claims Fiefs over its Loyal cities (Control the Fiefs' Seats).",
             "<b>Builds cities</b> and taxes more: Claim Fief is instead of a Tax."],
-        plan: { tax: { add: 0.5, reason: "Claim Fief: a Seat above a Loyal city" }, build: { add: 0.25 }, move: { add: 0.25 } },
+        // While Claims of Nobility is in the Court or with a Rival, it can't claim: it goes after the card
+        // it's attached to (campaign/warden.js)
+        plan: player => isClaimsHolder(player)
+            ? { tax: { add: getClaimPlaces(player).length > 0 ? 0.5 : 0.25, reason: "Claim Fief: a Seat above a Loyal city" }, build: { add: 0.25 }, move: { add: 0.25 } }
+            : { ...(getClaimsHost() != null ? { influence: { add: 0.5, reason: "Claims of Nobility is in the Court" }, secure: { add: 0.75, reason: "Claims of Nobility is in the Court" } } : {}), build: { add: 0.25 }, move: { add: 0.25 } },
         move: "ships to a cluster with no Seat",
         table: "<b>Claim Fief</b> (instead of a Tax): place a Seat above one of its Loyal cities in a cluster with no Seat. <b>Seats &amp; Fiefs</b> and <b>Feudal Law:</b> <span class=\"text-secondary\">the app tracks the Fiefs and Vassals on its board, lets Lords tax any city in their Fiefs, and adds Feudal Law's Outrage after a battle.</span>" } },
 };

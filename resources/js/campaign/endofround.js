@@ -726,7 +726,9 @@ function startCrises() {
     const dice = roundEvent.dice;
     const step = (text, note) => "<label class=\"setstep\"><input class=\"form-check-input\" type=\"checkbox\"><span>" + text + (note ? "<small>" + note + "</small>" : "") + "</span></label>";
     // Passage Storms has its own step (campaign/gatewraith.js)
-    const vox = courtMarket.map(entry => getCourtCard(entry.number)).filter(card => card != null && card.crisis != null && card.number != passageStormsNumber);
+    const vox = courtMarket.map(entry => getCourtCard(entry.number)).filter(card => card != null && card.crisis != null && card.number != passageStormsNumber)
+        // Once for both copies of Rumors Spread: the first flips the Rumors, so the second does nothing
+        .filter((card, index, all) => all.findIndex(other => other.number == card.number) == index);
     const fillDice = text => text.replace(/the rolled cluster/g, "cluster " + dice.cluster).replace(/the rolled symbol/g, "the rolled symbol (" + planetSymbols[dice.symbol] + ")");
     // The Blight Crises on the app's board, once (#85 stage 7c): what to change on the table
     // Stone-Speakers' Crises mid-turn are their own (campaign/fatebots.js)
@@ -757,6 +759,8 @@ function startCrises() {
         campaign.blightCrisis.court = applyCourtCrises(dice);
         // Librarians' Crisis: a bot holder attaches it now; a human player chooses below (campaign/fatedeals.js)
         if (typeof applyBotLibrariansCrisis == "function") { campaign.blightCrisis.librarians = applyBotLibrariansCrisis(); }
+        // Claims of Nobility's (campaign/warden.js)
+        campaign.blightCrisis.claims = applyBotClaimsCrisis();
         players.forEach(syncPanelFromBoard);
         SaveAllSettings();
     }
@@ -781,9 +785,10 @@ function startCrises() {
         // The Fate cards players hold with a Crisis, by name (#269). Merchant League's the app does
         + "<div class=\"turnsection\"><div class=\"turnlabel\">2 &middot; Fate Crises, in turn order</div>"
         + (typeof getLibrariansBotCrisisHtml == "function" ? getLibrariansBotCrisisHtml(doneStep) : "")
+        + getClaimsCrisisHtml(doneStep)
         + (fateCards.length > 0 ? fateCards.map(item => item.card.number == librariansNumber ? getLibrariansCrisisHtml(item.player)
             : item.card.number == 203 ? doneStep(item.card.name + " (Player " + item.player.number + ")", "The app discards all resources on it when you press Done.")
-            : step(item.card.name + " (Player " + item.player.number + ")", fillDice(item.card.crisis))).join("") : (campaign.blightCrisis.librarians != null ? "" : "<p class=\"small mb-0\">None of the Fate cards held has a Crisis.</p>")) + "</div>"
+            : step(item.card.name + " (Player " + item.player.number + ")", fillDice(item.card.crisis))).join("") : (campaign.blightCrisis.librarians != null || getClaimsCrisisHtml(doneStep) != "" ? "" : "<p class=\"small mb-0\">None of the Fate cards held has a Crisis.</p>")) + "</div>"
         + "<div class=\"turnsection\"><div class=\"turnlabel\">3 &middot; Court Crises, left to right</div>"
         + (vox.length > 0 ? vox.map(card => getCourtCrisisHtml({ ...card, crisis: fillDice(card.crisis) }, campaign.blightCrisis.court || {}, step, doneStep)).join("") : "<p class=\"small mb-0\">No Vox cards in the Court (that the app knows of).</p>")
         // The Gate Wraith's Passage Storms, on the app's board (campaign/gatewraith.js)
@@ -810,8 +815,10 @@ function finishCrises() {
         Object.entries(intrigue.agents).forEach(([number, count]) => { council.agents[number] = (council.agents[number] || 0) + count; });
         intrigue.agents = {};
     }
-    const gone = courtMarket.filter(entry => leaving.includes(entry.number)).map(entry => getCourtCard(entry.number).name);
-    courtMarket = courtMarket.filter(entry => !leaving.includes(entry.number));
+    const gone = [...new Set(courtMarket.filter(entry => leaving.includes(entry.number)).map(entry => getCourtCard(entry.number).name))];
+    // With both copies of Rumors Spread in the Court, the first flips the Rumors, and the second stays
+    let rumorsGone = false;
+    courtMarket = courtMarket.filter(entry => !leaving.includes(entry.number) || (entry.number == rumorsSpreadNumber && (rumorsGone || !(rumorsGone = true))));
     if (gone.length > 0) { showMessageToast("Crises", gone.join(", ") + " left the Court. Add the replacements in the Court window."); }
     if (roundEvent.kind == "stone") { finishStoneSpeakersCrises(); return; }
     finishRoundEvent();

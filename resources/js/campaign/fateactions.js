@@ -23,7 +23,10 @@ function getFateActionOffers(player, wants, can) {
     };
 
     // The Warden: a Seat above one of its Loyal cities in a cluster with no Seat
-    if (isFateActionPlayer(player, 16, [2, 3])) { add("Claim Fief", "tax", "seat"); }
+    // With Claims of Nobility, whoever holds it now (campaign/warden.js)
+    if (campaign != null && !player.isHuman && isClaimsHolder(player)) { add("Claim Fief", "tax", "seat"); }
+    // Warden's Levy
+    if (campaign != null && !player.isHuman && hasWardensLevy(player)) { add("Levy", "tax", "levy"); }
     // The Survivalist: a Bunker captures a Rival's agent, and Bunkers count with Captives
     if (isFateActionPlayer(player, 18, [3]) && player.agentsOut !== true) { add("Build a Bunker", "build", "bunker", { gains: { captives: 1 } }); }
     // The Planet Breaker: Hammer Fragments, then the Planet Hammer

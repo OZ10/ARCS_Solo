@@ -351,11 +351,16 @@ function getFateBoardOffer(player, kind, can) {
     switch (kind) {
         case "seat": {
             // The Warden's Claim Fief: a Seat above a Loyal city it controls, in a cluster with no Seat
-            const seated = new Set(getSystemIds().filter(id => getTokens(id).some(token => token.kind == "seat")).map(getCluster));
-            const cities = getSystemIds().filter(id => getBuildings(id, n, "city").length > 0 && controls(id) && !seated.has(getCluster(id)));
-            const system = best(cities, id => getSystemIds().filter(other => getCluster(other) == getCluster(id) && getBuildings(other, null, "city").length > 0).length);
-            return system == null ? null : { where: { kind: "fate:seat", system: system }, text: "place a Seat above its city at " + getSystemName(system) + " (Claim Fief): it becomes Lord of cluster " + getCluster(system),
-                why: "Each Seat it controls advances its objective 2, and the cluster's cities count for it." };
+            // Then Claims of Nobility goes on a Court card (campaign/warden.js)
+            const system = getBestClaimPlace(player), card = system == null ? null : getBotClaimCard(player);
+            return system == null ? null : { where: { kind: "fate:seat", system: system, attach: card != null ? card.number : null }, text: "place a Seat above its city at " + getSystemName(system) + " (Claim Fief): it becomes Lord of cluster " + getCluster(system) + (card != null ? ". Attach Claims of Nobility to " + getCourtCard(card.number).name + " in the Court: whoever secures that card takes it" : ""),
+                why: hasFate(player, 16) ? "Each Seat it controls advances its objective 2, and the cluster's cities count for it." : "As Lord it can Tax every city in the cluster, whoever controls them." };
+        }
+        case "levy": {
+            // Warden's Levy: a Vassal's ship, to take the hits on its own (campaign/warden.js)
+            const choice = getBotLevyChoice(player);
+            return choice == null ? null : { where: { kind: "fate:levy", vassal: choice.vassal.number }, text: "place 1 ship of Player " + choice.vassal.number + "'s, its Vassal in cluster " + choice.fiefs.map(fief => fief.cluster).join(" and ") + ", from their supply onto Warden's Levy",
+                why: "When it attacks, the ships on Warden's Levy take hits first." };
         }
         case "bunker": {
             // The Survivalist's Building Bunkers: a planet with no Bunker where it has a piece, its
@@ -459,7 +464,8 @@ function applyFateBoardStep(player, where) {
     const n = player.number;
     const system = where.system;
     switch (where.kind) {
-        case "fate:seat": addToken(system, "seat", n); break;
+        case "fate:seat": applyClaimFief(player, system, where.attach); break;
+        case "fate:levy": applyLevy(player, where.vassal); break;
         case "fate:bunker": addToken(system, "bunker", n); captureForBunker(player, where.rival); break;
         case "fate:fragment": {
             removeToken(system, "hammerFragment");

@@ -143,7 +143,9 @@ function noteBlightHarmed(player) {
 
 registerCampaignHook("blightHarmed", player => { noteBlightHarmed(player); return undefined; });
 
-registerCampaignHook("agentsScrapped", player => campaign == null || getCampaignPlayer(player) == null ? undefined : getCampaignPlayer(player).agentsScrapped);
+registerCampaignHook("agentsScrapped", player => campaign == null || getCampaignPlayer(player) == null ? undefined
+    // Those on Rumors are out of its supply too (campaign/rumors.js)
+    : (getCampaignPlayer(player).agentsScrapped || 0) + getRumorAgentCount(player));
 
 // Blight Hunters: 1 hit damages or destroys Blight when its holder attacks
 

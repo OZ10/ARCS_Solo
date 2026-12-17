@@ -305,6 +305,7 @@ function applyHumanCrisisChoices() {
         const ticked = readHumanFiasco(container);
         if (ticked.numbers.length != ticked.over) { showMessageToast(container.dataset.title || "Diplomatic Fiasco", "Player " + ticked.player.number + ": tick " + ticked.over + " card" + (ticked.over == 1 ? "" : "s") + " to " + (container.dataset.verb || "discard") + "."); return false; }
     }
+    if (!applyRumorsCrisisChoices()) { return false; }
     document.querySelectorAll("#campaignBody [data-fiasco]").forEach(container => { const ticked = readHumanFiasco(container); discardGuildCards(ticked.player, ticked.numbers); });
     players.filter(player => player.isHuman).forEach(player => {
         const chosen = document.querySelector("#campaignBody input[name=songCrisis" + player.number + "]:checked");
@@ -314,6 +315,7 @@ function applyHumanCrisisChoices() {
     applyFateVoxCrisisChoices();
     // Librarians' Crisis: the human holder's Court card (campaign/fatedeals.js)
     if (typeof applyHumanLibrariansCrisis == "function") { applyHumanLibrariansCrisis(); }
+    applyHumanClaimsCrisis();
     players.forEach(syncPanelFromBoard);
     return true;
 }

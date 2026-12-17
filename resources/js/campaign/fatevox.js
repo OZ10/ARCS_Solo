@@ -248,8 +248,12 @@ function applyFateVoxCrises(dice) {
     if (inCourt(342)) { done[342] = applyTerrorStrike(); }
     if (inCourt(346)) { done[346] = "Bury it."; }
     if (inCourt(350)) { done[350] = applyEmpathsCrisis(); }
+    // Seek the Portal and Rumors Spread (campaign/rumors.js)
+    if (inCourt(seekThePortal)) { done[seekThePortal] = applySeekPortalCrisis(); }
+    const rumors = inCourt(rumorsSpreadNumber) ? applyRumorsSpreadCrisis(dice) : null;
+    if (rumors != null) { done[rumorsSpreadNumber] = rumors.line; }
     const c = applyFateVoxCrisesC(dice), b = applyFateVoxCrisesB(dice), d = applyFateVoxCrisesD(dice);
-    return Object.assign(done, c, b, d, { leaving: [].concat(c.leaving || [], b.leaving || [], d.leaving || []) });
+    return Object.assign(done, c, b, d, { leaving: [].concat(c.leaving || [], b.leaving || [], d.leaving || [], rumors != null ? rumors.leaving : []) });
 }
 
 // When Secured: a bot's decision, or a human player's window (vox.js)
@@ -559,6 +563,8 @@ function applyFateVoxCrisesC(dice) {
 function getFateVoxCrisisExtra(number) {
     // What human players choose in the Crises window, under the card's step
     if (number == 348) { return getBlightStepsHtml("purgeCrisis"); }
+    if (number == seekThePortal) { return getSeekPortalCrisisExtra(); }
+    if (number == rumorsSpreadNumber) { return getRumorsCrisisExtra(); }
     if (number != 341) { return getFateVoxCrisisExtraB(number); }
     return players.filter(player => player.isHuman && getGolems(player).length > 0).map(player => {
         const cities = getBoardBuildings(player.number, "city");
@@ -571,6 +577,7 @@ function getFateVoxCrisisExtra(number) {
 function applyFateVoxCrisisChoices() {
     // At the Crises window's Done (campvox.js applyHumanCrisisChoices)
     applyBlightPanicChoices();
+    applySeekPortalCrisisChoices();
     players.filter(player => player.isHuman).forEach(player => {
         const chosen = document.querySelector("#campaignBody input[name=worshipCrisis" + player.number + "]:checked");
         if (chosen != null) { showMessageToast("Golem Worship", returnCityToBoard(player, chosen.value) + ". Do the same on the table."); }

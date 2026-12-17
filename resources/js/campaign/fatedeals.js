@@ -485,7 +485,8 @@ function answerLibrarians(attach) {
 // a deal key: "guild:N" (Transfer Guild Support, Guild Negotiations), "lore:N" and "golem:K" (Transfer
 // Lore and Transfer Golem, Knowledge Set Free), "forgive:R" (Forgive, Reconcile with the Outraged: on
 // the giver's side, the giver Forgives the other side's Outrage R and takes it as a Favor)
-const fateDealKinds = ["guild", "lore", "golem", "forgive"];
+// "rumor:I": Share Rumor (Sharing Rumors, the Pirate's Act III): the other side may put an agent on Rumor I
+const fateDealKinds = ["guild", "lore", "golem", "forgive", "rumor"];
 
 function isFateDealKey(key) {
     return fateDealKinds.includes(key.split(":")[0]) && key.includes(":");
@@ -497,6 +498,7 @@ function getFateDealHolding(player, key, other) {
     if (kind == "guild") { return (player.guildCards || []).includes(Number(value)) ? 1 : 0; }
     if (kind == "lore") { return (player.lore || []).includes(Number(value)) ? 1 : 0; }
     if (kind == "golem") { return getGolems(player).some((golem, index) => (golem.type || "i" + index) == value) ? 1 : 0; }
+    if (kind == "rumor") { return getSharedRumors(player, other).some(item => item.index == Number(value)) ? 1 : 0; }
     return other != null && (other.outraged || []).includes(value) ? 1 : 0;
 }
 
@@ -506,6 +508,7 @@ function getFateDealLabel(key) {
     if (kind == "guild") { const card = getCourtCard(Number(value)); return "Guild card " + (card != null ? card.name : value); }
     if (kind == "lore") { const card = getLoreCard(Number(value)); return "Lore " + (card != null ? card.name : value); }
     if (kind == "golem") { return (golemTypes[value] != null ? "the " + golemTypes[value].name : "a") + " Golem"; }
+    if (kind == "rumor") { return "Share the Rumor at " + getRumorPlainName(campaign.rumors.tokens[Number(value)].system); }
     return "Forgive " + preludeResourceNames[value] + " Outrage (taken as a Favor)";
 }
 
@@ -517,6 +520,8 @@ function getFateDealValue(bot, key, getting, other) {
     // The Caretaker collects lore (Collect the Galaxy's Knowledge, Build the Largest Collection)
     if (kind == "lore") { return loreCourtValue + (caretaker ? (getting ? 1 + loreCollectorValue * 0.5 : 1.5) : 0); }
     if (kind == "golem") { return 1.5 + (hasFate(bot, 5) ? 2 : 0) - (getting && getEmptySlots(bot) == 0 ? 1 : 0); }
+    // A Rumor it hasn't learned helps it guess the Haven (10 Power); sharing one helps a Rival guess it too
+    if (kind == "rumor") { return getting ? (getUnknownRumor(bot, getOpenRumors(bot).filter(item => item.index == Number(value))) != null ? rumorDealValues.get : 0) : isPowerLeader(other) ? rumorDealValues.giveLeader : rumorDealValues.give; }
     // Forgiven: the Outrage cleared, for a Favor; Forgiving: a Favor of theirs, for a little help to them
     if (getting) { return 1 + dealValues.resource.get[getResourceNeed(bot, value)] - dealValues.promise.give; }
     return 0.5 - getFavorWorth(bot, other);
@@ -532,6 +537,7 @@ function getFateDealReason(bot, key, getting, other) {
     }
     if (kind == "lore") { return hasFate(bot, 5) && campaign.act == 2 ? (getting ? "It's the Caretaker: a lore card from a Rival advances its objective." : "It's the Caretaker: it would rather keep its lore.") : (getting ? label + " is worth something to it." : "Giving " + label + " costs it a lore card."); }
     if (kind == "golem") { return getting ? "A Golem fills a resource slot" + (hasFate(bot, 5) ? ", and the Caretaker wants them." : ".") : "Giving " + label + " costs it."; }
+    if (kind == "rumor") { return getting ? (getFateDealValue(bot, key, true, other) > 0 ? "That Rumor would help it guess the Pirate's Haven." : "It knows what that Rumor says already.") : "Sharing a Rumor helps " + (other.isHuman ? "you" : "Player " + other.number) + " guess the Haven too."; }
     return getting ? "Its " + preludeResourceNames[value] + " Outrage would be cleared, for a Favor." : "Forgiving " + (other.isHuman ? "you" : "Player " + other.number) + " gives it a Favor of " + (other.isHuman ? "yours" : "theirs") + ".";
 }
 
@@ -563,6 +569,7 @@ function applyFateDealPart(from, to, key) {
         stealGolem(from, to, "golem:" + value);
         return "Player " + from.number + " gives Player " + to.number + " " + name + " (Transfer Golem): it goes in one of Player " + to.number + "'s resource slots.";
     }
+    if (kind == "rumor") { placeRumorsSpreadAgent(to, Number(value)); return "Player " + to.number + " puts 1 agent on the Rumor at " + getSystemName(campaign.rumors.tokens[Number(value)].system) + ", and may peek at it" + (to.isHuman && campaign.rumors.mode == "app" ? " (Rumors of the Haven, on the Pirate's panel)" : "") + " (Share Rumor)."; }
     const owner = applyForgive(from, to, value);
     return "Player " + from.number + " Forgives Player " + to.number + ": the agent on Player " + to.number + "'s " + preludeResourceNames[value] + " Outrage slot goes on Player " + from.number + "'s Fate card"
         + (owner === from ? " (it's Player " + from.number + "'s own, so back to its supply)." : " (a Favor of Player " + owner.number + "'s).");
@@ -573,6 +580,7 @@ function getFateDealOptions(kind, owner, other) {
     if (kind == "guild") { return isGuildNegotiationsInPlay() ? getPlayerGuildCards(owner).filter(card => card != null && card.type == "guild").map(card => ({ value: card.number, label: card.name + (card.resource != null ? " (" + preludeResourceNames[card.resource] + ")" : "") })) : []; }
     if (kind == "lore") { return isKnowledgeSetFreeInPlay() ? (owner.lore || []).map(number => ({ value: number, label: getLoreCard(number).name })) : []; }
     if (kind == "golem") { return isKnowledgeSetFreeInPlay() ? getGolems(owner).map((golem, index) => ({ value: golem.type || "i" + index, label: (golem.awake ? "Awake " : "Sleeping ") + getGolemName(golem) })) : []; }
+    if (kind == "rumor") { return getSharedRumors(owner, other).map(item => ({ value: item.index, label: "Rumor at " + getRumorPlainName(item.token.system) })); }
     return isReconcileInPlay() && !other.isNeutral ? (other.outraged || []).map(resource => ({ value: resource, label: "Take Player " + other.number + "'s " + preludeResourceNames[resource] + " Outrage as a Favor" })) : [];
 }
 
@@ -582,7 +590,8 @@ function getFateDealGroups(deal, side, owner, other) {
         ["guild", "Transfer Guild Support", "Guild Negotiations." + (getAdvocate() != null && getAdvocate() !== deal.human && getAdvocate() !== deal.bot ? " Needs the Advocate's consent (Player " + getAdvocate().number + ")." : "")],
         ["lore", "Transfer Lore", "Knowledge Set Free. Can't be forced with Favors."],
         ["golem", "Transfer Golem", "Knowledge Set Free."],
-        ["forgive", "Forgive", "Reconcile with the Outraged: their Outrage is cleared, and " + (side == "give" ? "you hold" : "it holds") + " that agent as a Favor."]];
+        ["forgive", "Forgive", "Reconcile with the Outraged: their Outrage is cleared, and " + (side == "give" ? "you hold" : "it holds") + " that agent as a Favor."],
+        ["rumor", "Share Rumor", "Sharing Rumors: " + (side == "give" ? "its" : "your") + " agent goes on that Rumor beside " + (side == "give" ? "yours" : "its own") + ", and may peek at it."]];
     const html = groups.map(([kind, label, note]) => {
         const options = getFateDealOptions(kind, owner, other);
         if (options.length == 0) { return ""; }
@@ -635,6 +644,10 @@ function getFateDealAsks(bot, rival) {
         const worst = bot.outraged.slice().sort((a, b) => getResourceNeed(bot, b) - getResourceNeed(bot, a))[0];
         asks.push("forgive:" + worst);
     }
+    // A Rumor it hasn't learned (Sharing Rumors)
+    const rumor = campaign.act == 3 ? getSharedRumors(rival, bot) : [];
+    const unknown = rumor.length > 0 ? getUnknownRumor(bot, rumor) : null;
+    if (unknown != null) { asks.push("rumor:" + unknown.index); }
     return asks;
 }
 
@@ -643,6 +656,7 @@ function getFateAskReason(bot, rival, ask) {
     const you = rival.isHuman ? "you" : "Player " + rival.number;
     if (kind == "guild") { return "It's the Advocate, and " + getCourtCard(Number(value)).name + " is a Guild suit it hasn't got (Guild Negotiations)."; }
     if (kind == "lore") { return "It's the Caretaker: a lore card from " + you + " advances its objective (Knowledge Set Free)."; }
+    if (kind == "rumor") { return "It wants to guess the Pirate's Haven, and " + you + (rival.isHuman ? " have" : " has") + " an agent on a Rumor it hasn't seen (Sharing Rumors)."; }
     return "It wants its " + preludeResourceNames[value] + " Outrage cleared: Forgiving it gives " + you + " a Favor of its (Reconcile with the Outraged).";
 }
 

@@ -343,6 +343,7 @@ function getBattleTileHtml(label, field, value, aria) {
 }
 
 registerCampaignHook("battleBoxes", () => {
+    showLevyBattleBox();
     const judgeBox = document.getElementById("battleJudgeBox"), bunkerBox = document.getElementById("battleBunkerBox");
     if (judgeBox == null || bunkerBox == null) { return undefined; }
     const extras = getBattleExtras(battle.boardSystem);

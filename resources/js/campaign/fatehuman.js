@@ -7,6 +7,7 @@
 // Each Fate card action: [kind, name, the action it replaces ("prelude" for none), Fate, Acts]
 const fateCardActions = [
     ["seat", "Claim Fief", "tax", 16, [2, 3]],
+    ["levy", "Levy", "tax", 16, [3]],
     ["bunker", "Build a Bunker", "build", 18, [3]],
     ["fragment", "Repair Hammer", "repair", 11, [2]],
     // The Planet Hammer, a Lore card, so in Act III too (campaign/planetbreaker.js)
@@ -35,7 +36,7 @@ const onceATurnFateActions = ["spirits", "bodies"];
 
 function getFateCardActions(player) {
     if (typeof campaign == "undefined" || campaign == null) { return []; }
-    return fateCardActions.filter(([kind, , , fate, acts]) => (kind == "spawn" ? hasSporeShips(player) : onceATurnFateActions.includes(kind) ? hasSongOfTheBanner(player) : ["prepare", "break"].includes(kind) ? hasPlanetHammer(player) || (campaign.act == 2 && hasFate(player, fate)) : hasFate(player, fate)) && acts.includes(campaign.act))
+    return fateCardActions.filter(([kind, , , fate, acts]) => (kind == "spawn" ? hasSporeShips(player) : kind == "seat" ? isClaimsHolder(player) : kind == "levy" ? hasWardensLevy(player) : onceATurnFateActions.includes(kind) ? hasSongOfTheBanner(player) : ["prepare", "break"].includes(kind) ? hasPlanetHammer(player) || (campaign.act == 2 && hasFate(player, fate)) : hasFate(player, fate)) && acts.includes(campaign.act))
         // The Clues need the app to hold the secret planet: a bot to their right
         .filter(([kind]) => kind != "clue" || isClueHolderBot());
 }
@@ -53,6 +54,8 @@ function getFatePlaces(player, kind) {
             return getSystemIds().filter(id => getBuildings(id, n, "city").length > 0 && controls(id) && !seated.has(getCluster(id)))
                 .map(id => place({ kind: "fate:seat", system: id }, "Your city · cluster " + getCluster(id) + " has no Seat"));
         }
+        case "levy":
+            return getLevyChoices(player).map(item => ({ where: { kind: "fate:levy", vassal: item.vassal.number }, label: "1 ship of " + getPlayerTag(item.vassal) + "'s", sub: "Vassal in cluster " + item.fiefs.map(fief => fief.cluster).join(" and ") + " · " + getShipSupply(item.vassal) + " in their supply" }));
         case "bunker":
             if (!canBuildBunker(player)) { return []; }
             return getSystemIds().filter(id => isPlanet(id) && hasLoyalPiece(id, n) && !has(id, ["bunker"])).map(id => place({ kind: "fate:bunker", system: id }, tagPlayerNames(getPiecesText(id))));
@@ -119,7 +122,7 @@ function getHumanFateSectionHtml(player) {
         const free = replaces == "prelude" ? !used.includes(kind) : !once && use.left.some(slot => slot.types.includes(replaces));
         const why = replaces == "prelude" ? (used.includes(kind) ? "Done this turn" : "In your prelude")
             : once ? "Once a turn: used" : (free ? (onceATurnFateActions.includes(kind) ? "Song of the Banner: " + (kind == "spirits" ? "2 resources of a planet with a Banner" : "2 fresh ships at a Banner") : "Instead of " + replacedActionNames[replaces]) : "Your card has no " + humanBoardActionNames[replaces] + " left");
-        const sub = places.length == 0 ? (kind == "anger" ? "No Blight on the board" : once ? why : onceATurnFateActions.includes(kind) ? getSongBlock(player, kind) : kind == "bunker" && !canBuildBunker(player) ? "No agent in your supply to scrap, or no Bunker left" : "Nowhere on the board")
+        const sub = places.length == 0 ? (kind == "anger" ? "No Blight on the board" : once ? why : onceATurnFateActions.includes(kind) ? getSongBlock(player, kind) : kind == "levy" ? "No Vassal with a ship in their supply to add" : kind == "bunker" && !canBuildBunker(player) ? "No agent in your supply to scrap, or no Bunker left" : "Nowhere on the board")
             : kind == "seed" && free ? (player.fateSeedRoll != null ? "Spore Guides: you rolled " + player.fateSeedRoll + ". Choose the system" : "Spore Guides: a damaged Blight in the cluster you roll")
             : kind == "anger" && free ? (player.angerRoll != null ? "Blight Fury: you rolled " + player.angerRoll + ". Choose the cluster" : "Blight Fury: Blight Crises in the cluster you roll") : why;
         const button = "<button type=\"button\" class=\"btn btn-primary btn-sm turnact\" id=\"fateAct_" + kind + "\" onclick=\"openFateAction('" + kind + "')\"" + (free && places.length > 0 ? "" : " disabled") + ">" + name + "</button>";
@@ -145,6 +148,7 @@ function showFateAction(kind) {
     const intro = kind == "teach"
         ? "<p class=\"mb-2\">Attach <b>Faithful card " + getCampaignPlayer(player).faithfulTop + "</b> to a Guild card whose suit matches a planet with your Loyal city. Then the app scraps the bottom non-Event card of the action discard pile.</p><div class=\"turnlabel\">Attach it to</div>"
         : kind == "bunker" ? "<p class=\"mb-2\">Scrap <b>1 agent</b> from your supply" + (getAgentsLeft(player) != null ? " (you have " + getAgentsLeft(player) + ")" : "") + " to build a Bunker. Choose where:</p>"
+        : kind == "levy" ? "<p class=\"mb-2\">Place 1 ship on <b>Warden's Levy</b> from a Vassal's supply, 1 for each Fief where you're their Lord. When you attack, those ships take hits first. Whose?</p>"
         : kind == "spirits" ? "<p class=\"mb-2\">Gain <b>2 resources</b> of a planet with a Banner" + (getEmptySlots(player) < 2 ? " (you have 1 empty slot, so 1)" : "") + ". Which?</p>"
         : kind == "bodies" ? "<p class=\"mb-2\">Place <b>" + Math.min(2, getShipSupply(player)) + " fresh ship" + (getShipSupply(player) == 1 ? "" : "s") + "</b> at a planet with a Banner. Which?</p>"
         : "<p class=\"mb-2\">Choose where:</p>";
@@ -169,6 +173,8 @@ function confirmFateAction(kind, index) {
         if (rivals.length > 1) { showBunkerRivalChoice(player, index, rivals); return; }
         option.where.rival = rivals.length == 1 ? rivals[0].number : null;
     }
+    // Claim Fief: the Court card it's attached to
+    if (kind == "seat" && option.where.attach == null && getClaimTargets().length > 0) { showClaimCardChoice(player, index); return; }
     const spirits = kind == "spirits" ? { resource: getPlanetResource(option.where.system), count: getSpiritsGain(player, option.where.system) } : null;
     if (kind == "teach") { applyTeach(player, option.where.to); }
     else { applyFateBoardStep(player, option.where); }
