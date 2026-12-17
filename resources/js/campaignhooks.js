@@ -47,6 +47,7 @@
 //                                 more for the card secured window
 //   noCityOutrage(attacker, defender, system) battle.js, boardhuman.js (player numbers): true when destroying the
 //                                 city there doesn't Provoke Outrage (Feudal Law's Vassals)
+//   wantsCity(player)             build.js getBuildChoice: why it wants another city, whatever the resource (Imperial Quorum)
 //   declareNote(ambition)         panel.js showDeclareAmbitionModal: a line under an ambition (Imperial Sponsor)
 //   ambitionReturned(ambition, marker) scoring.js, lorehuman.js: a declared ambition's marker was taken back
 //   taxOptions(player, options)   boardhuman.js getHumanTaxOptions: the options a human player has (Tax Collectors)
