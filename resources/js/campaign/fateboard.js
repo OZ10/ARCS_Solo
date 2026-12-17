@@ -157,6 +157,8 @@ function getFateMoveTarget(player) {
     }
     // The Blight Speaker: the Blight its objective counts, or what feeds its Blight Hunger (campaign/blightspeaker.js)
     if (typeof getBlightSpeakerTarget == "function" && campaign != null && campaign.act > 1 && hasFate(player, 13)) { return getBlightSpeakerTarget(player); }
+    // The Steward: Imperial ships to new clusters, or to Outlaws' cities (campaign/steward.js)
+    if (typeof getStewardTarget == "function" && campaign != null && campaign.act > 1 && hasFate(player, 1)) { return getStewardTarget(player); }
     // The Pirate (Act III): a piece in its Haven (campaign/rumors.js)
     if (campaign != null && campaign.act == 3 && hasFate(player, 12)) { return getHavenMove(player); }
     // The Pathfinder (Act III): the Portal, and the way there for its Pilgrims (campaign/pathfinder.js)

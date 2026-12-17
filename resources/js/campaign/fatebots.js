@@ -97,8 +97,10 @@ const fateSetupOutrage = {
 // Advocate is in play; a failed Act II scraps it (courtdeck.js actTwoResolutions)
 // Lords Gain Power (80, the Warden's Act III): campaign/fiefs.js
 // Call for Armistice (25) and Mass Call for Armistice (26), the Founder's: campaign/commonwealth.js
-const laterFateEdicts = { 2: { 2: [25], 4: [45] }, 3: { 2: [26], 4: [45], 14: [60], 15: [34, 35], 16: [80], 17: [65], 18: [85], 19: [70], 24: [15] } };
-const laterFateEdictsVersion = 5;
+// Imperial Quorum (2) and Imperial Sponsor (5), the Steward's: campaign/steward.js. With Imperial Sponsor, Govern
+// with Authority takes the place of Govern the Imperial Reach
+const laterFateEdicts = { 2: { 1: [2], 2: [25], 4: [45] }, 3: { 1: [2, 5], 2: [26], 4: [45], 14: [60], 15: [34, 35], 16: [80], 17: [65], 18: [85], 19: [70], 24: [15] } };
+const laterFateEdictsVersion = 6;
 
 // Fates the bots aren't dealt yet. None since bots negotiate in Summits (the Magnate, negotiation.js)
 const botsNotDealt = [];
@@ -353,7 +355,8 @@ function finishChapterObjectives() {
 // The Edicts the Fates add, after Govern the Imperial Reach, lowest number first
 
 function afterGovern() {
-    const edicts = (campaign.edicts || []).slice().sort((a, b) => a - b);
+    // Imperial Quorum (02) is resolved in place of 03 (endofround.js showGovern)
+    const edicts = (campaign.edicts || []).filter(number => number != quorumEdict).sort((a, b) => a - b);
     roundEvent.fateEdicts = edicts;
     nextFateEdict();
 }
@@ -365,6 +368,7 @@ function nextFateEdict() {
     roundEvent.fateEdict = number;
     setRoundEventStep("fateEdict");
     // Judge Sets Agenda (15) and Captive Release (85): campaign/cfates.js
+    if (number == sponsorEdict) { showImperialSponsor(); return; }
     if (number == 15) { showJudgeSetsAgenda(); return; }
     if (number == 20) { showGainMonopolies(); return; }
     if (number == 85) { showCaptiveRelease(); return; }

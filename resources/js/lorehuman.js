@@ -315,7 +315,7 @@ function undoHumanLoreSpent(player, spent) {
     if (spent.cleared != null) { showOutrageRow(player); }
     if (spent.declared != null) {
         const index = declaredAmbitions.lastIndexOf(spent.declared);
-        if (index >= 0) { declaredAmbitions.splice(index, 1); updateAmbitionsDisplay(); }
+        if (index >= 0) { declaredAmbitions.splice(index, 1); runCampaignHook("ambitionReturned", spent.declared, null); updateAmbitionsDisplay(); }
     }
 }
 

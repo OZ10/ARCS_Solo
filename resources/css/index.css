@@ -15831,3 +15831,15 @@ textarea.form-control-lg {
     display: none !important;
   }
 }/*# sourceMappingURL=index.css.map */
+/* The Steward's windows (campaign/steward.js): one of several, with icons, and the Sponsored token */
+.idealbadge.sponsor { background: #7a3f9c; }
+.stewardpick {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.stewardpick .btn { padding: 6px 4px; }
+.stewardpick .btn small {
+  display: block;
+  font-size: 0.78rem;
+}

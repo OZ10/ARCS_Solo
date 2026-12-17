@@ -31,11 +31,13 @@ const fateSteers = {
         name: "Steward",
         notes: ["<b>Wants to be First Regent</b>: the Imperial Council is worth more to it, and it stays a Regent.",
             "<b>As First Regent</b>, it enforces the Policy whose Demand fills the Imperial Trust (Ensure the Emperor's Tribute).",
-            "It counts the clusters where the Empire controls systems at the end of each chapter (Expand the Empire)."],
+            "<b>As First Regent</b>, it takes Imperial ships to clusters where the Empire controls nothing (Expand the Empire)."],
         plan: { influence: { add: 0.25 } },
         policy: (firstRegent, policy, plan) => {
             const trust = plan.filter(item => item.kind != null && trustResources.includes(item.kind)).length;
-            return trust > 0 ? { value: trust * 0.5, note: "Each resource into the Imperial Trust advances its objective" } : null;
+            // Act II: each counts at the end of every chapter from now. Act III: until there's enough for its grand ambition
+            const worth = campaign.act == 2 ? 1 : getTrustTotal() <= Math.min(roundNumber + 1, chaptersInAct[3]) ? 1.5 : 0.3;
+            return trust > 0 ? { value: trust * worth, note: "Each resource into the Imperial Trust " + (campaign.act == 2 ? "advances its objective" : "counts for its grand ambition") } : null;
         } } },
     // The Founder (Act II): the Commonwealth, and Free cities the Empire doesn't control
     2: { 2: {
@@ -193,7 +195,7 @@ const fateSteers = {
 // Rival does. tieOnly (the Judge) stops adding to an ambition once it's tied for first
 const actThreeSteers = {
     1: { ...fateSteers[1][2],
-        notes: ["<b>Stays a Regent</b>, and battles Outlaws above all, so the Empire can take their cities (Entrench the Empire, 1).",
+        notes: ["<b>Stays a Regent</b>, battles Outlaws above all, and takes Imperial ships to their cities (Entrench the Empire, 1).",
             "<b>Wants to be First Regent</b>, and enforces the Policy that fills the Imperial Trust (2)."],
         target: (player, rival) => isRegent(rival) ? 0 : 1 },
     2: { ...fateSteers[2][2],

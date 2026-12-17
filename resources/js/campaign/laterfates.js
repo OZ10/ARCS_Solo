@@ -32,7 +32,7 @@ const laterFates = {
             // The clusters are counted from the board (campaign/fateboard.js)
             auto: [{ reason: "resources in the Imperial Trust (Ensure the Emperor's Tribute)", amount: () => trustResources.reduce((total, resource) => total + campaign.trust[resource], 0) },
                 { reason: "clusters where the Empire controls systems (Expand the Empire)", amount: player => isFirstRegent(player) ? boardObjectiveCounts.empireClusters() : 0 }] },
-        act3: { setup: "Add Imperial Sponsor (23); put the Sponsored token on the First Regent tile. Scrap Govern the Imperial Reach (03-05) and add Govern with Authority (24-26): the First Regent picks the one on top.",
+        act3: { setup: "Add Imperial Sponsor (23); put the Sponsored token on the First Regent tile. Scrap Govern the Imperial Reach (03-05) and add Govern with Authority (24-26). The First Regent picks the one on top.",
             grand: "Entrench the Empire in the Reach", conditions: ["You're a Regent, and the Empire controls all Outlaw cities or there are no Outlaws.", "You're the First Regent, and the Imperial Trust has more resources than the current chapter."],
             count: player => boardGrandCounts.steward(player) } },
     2: { act2: { start: startByCount(12, 14, 16), setup: "Gain Founder of the Commonwealth (13) and the Commonwealth Ambition marker. Add Commonwealth Ambition (14) and Call for Armistice (15), with 2 Armistices (16-17) under it. Give a Member title (18-21) to each player, you too. Add Commonwealth Membership (22).",

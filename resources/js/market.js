@@ -836,7 +836,7 @@ function secureMarketCard(number, step = null) {
             });
         }
         // A campaign's Conspirator may refill the Court with its own Guild card (campaign/cfates.js)
-        runCampaignHook("afterSecure", player, card);
+        runCampaignHook("afterSecure", player, card, secured);
     });
     secured.stays = courtMarket.some(item => item.number == number);
     SaveAllSettings();

@@ -218,6 +218,8 @@ function runSetupSteps(then, number = null) {
     if (step.kind == "rumors") { showRumorSetupWindow(getPlayer(step.player)); }
     // A human Overlord's Outrage for 2 ships (#292)
     if (step.kind == "portal") { showPortalSetupWindow(getPlayer(step.player)); }
+    // The First Regent's Policy with Govern with Authority (campaign/steward.js)
+    if (step.kind == "authority") { showAuthoritySetup(getPlayer(step.player)); }
     if (step.kind == "overlordOutrage") { showOverlordSetupWindow(getPlayer(step.player)); }
 }
 
@@ -408,6 +410,18 @@ function applyFateSetupsToBoard(act) {
     });
     // The Pathfinder's Clues: who holds the Portal's planet (a bot's is kept secret by the app)
     if (act == 2) { const clues = setUpClues(); if (clues != null) { add(players.find(player => hasFate(player, 9)), clues, "The player to your right", true); } }
+    // The Steward's Act III: the First Regent picks the Govern with Authority card on top
+    const steward = players.find(player => hasFate(player, 1));
+    const chooser = campaign.firstRegent != null ? getPlayer(campaign.firstRegent) : null;
+    if (act == 3 && steward != null && chooser != null) {
+        if (chooser.isHuman) {
+            campaign.setupSteps = (campaign.setupSteps || []).concat({ kind: "authority", player: chooser.number });
+            add(steward, chooser === steward ? "You choose in the next window" : getPlayerTag(chooser) + " chooses in a window after their own setup", "The First Regent picks", true);
+        } else {
+            campaign.policy = chooseAuthorityPolicy(chooser);
+            add(steward, "Player " + chooser.number + ", the First Regent, puts <b>" + policyNames[campaign.policy] + "</b> on top", "The First Regent picks");
+        }
+    }
     const pacifist = players.find(player => hasFate(player, 14));
     if (act == 2 && pacifist != null) {
         // A Witness on each Weapon planet, spyglass side up

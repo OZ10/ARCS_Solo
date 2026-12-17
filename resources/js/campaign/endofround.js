@@ -61,7 +61,7 @@ function resumeRoundEvent() {
         case "crises": startCrises(); return;
         case "edicts": showEdicts(); return;
         case "enforced": showEnforced(); return;
-        case "requisition": showRequisition(getPlayer(campaign.firstRegent)); return;
+        case "requisition": showRequisition(getRequisitioner()); return;
         case "fateEdict":
             roundEvent.fateEdicts = [roundEvent.fateEdict].concat(roundEvent.fateEdicts || []);
             nextFateEdict();
@@ -648,7 +648,7 @@ function getEdictsFactors(player) {
             // The First Regent's gain is a Rival's
             const gain = Math.max(getPolicyValue(firstRegent, campaign.policy).value, 0);
             if (gain > 0) { factors.push({ value: -gain * w.firstRegentGain * getRivalWeight(player, firstRegent), text: "the Edicts would serve Player " + firstRegent.number + ", the First Regent" }); }
-            if (isRegent(player)) {
+            if (isRegent(player) || owesAsOutlaw(player)) {
                 const item = getDemandPlan().find(entry => entry.player === player);
                 if (item != null && item.kind != null) {
                     const need = preludeResources.includes(item.kind) ? getResourceNeed(player, item.kind) : 0;
@@ -659,13 +659,14 @@ function getEdictsFactors(player) {
             }
         }
         // The Imperial Action for the Regents
-        if (isRegent(player)) {
-            if (campaign.policy == "peace" && getCityBonus(player) > 0) { factors.push({ value: getCityBonus(player), text: "Celebrate Regency would give it " + getCityBonus(player) + " Power" }); }
+        const acts = isActionTaken();
+        if (acts && isRegent(player)) {
+            if (campaign.policy == "peace" && getRegencyBonus(player) > 0) { factors.push({ value: getRegencyBonus(player), text: "Celebrate Regency would give it " + getRegencyBonus(player) + " Power" }); }
             if (campaign.policy == "war") { factors.push({ value: w.weapon[getResourceNeed(player, "weapons")], text: "Distribute Arms would give it a Weapon" }); }
         }
-        if (campaign.policy == "peace") {
-            players.filter(other => other !== player && isRegent(other) && other !== firstRegent && getCityBonus(other) > 0)
-                .forEach(other => factors.push({ value: -getCityBonus(other) * getRivalWeight(player, other), text: "Celebrate Regency would give Player " + other.number + " " + getCityBonus(other) + " Power" }));
+        if (acts && campaign.policy == "peace") {
+            players.filter(other => other !== player && isRegent(other) && other !== firstRegent && getRegencyBonus(other) > 0)
+                .forEach(other => factors.push({ value: -getRegencyBonus(other) * getRivalWeight(player, other), text: "Celebrate Regency would give Player " + other.number + " " + getRegencyBonus(other) + " Power" }));
         }
     }
     // Peace Dividends (the Peacekeeper, campaign/peacekeeper.js)
@@ -712,9 +713,9 @@ function showRolledEvent() {
 
 function chooseRequisitionSystem(player) {
     // An Empire-controlled system, one with its pieces first (it Commands the ships there); with
-    // none, one of its starports
+    // none, one of its starports. The Steward's, nearest where it takes them next (steward.js)
     const empire = getSystemIds().filter(isEmpireControlled).sort((a, b) => Number(hasLoyalPiece(b, player.number)) - Number(hasLoyalPiece(a, player.number)));
-    if (empire.length > 0) { return empire[0]; }
+    if (empire.length > 0) { return getStewardRequisition(player, empire) || empire[0]; }
     const port = getBoardBuildings(player.number, "starport")[0];
     return port != null ? port.system : null;
 }
@@ -876,7 +877,13 @@ function getDemandPlan(policy = campaign.policy) {
     // Who pays what. The First Regent takes the kind the payer has most of
     const firstRegent = getPlayer(campaign.firstRegent);
     const demand = policyDemands[policy];
-    return players.filter(player => getCampaignPlayer(player).title == "regent" && (demand.fromSelf || player !== firstRegent)).map(player => {
+    // With Govern with Authority, some Outlaws too (steward.js)
+    return players.filter(player => isRegent(player) ? demand.fromSelf || player !== firstRegent : owesAsOutlaw(player)).map(player => {
+        // War: not Imperial or Regent pieces
+        if (policy == "war") {
+            const piece = getWarPiece(player);
+            return piece != null ? { player: player, ...piece } : { player: player, kind: null, favor: true };
+        }
         // Not Weapons frozen on Arsenal Keepers (cardstores.js)
         const kind = demand.resources.slice().sort((a, b) => getSpendable(player, b) - getSpendable(player, a))[0];
         if (getSpendable(player, kind) > 0) { return { player: player, kind: kind }; }
@@ -887,17 +894,16 @@ function getDemandPlan(policy = campaign.policy) {
 
 function showGovern() {
     const firstRegent = campaign.firstRegent != null ? getPlayer(campaign.firstRegent) : null;
+    if (firstRegent != null && hasQuorum()) { showQuorum(); return; }
     if (firstRegent == null) {
-        showCampaignWindow("Edicts", "<div class=\"turnsection\"><div class=\"turnlabel\">03 &middot; Govern the Imperial Reach</div><p class=\"mb-0\">There's no First Regent, so no one governs.</p></div>"
+        showCampaignWindow("Edicts", "<div class=\"turnsection\"><div class=\"turnlabel\">03 &middot; " + getGovernName() + "</div><p class=\"mb-0\">There's no First Regent, so no one governs.</p></div>"
             + "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" onclick=\"afterGovern()\">Next</button>", null, true);
         return;
     }
-    const demand = policyDemands[campaign.policy];
     const plan = getDemandPlan();
     const describe = item => item.kind != null ? "Player " + item.player.number + " gives 1 " + getDemandWord(item.kind)
         : (item.favor ? "Player " + item.player.number + " has none: the First Regent takes 1 of their agents as a Favor" : "Player " + item.player.number + " (First Regent) has none to add");
-    const intro = "<div class=\"turnsection\"><div class=\"turnlabel\">03 &middot; Govern the Imperial Reach</div>"
-        + "<div class=\"policy\"><b class=\"t\">" + policyNames[campaign.policy] + "</b><br><b>Demand:</b> " + demand.words + ".<br><b>Action:</b> " + policyActions[campaign.policy] + "</div>";
+    const intro = "<div class=\"turnsection\"><div class=\"turnlabel\">03 &middot; " + getGovernName() + "</div>" + getPolicyBox();
     if (!firstRegent.isHuman) {
         // A bot enforces the Policy, unless it would gain little and another would serve it better next time
         const decision = choosePolicyForBot(firstRegent);
@@ -909,13 +915,9 @@ function showGovern() {
             return;
         }
         // What to move on the table, a line each to tick off (the user's mock-up)
-        const step = item => getTickStep(item.kind != null
-            ? getStepLine(getGameIcon(item.kind), getPlayerTag(item.player) + " <b>gives 1 " + getDemandWord(item.kind) + "</b>" + (item.kind == "trophies" || item.kind == "captives" ? " to Player " + firstRegent.number : " to the Imperial Trust"))
-            : item.favor ? getStepLine("<i class=\"bi bi-person-fill\"></i>", getPlayerTag(item.player) + " has none: <b>1 agent</b> to Player " + firstRegent.number + " as a Favor")
-            : getStepLine("<i class=\"bi bi-dash-circle\"></i>", getPlayerTag(item.player) + " (First Regent) has none to add"));
         showCampaignWindow("Edicts", intro + "<p class=\"mt-2 mb-1\">" + getPlayerTag(firstRegent) + " (bot) is First Regent and <b>enforces it</b>. On the table:</p>"
-            + plan.map(step).join("") + "<div class=\"mt-2\">" + reasons + "</div></div>"
-            + getOutlawChoicesHtml(firstRegent, plan)
+            + plan.map(item => getDemandStep(firstRegent, item)).join("") + getActionTicks(firstRegent) + "<div class=\"mt-2\">" + reasons + "</div></div>"
+            + getWarPieceChoicesHtml(plan) + getOutlawChoicesHtml(firstRegent, plan) + getArmsChoicesHtml()
             + "<p class=\"small\">Then any other Edicts in the rules booklet, in number order.</p>"
             + "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" onclick=\"enforcePolicy()\">OK: carry it out</button>", firstRegent, true);
         return;
@@ -923,9 +925,10 @@ function showGovern() {
     // The Peacekeeper's Oath of Peace rules out War (cardstores.js)
     const oath = hasOathOfPeace(firstRegent);
     const others = Object.keys(policyNames).filter(policy => policy != campaign.policy && !(oath && policy == "war"));
+    const asks = getWarPieceChoicesHtml(plan) + getOutlawChoicesHtml(firstRegent, plan) + getArmsChoicesHtml();
     showCampaignWindow("Edicts", intro + "<p class=\"mt-2 mb-1\">Player " + firstRegent.number + " is First Regent: enforce this Policy, or change it (the new one takes effect next time).</p>"
         + "<ul class=\"small mb-2\">" + plan.map(item => "<li>" + describe(item) + "</li>").join("") + "</ul>"
-        + (getOutlawChoicesHtml(firstRegent, plan) != "" ? "</div>" + getOutlawChoicesHtml(firstRegent, plan) + "<div class=\"turnsection\">" : "")
+        + (asks != "" ? "</div>" + asks + "<div class=\"turnsection\">" : "")
         + (oath && campaign.policy == "war" ? "" : "<button type=\"button\" class=\"btn btn-primary w-100 mb-2\" onclick=\"enforcePolicy()\">Enforce " + policyNames[campaign.policy].replace(/^A /, "a ") + "</button>")
         + (oath ? "<p class=\"small mb-2\"><b>Oath of Peace:</b> you can't enforce War, or change to it.</p>" : "")
         + "<div class=\"brseg\">" + others.map(policy => "<button type=\"button\" class=\"btn btn-outline-secondary\" onclick=\"changePolicy('" + policy + "')\">Change<small>to " + capitalise(policy) + "</small></button>").join("") + "</div></div>"
@@ -955,6 +958,11 @@ function getOutlawChoicesHtml(firstRegent, plan) {
     return plan.filter(item => item.favor).map(item => {
         const rival = item.player;
         const words = demandWordsFor(campaign.policy);
+        // Already an Outlaw (Govern with Authority): a Favor, or nothing
+        if (!isRegent(rival)) {
+            return "<div class=\"turnsection\"><div class=\"turnlabel\">Player " + rival.number + " has no " + words + "</div><p class=\"small mb-2\">Take 1 of their agents as a Favor, if they have one left in their supply.</p>"
+                + "<div class=\"brseg\">" + choice(rival.number, "favor", "Has agents", "Take 1 as a Favor", true) + choice(rival.number, "none", "None left", "Nothing", false) + "</div></div>";
+        }
         if (!firstRegent.isHuman) {
             const reason = getOutlawReason(firstRegent, rival);
             if (reason == null) { return ""; }
@@ -967,7 +975,7 @@ function getOutlawChoicesHtml(firstRegent, plan) {
 }
 
 function demandWordsFor(policy) {
-    return policyDemands[policy].resources.map(getDemandWord).join(" or ");
+    return policyDemands[policy].resources.map(getDemandWord).join(", ").replace(/, ([^,]*)$/, " or $1");
 }
 
 function getOutlawChoice(rival) {
@@ -994,7 +1002,6 @@ function getPolicyValue(firstRegent, policy) {
     const w = policyWeights;
     const plan = getDemandPlan(policy);
     const leader = getLeader(firstRegent);
-    const rivals = players.filter(player => player !== firstRegent && isRegent(player));
     const notes = [];
     let value = 0;
     // The Demand
@@ -1020,23 +1027,8 @@ function getPolicyValue(firstRegent, policy) {
         : "the Demand collects " + pieces + " piece" + (pieces == 1 ? "" : "s") + (favors > 0 ? " and " + favors + " Favor" + (favors == 1 ? "" : "s") : "")
             + (own < 0 ? ", 1 of them its own" : "") + (drain > 0 ? ", draining its Rivals" + (plan.some(item => item.player === leader && item.kind != null) ? " and the leader" : "") : ""));
     // The Imperial Action
-    let action = 0;
-    if (policy == "peace") {
-        const mine = getCityBonus(firstRegent), best = Math.max(0, ...rivals.map(getCityBonus));
-        action = mine - best;
-        notes.push(mine == 0 && best == 0 ? "Celebrate Regency gives no one any Power yet (no uncovered city slots with a bonus)"
-            : "Celebrate Regency gives it " + mine + " Power" + (rivals.length > 0 ? ", and its Rival Regents up to " + best : ""));
-    } else if (policy == "war") {
-        const mine = w.weapon[getResourceNeed(firstRegent, "weapons")], best = Math.max(0, ...rivals.map(rival => w.weapon[getResourceNeed(rival, "weapons")]));
-        action = mine - best;
-        notes.push("Distribute Arms gives every Regent a Weapon" + (getResourceNeed(firstRegent, "weapons") == 2 ? ", and it wants one" : ""));
-    } else {
-        // Imperial ships help a Regent most against Outlaws
-        const outlaws = players.some(player => player !== firstRegent && !isRegent(player));
-        action = w.escalation + (outlaws ? w.escalationOutlaw : 0);
-        notes.push("Requisition Ships adds 2 Imperial ships" + (outlaws ? ", which defend it against Outlaws" : ""));
-    }
-    value += action;
+    const action = getActionWorth(firstRegent, policy);
+    if (isActionTaken()) { value += action.value; notes.push(action.note); }
     // What its Fate makes it worth, such as the Steward filling the Imperial Trust (steering.js)
     const fate = getSteerPolicyBonus(firstRegent, policy, plan);
     if (fate != null) { value += fate.value; notes.push(fate.note); }
@@ -1073,29 +1065,26 @@ function choosePolicyForBot(firstRegent) {
 
 function changePolicy(policy) {
     campaign.policy = policy;
-    showMessageToast("Edicts", "Put " + policyNames[policy] + " on top of the Govern the Imperial Reach cards.");
+    showMessageToast("Edicts", "Put " + policyNames[policy] + " on top of the " + getGovernName() + " cards.");
     // Then the Fates' Edicts (fatebots.js)
     afterGovern();
 }
 
-function enforcePolicy() {
-    const firstRegent = getPlayer(campaign.firstRegent);
-    const notes = [];
-    // What to change on the table, a line each to tick, for a human First Regent (#290, mock-up F1)
-    const lines = [];
-    const line = (icon, html) => lines.push(getStepLine(icon, html));
-    const outlaws = players.filter(player => !isRegent(player));
-    getDemandPlan().forEach(item => {
-        if (item.kind == null) {
-            if (item.favor) {
+function collectDemand(firstRegent, plan, notes, line) {
+    // What each player pays, with the choices made in the window
+    const outlaws = players.filter(player => !isRegent(player) && !plan.some(item => item.player === player));
+    plan.forEach(item => {
+        if (item.kind == null || isWarPieceRefused(item)) {
+            if (item.favor || item.ask) {
                 const choice = getOutlawChoice(item.player);
                 if (choice == "outlaw") {
                     applyTitle(item.player.number, "outlaw");
                     notes.push("Player " + item.player.number + " has no agents left: Player " + firstRegent.number + " makes them an Outlaw. Flip their title.");
                     line("<i class=\"bi bi-person-x\"></i>", getPlayerTag(item.player) + " has no agents left: <b>flip their title to Outlaw</b>");
                 } else if (choice == "none") {
-                    notes.push("Player " + item.player.number + " has no agents left to give, and stays a Regent");
-                    line("<i class=\"bi bi-dash-circle\"></i>", getPlayerTag(item.player) + " has no agents left to give, and stays a Regent");
+                    const stays = isRegent(item.player) ? ", and stays a Regent" : "";
+                    notes.push("Player " + item.player.number + " has no agents left to give" + stays);
+                    line("<i class=\"bi bi-dash-circle\"></i>", getPlayerTag(item.player) + " has no agents left to give" + stays);
                 } else {
                     const favors = getCampaignPlayer(firstRegent).favors;
                     favors[item.player.number] = (favors[item.player.number] || 0) + 1;
@@ -1118,45 +1107,21 @@ function enforcePolicy() {
     if (outlaws.length > 0) {
         line("<i class=\"bi bi-dash-circle\"></i>", outlaws.map(getPlayerTag).join(" and ") + (outlaws.length == 1 ? " is an Outlaw: they give" : " are Outlaws: they give") + " nothing");
     }
-    // The Imperial Action
-    const regents = players.filter(player => getCampaignPlayer(player).title == "regent");
-    if (campaign.policy == "peace") {
-        regents.forEach(player => {
-            const bonus = getCityBonus(player);
-            if (bonus > 0) { setPlayerPower(player, player.powerValue + bonus); notes.push("Player " + player.number + " gains " + bonus + " Power"); line(getGameIcon("power"), getPlayerTag(player) + " <b>gains " + bonus + " Power</b>"); }
-        });
-        if (!regents.some(player => getCityBonus(player) > 0)) { line("<i class=\"bi bi-dash-circle\"></i>", "No Regent has an uncovered city slot with a bonus: no Power gained"); }
-    } else if (campaign.policy == "war") {
-        regents.forEach(player => {
-            if (getResourceSupply("weapons") > 0) { adjustCounter(player, "weapons", 1); notes.push("Player " + player.number + " gains 1 Weapon"); line(getGameIcon("weapons"), getPlayerTag(player) + " <b>gains 1 Weapon</b> from the supply"); }
-            else if (campaign.trust.weapons > 0) { campaign.trust.weapons -= 1; adjustCounter(player, "weapons", 1); notes.push("Player " + player.number + " gains 1 Weapon from the Trust"); line(getGameIcon("weapons"), getPlayerTag(player) + " <b>gains 1 Weapon</b> from the Imperial Trust"); }
-            // A bot with no room returns what it needs least (#167)
-            const room = returnOverCapacity(player);
-            if (room != null) { notes.push(room); line("<i class=\"bi bi-arrow-return-left\"></i>", tagPlayerNames(room)); }
-        });
-    } else {
-        // On the app's board (#85 stage 7c): a bot First Regent chooses an Empire system where it has
-        // pieces if it can; a human one chooses in a window (below)
-        if (!firstRegent.isHuman) {
-            const where = chooseRequisitionSystem(firstRegent);
-            // As many as the Empire has left (#303)
-            const count = Math.min(2, getImperialSupply());
-            if (where != null && count > 0) {
-                const imperial = getImperial(where);
-                setImperial(where, imperial.fresh + count, imperial.damaged);
-                notes.push("Player " + firstRegent.number + " places " + count + " fresh Imperial ship" + (count == 1 ? "" : "s") + " at " + getSystemName(where) + (count < 2 ? ", all that's left" : ""));
-                imperialShipsPlaced(count, "Requisition Ships");
-            } else if (count == 0) { notes.push("The Empire has no ships left to place"); }
-        }
-    }
+}
+
+function enforcePolicy() {
+    const firstRegent = getPlayer(campaign.firstRegent);
+    const notes = [];
+    // What to change on the table, a line each to tick, for a human First Regent (#290, mock-up F1)
+    const lines = [];
+    const line = (icon, html) => lines.push(getStepLine(icon, html));
+    collectDemand(firstRegent, getDemandPlan(), notes, line);
+    // The Imperial Action (steward.js)
+    const requisition = takeImperialAction(firstRegent, notes, line);
     players.forEach(showCampaignPanel);
     // A human First Regent: what changed, to do on the table, then where the requisitioned ships go
     // (#290, mock-up F1). A bot's was listed before it enforced
     if (firstRegent.isHuman) {
-        const left = Math.min(2, getImperialSupply());
-        const requisition = campaign.policy == "escalation" && left > 0 && getRequisitionPlaces(firstRegent).length > 0;
-        if (requisition) { line(getGameIcon("imperial"), "<b>" + left + " fresh Imperial ship" + (left == 1 ? "" : "s") + "</b>: you choose where next"); }
-        else if (campaign.policy == "escalation" && left == 0) { line(getGameIcon("imperial"), "The Empire has no ships left to place"); }
         const enforced = { lines: lines, requisition: requisition };
         if (roundEvent != null) { roundEvent.enforced = enforced; }
         showEnforced(enforced);
@@ -1172,13 +1137,18 @@ function showEnforced(enforced) {
     setRoundEventStep("enforced");
     const firstRegent = getPlayer(campaign.firstRegent);
     if (enforced == null) { enforced = roundEvent.enforced; }
-    showCampaignWindow("Edicts", "<div class=\"turnsection\"><div class=\"turnlabel\">03 &middot; Govern the Imperial Reach</div>"
-        + "<div class=\"policy\"><b class=\"t\">" + policyNames[campaign.policy] + "</b><br><b>Demand:</b> " + policyDemands[campaign.policy].words + ".<br><b>Action:</b> " + policyActions[campaign.policy] + "</div>"
-        + "<p class=\"mt-2 mb-1\">" + getPlayerTag(firstRegent) + " enforces it. The app has changed the panels. On the table:</p>"
+    // With Imperial Quorum (steward.js) the Policy may have changed, and others took part
+    showCampaignWindow("Edicts", "<div class=\"turnsection\"><div class=\"turnlabel\">" + (enforced.quorum ? "02 &middot; Imperial Quorum" : "03 &middot; " + getGovernName()) + "</div>" + (enforced.quorum ? "" : getPolicyBox())
+        + "<p class=\"mt-2 mb-1\">" + (enforced.quorum ? "It's carried out." : getPlayerTag(firstRegent) + " enforces it.") + " The app has changed the panels. On the table:</p>"
         + enforced.lines.map(html => getTickStep(html)).join("") + "</div>"
         + "<p class=\"small\">Then any other Edicts in the rules booklet, in number order.</p>"
-        + "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" onclick=\"" + (enforced.requisition ? "showRequisition(getPlayer(campaign.firstRegent))" : "afterGovern()") + "\">"
+        + "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" onclick=\"" + (enforced.requisition ? "showRequisition(getRequisitioner())" : "afterGovern()") + "\">"
         + (enforced.requisition ? "Next: place the Imperial ships" : "Next") + "</button>", firstRegent, true);
+}
+
+function getRequisitioner() {
+    // Who places the Imperial ships: the First Regent, or with Imperial Quorum whoever took the Action
+    return getPlayer(roundEvent != null && roundEvent.enforced != null && roundEvent.enforced.by != null ? roundEvent.enforced.by : campaign.firstRegent);
 }
 
 function getRequisitionPlaces(player) {
@@ -1188,25 +1158,25 @@ function getRequisitionPlaces(player) {
 }
 
 function showRequisition(player) {
-    // Requisition Ships for a human First Regent: where the 2 fresh Imperial ships go (#85 stage 7c)
+    // Requisition Ships for a human player: where the 2 (4 with Authority) fresh Imperial ships go (#85 stage 7c)
     setRoundEventStep("requisition");
     const empire = getSystemIds().some(isEmpireControlled);
     const places = getRequisitionPlaces(player);
     const option = id => "<button type=\"button\" class=\"btn btn-outline-secondary text-start " + getSystemBarClass(id) + "\" id=\"requisition_" + id + "\" onclick=\"placeRequisition('" + id + "')\">" + getSystemName(id)
         + "<small class=\"d-block text-secondary\">" + tagPlayerNames(getPiecesText(id) || "Empty") + "</small></button>";
     // "Edict:" so it's clear what the window is for (the user, #290)
-    const left = Math.min(2, getImperialSupply());
+    const left = Math.min(getRequisitionCount(), getImperialSupply());
     showCampaignWindow("Edict: Requisition Ships", "<p class=\"mb-2\">Place <b>" + left + " fresh Imperial ship" + (left == 1 ? "</b> (the last one)" : "s</b>") + " in " + (empire ? "an Empire-controlled system" : "one of your starports (there are no Empire-controlled systems)") + ". Where do they go?</p>"
         + "<div class=\"d-grid gap-2\">" + places.map(option).join("") + "</div>", player, true);
 }
 
 function placeRequisition(id) {
     const imperial = getImperial(id);
-    const count = Math.min(2, getImperialSupply());
+    const count = Math.min(getRequisitionCount(), getImperialSupply());
     setImperial(id, imperial.fresh + count, imperial.damaged);
     imperialShipsPlaced(count, "Requisition Ships");
     players.forEach(syncPanelFromBoard);
     SaveAllSettings();
-    showMessageToast(policyNames[campaign.policy], "Player " + campaign.firstRegent + " places " + count + " fresh Imperial ship" + (count == 1 ? "" : "s") + " at " + getSystemName(id));
+    showMessageToast(policyNames[campaign.policy], "Player " + getRequisitioner().number + " places " + count + " fresh Imperial ship" + (count == 1 ? "" : "s") + " at " + getSystemName(id));
     afterGovern();
 }

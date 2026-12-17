@@ -81,6 +81,7 @@ registerCampaignHook("turnSections", (player, plan) => {
         if (actions.includes("tax")) { rows.push("<b>Tax:</b> Free cities it controls can be taxed (no Captives)."); }
         if (actions.includes("move")) { rows.push("<b>Move:</b> a Catapult ends in a gate the Empire or a Regent controls."); }
     }
+    if (getSponsorNote() != null) { rows.push(getSponsorNote()); }
     // Its Fate first (fatebots.js), then the Empire
     // Collapsed, its title and the First Regent in the header (#242)
     const chips = [getTitleWord(player), campaign.firstRegent != null ? "First Regent: Player " + campaign.firstRegent : "No First Regent"];
