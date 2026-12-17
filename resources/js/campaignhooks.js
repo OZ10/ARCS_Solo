@@ -13,6 +13,7 @@
 //                                 (Acts end after 3 or 4 chapters, not on Power)
 //   save()                        storage.js SaveAllSettings: save the campaign's own state
 //   load()                        game.js on start: load it again, before the players
+//   preludeSpent(player, resource, count) prelude.js: resources spent in a prelude (or taken back, below 0)
 //   startSetup(carryOn)           game.js setupGame: true means the campaign runs its own setup windows
 //                                 and calls carryOn() (the opening Court) once they're done
 //   markerRound(round)            rules.js getRoundMarkers: which round's ambition markers to use

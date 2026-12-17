@@ -46,7 +46,8 @@ function getAttackSystems(player) {
 
 function hasTargetsIn(id, rival) {
     // Something of this Rival's to battle here: ships, buildings, or their Flagship's Upgrades and Armor
-    return hasShipsOrBuildings(id, rival.number) || isFlagshipTarget(id, rival);
+    // Or a campaign's Banner or Bunker (campaign/hegemon.js)
+    return hasShipsOrBuildings(id, rival.number) || isFlagshipTarget(id, rival) || runCampaignHook("tokenTargets", id, rival) === true;
 }
 
 // The campaign's own targets on the board (#85 stage 7b): the Free States, the Blight and the Empire
@@ -939,6 +940,10 @@ function keepFlagshipBack(player, where) {
     // Its Flagship normally goes with its ships. It stays where it has something to build (or tax from a
     // gate), unless they go to battle or to shelter, or leave it alone where a Rival fleet could come
     if (where == null || where.from == null || where.flagshipMove || where.noFlagship || where.breakGate != null || typeof isFlagshipSettled != "function" || !hasFlagshipAt(where.from, player.number)) { return where; }
+    // A Fate whose Flagship does its work (Banners, Clues, Hammer Fragments): it stays where it can do it
+    // next turn, and doesn't go with a fleet somewhere it can't (v171226.03)
+    const fateMove = campaignMode && typeof getFateMoveTarget == "function" ? getFateMoveTarget(player) : null;
+    if (fateMove != null && ((fateMove.flagship && fateMove.test(where.from) && !fateMove.test(where.to)) || fateMove.flagshipStays == where.from)) { return { ...where, noFlagship: true }; }
     if (["battle", "approach", "shelter"].includes(getMoveKind(where.why)) || !isFlagshipSettled(player)) { return where; }
     const left = getShips(where.from, player.number).fresh - where.count;
     return left > 0 || !(getRivalReach(player)[where.from] > 0) ? { ...where, noFlagship: true } : where;
@@ -1028,6 +1033,43 @@ function getBotMoveText(player, where, to = where.to) {
     const imperial = escort == null ? "" : " and " + (escort.fresh > 0 ? escort.fresh + " fresh" : "") + (escort.fresh > 0 && escort.damaged > 0 ? " and " : "") + (escort.damaged > 0 ? escort.damaged + " damaged" : "")
         + " Imperial ship" + (escort.fresh + escort.damaged == 1 ? "" : "s");
     return "Move " + (flagship ? "its Flagship" + (ships != "" ? " and " : "") : "") + ships + imperial + (blight != "" ? " and " + blight : "") + " " + getSystemName(where.from) + " &rarr; " + getSystemName(to);
+}
+
+function getFlagshipFateMove(player, fateMove, ok, choices = null, done = false) {
+    // Its Flagship, with an escort, to where its Fate wants it (campaign/fateboard.js, #85), or null.
+    // choices: where it can go, if not one normal Move. done: its Fate's prelude step is done where it is
+    const from = typeof getFlagshipSystem == "function" ? getFlagshipSystem(player) : null;
+    // Already where its Fate wants it: the Flagship stays, for its prelude next turn (a Clue, a
+    // Banner), rather than going back and forth between two such planets (the Fate review, 2026-12-11)
+    // Done here once its prelude has spent a Fate step at this planet this turn (a Banner planted, a
+    // Clue uncovered), though the step is only on the board once Completed: then it moves on
+    const doneHere = done || (from != null && getBotPreludeSpent(player).some(offer => offer.where != null && offer.where.system == from && typeof isFateBoardStep == "function" && isFateBoardStep(offer.where)));
+    if (from == null || (!doneHere && fateMove.test(from))) { return null; }
+    const options = (choices || getMoveDestinationsWithImperial(from, player.number)).filter(id => ok(id) && !isFleetReturn(player, from, id));
+    // Of those, where it can also build its best Upgrade or Armor (campaign/flagships.js)
+    const rank = id => { const at = typeof getFlagshipBuildRank == "function" ? getFlagshipBuildRank(player, id) : -1; return at < 0 ? 99 : at; };
+    // The best for its Fate first, when it weighs them up (the Pathfinder's Clues): worth a longer way
+    const worth = id => fateMove.score == null ? 0 : fateMove.score(id);
+    let to = options.filter(id => fateMove.test(id)).sort((a, b) => worth(b) - worth(a) || rank(a) - rank(b))[0], why = fateMove.why;
+    if (to != null && fateMove.score != null) {
+        const far = getSystemIds().filter(id => id != from && fateMove.test(id) && !options.includes(id)).map(id => ({ id: id, value: worth(id) / Math.max(getSystemDistance(from, id), 2) })).sort((a, b) => b.value - a.value)[0];
+        if (far != null && far.value > worth(to)) {
+            const step = options.filter(id => getSystemDistance(id, far.id) < getSystemDistance(from, far.id)).sort((a, b) => getSystemDistance(a, far.id) - getSystemDistance(b, far.id))[0];
+            if (step != null) { to = step; why = fateMove.why + " (on its way there)"; }
+        }
+    }
+    if (to == null && typeof getSystemDistance == "function") {
+        // None in reach: a step towards the nearest, so it isn't stuck where it is
+        const goals = getSystemIds().filter(id => id != from && fateMove.test(id));
+        const distance = id => Math.min(...goals.map(goal => getSystemDistance(id, goal)));
+        const now = goals.length == 0 ? 0 : distance(from);
+        to = options.filter(id => distance(id) < now).sort((a, b) => distance(a) - distance(b))[0] || null;
+        why = fateMove.why + " (on its way there)";
+    }
+    if (to == null) { return null; }
+    // 1 ship with it, or as many as it takes to control the place
+    const escort = fateMove.escort != null ? Math.max(fateMove.escort(to), 1) : 1;
+    return { from: from, to: to, count: Math.min(getShips(from, player.number).fresh, escort), why: why, flagshipMove: true };
 }
 
 function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
@@ -1131,6 +1173,12 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
         if (found != null) { const { held, ...where } = found; return { ...where, why: "to defend its city there from a Rival fleet in reach" }; }
     }
     if (gate != null) { const held = holdGate(); if (held != null) { return held; } }
+    // Its Flagship where its Fate wants it, before its other ships hunt or hide: it's what moves its
+    // objective (Banners, Clues, Hammer Fragments: v171226.03, none planted in an Act II game)
+    if (fateMove != null && fateMove.flagship) {
+        const where = getFlagshipFateMove(player, fateMove, ok);
+        if (where != null) { return where; }
+    }
     // Rivals its Fate hunts first (getPrey): its fleets don't hide from them, only a ship on its own
     const prey = getPrey(player);
     const hunt = prey.length > 0 ? getApproachMove(player, ok, canTake, prey) : null;
@@ -1145,29 +1193,7 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
     const blightMove = runCampaignHook("blightMove", player);
     if (blightMove != null) { return blightMove; }
     // Where its Fate wants it (campaign/fateboard.js, #85): its Flagship with an escort, or ships to the place
-    if (fateMove != null && fateMove.flagship) {
-        const from = typeof getFlagshipSystem == "function" ? getFlagshipSystem(player) : null;
-        // Already where its Fate wants it: the Flagship stays, for its prelude next turn (a Clue, a
-        // Banner), rather than going back and forth between two such planets (the Fate review, 2026-12-11)
-        // Done here once its prelude has spent a Fate step at this planet this turn (a Banner planted, a
-        // Clue uncovered), though the step is only on the board once Completed: then it moves on
-        const doneHere = from != null && getBotPreludeSpent(player).some(offer => offer.where != null && offer.where.system == from && typeof isFateBoardStep == "function" && isFateBoardStep(offer.where));
-        if (from != null && (doneHere || !fateMove.test(from))) {
-            const options = getMoveDestinationsWithImperial(from, player.number).filter(id => ok(id) && !isFleetReturn(player, from, id));
-            // Of those, where it can also build its best Upgrade or Armor (campaign/flagships.js)
-            const rank = id => { const at = typeof getFlagshipBuildRank == "function" ? getFlagshipBuildRank(player, id) : -1; return at < 0 ? 99 : at; };
-            let to = options.filter(id => fateMove.test(id)).sort((a, b) => rank(a) - rank(b))[0], why = fateMove.why;
-            if (to == null && typeof getSystemDistance == "function") {
-                // None in reach: a step towards the nearest, so it isn't stuck where it is
-                const goals = getSystemIds().filter(id => id != from && fateMove.test(id));
-                const distance = id => Math.min(...goals.map(goal => getSystemDistance(id, goal)));
-                const now = goals.length == 0 ? 0 : distance(from);
-                to = options.filter(id => distance(id) < now).sort((a, b) => distance(a) - distance(b))[0] || null;
-                why = fateMove.why + " (on its way there)";
-            }
-            if (to != null) { return { from: from, to: to, count: Math.min(getShips(from, player.number).fresh, 1), why: why, flagshipMove: true }; }
-        }
-    } else if (fateMove != null && fateMove.from != null) {
+    if (fateMove != null && fateMove.from != null) {
         // From where its Fate's token is, such as a Witness
         const to = getMoveDestinationsWithImperial(fateMove.from, player.number).find(id => ok(id) && fateMove.test(id) && !isFleetReturn(player, fateMove.from, id));
         // The Gate Wraith collapses the gate it Catapults into, with all its fresh ships there (campaign/gatewraith.js)
@@ -1181,7 +1207,7 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
         // To take control of a place: enough ships, from further away too (campaign/fateboard.js)
         const where = getFateControlMove(player, fateMove, ok, canTake);
         if (where != null) { return where; }
-    } else if (fateMove != null) {
+    } else if (fateMove != null && !fateMove.flagship) {
         for (const to of getSystemIds().filter(id => ok(id) && fateMove.test(id) && getMoveSources(player, id).length > 0)) {
             const found = move(to, 2, null, "fate");
             if (found == null || found.count == 0) { continue; }
@@ -1489,6 +1515,7 @@ function applyBoardStep(player, where) {
         // A Regent's Imperial ship (campaign rulebook p.10)
         if (where.imperial === true) { repairImperial(where.system); }
         else if (where.blight === true) { repairBlight(where.system); }
+        else if (where.token != null) { runCampaignHook("repairToken", where.system, player.number, where.token, false); }
         // Its Flagship's Upgrade or Armor, or a Free building it controls (campaign rulebook pp.15, 22)
         else if (where.flagshipSlot != null) { const piece = player.flagship != null ? player.flagship.slots[where.flagshipSlot][where.flagshipPart] : null; if (piece != null) { piece.damaged = false; } }
         else if (where.freeBuilding != null) { repairFreeBuilding(where.system, where.freeBuilding); }
@@ -1508,8 +1535,8 @@ function getDamagedPieceCount(player) {
             // Its Flagship's damaged pieces, and damaged Free buildings it controls
             + (typeof hasFlagship == "function" && hasFlagship(player) ? getFlagshipDamagedPieces(player).length : 0)
             + getFreeRepairOptions(player.number).reduce((total, item) => total + getBuildings(item.system, freeOwner, item.kind).filter(building => building.damaged).length, 0)
-            // Blight it wants fresh (campaign/blightcards.js)
-            + (runCampaignHook("blightToRepair", player) || []).length;
+            // Blight it wants fresh (campaign/blightcards.js), and its Banners and Bunkers (campaign/hegemon.js)
+            + (runCampaignHook("blightToRepair", player) || []).length + (runCampaignHook("tokensToRepair", player) || []).length;
     });
 }
 
@@ -1523,6 +1550,9 @@ function getDamagedPiece(player) {
     if (ship != null) { return { system: ship, kind: "repair", piece: "a damaged ship" }; }
     const building = getBoardBuildings(player.number).find(item => item.damaged);
     if (building != null) { return { system: building.system, kind: "repair", building: building.kind, piece: "its damaged " + building.kind }; }
+    // Its Banner or Bunker: the Intermission destroys a damaged one (campaign/hegemon.js)
+    const token = (runCampaignHook("tokensToRepair", player) || [])[0];
+    if (token != null) { return { system: token.system, kind: "repair", token: token.token, piece: "its damaged " + (token.token == "banner" ? "Banner" : "Bunker") }; }
     // Its Flagship's Upgrade or Armor (its dice, slots and benefits), then a Free building it controls
     const flagshipPiece = typeof hasFlagship == "function" && hasFlagship(player) ? getFlagshipDamagedPieces(player)[0] : null;
     if (flagshipPiece != null) { return { system: getFlagshipSystem(player), kind: "repair", flagshipSlot: flagshipPiece.slot, flagshipPart: flagshipPiece.part, piece: "its Flagship's " + flagshipPiece.name + " " + (flagshipPiece.part == "armor" ? "Armor" : "Upgrade") }; }

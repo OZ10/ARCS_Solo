@@ -183,6 +183,8 @@ function applyIntermissionToBoard() {
             system.buildings.forEach(building => { changes.push((building.owner == freeOwner ? "a Free " : "Player " + building.owner + "'s ") + building.kind + " destroyed by the Blight"); step.changes.push({ kind: "building", owner: building.owner, building: building.kind, blight: true }); });
             system.buildings = [];
         }
+        // A campaign's Banners and Bunkers are buildings too (campaign/hegemon.js)
+        (runCampaignHook("intermissionTokens", id, anyShips) || []).forEach(gone => { changes.push("Player " + gone.owner + "'s " + (gone.damaged ? "damaged " : "") + gone.building + " destroyed" + (gone.blight ? " by the Blight" : "")); step.changes.push({ kind: "building", ...gone }); });
         if (changes.length > 0) { lines.push(getSystemName(id) + ": " + changes.join(", ")); lastIntermissionSteps.push(step); }
     });
     // Damaged Upgrades and Armor on Flagships (campaign/flagships.js)
@@ -608,7 +610,9 @@ function getMoveDestinations(from, playerNumber, movingFresh = null, once = fals
 function getMoveDestinationsOnce(from, playerNumber, movingFresh = null, withImperial = false) {
     // Every system its ships at from could reach with one Move action. movingFresh: how many fresh
     // ships are moving (all of them at from if not given). withImperial: Imperial ships go too (#238)
-    const adjacent = getAdjacent(from);
+    // A campaign's Song of the Banner: between planets with Banners as if adjacent (campaign/hegemon.js)
+    const linked = runCampaignHook("movesAsAdjacent", from, playerNumber) || [];
+    const adjacent = linked.length > 0 ? [...new Set(getAdjacent(from).concat(linked))] : getAdjacent(from);
     if (!canCatapultFrom(from, playerNumber)) { return adjacent; }
     const moving = movingFresh != null ? movingFresh : getShips(from, playerNumber).fresh;
     const reached = new Set();
@@ -623,6 +627,7 @@ function getMoveDestinationsOnce(from, playerNumber, movingFresh = null, withImp
             if (isGate(next) && !isCatapultStop(next, playerNumber, withImperial)) { queue.push(next); }
         });
     }
+    linked.forEach(id => reached.add(id));
     return [...reached];
 }
 

@@ -416,7 +416,7 @@ function confirmScoring() {
             const input = document.getElementById(resource + "Value_" + player.number);
             if (input != null) { input.value = kept[player.number]; }
         });
-        returned.push("All " + resource + " returned" + players.filter(player => kept[player.number] > 0).map(player => ", except Player " + player.number + " keeps " + kept[player.number] + " (Vow of Survival)").join(""));
+        returned.push("All " + resource + " returned" + players.filter(player => kept[player.number] > 0).map(player => ", except Player " + player.number + " keeps " + kept[player.number] + " (" + (runCampaignHook("keptOnReturnBy", player) || "Vow of Survival") + ")").join(""));
         // Agents held as Captives or Trophies go back to their owners (#123)
         // (counted on their owners). Any kept stay held: the app doesn't know whose, so it takes them from the owners in turn
         let stillHeld = Object.values(kept).reduce((total, count) => total + count, 0);
