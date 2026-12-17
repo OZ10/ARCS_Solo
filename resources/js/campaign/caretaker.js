@@ -55,6 +55,29 @@ function noteLoreSecured(player, count) {
     if (count > 0 && campaign != null && campaign.act == 2 && hasFate(player, caretakerFate)) { advanceObjective(player, count * 2, "Secured " + (count == 1 ? "a Lore card" : count + " Lore cards") + " (Collect the Galaxy's Knowledge)"); }
 }
 
+// How much a bot Caretaker wants to Secure and Influence in Act II, from the Court (steering.js). Influence is the
+// last thing a bot does with a card (rules.js actionPriority), so without this it comes too late to win Lore
+
+const lorePlanWeights = { secure: 0.5, secureLore: 1.5, influence: 0.25, influenceLore: 0.75 };
+
+function bringsLore(entry) {
+    // Lore itself, or attached to it
+    return isLoreCourtNumber(entry.number) || (entry.attached || []).some(isLoreCourtNumber);
+}
+
+function getLorePlan(player) {
+    const w = lorePlanWeights;
+    if (!isMarketKnown()) { return { secure: { add: w.secure } }; }
+    const securable = getCardsToSecure(player);
+    const librarians = (player.guildCards || []).includes(librariansNumber) && getLoreDeck().length > 0;
+    const plan = { secure: { add: securable.length > 0 && (librarians || securable.some(entry => bringsLore(entry))) ? w.secureLore : w.secure, reason: "for Lore" } };
+    // Lore it isn't ahead for yet, or nothing it could secure
+    const behind = courtMarket.some(entry => bringsLore(entry) && !securable.includes(entry) && !isMarketCardClosed(entry));
+    if (behind) { plan.influence = { add: w.influenceLore, reason: "to be ahead on a Lore card" }; }
+    else if (securable.length == 0 && librarians) { plan.influence = { add: w.influence, reason: "to have a card to secure, which brings Lore" }; }
+    return plan;
+}
+
 // When a bot spends a Golem (fatebots.js getGolemPreludeOffers)
 
 function getCaretakerSpendReason(player, golem, plan, receiver, passed, spending) {

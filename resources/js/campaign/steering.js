@@ -79,8 +79,9 @@ const fateSteers = {
     5: { 2: {
         name: "Caretaker",
         notes: ["<b>Wants lore cards</b> in the Court: each one it secures advances its objective 2 (Collect the Galaxy's Knowledge).",
-            "<b>Secures more</b>, and asks Rivals for lore cards in Summits."],
-        plan: { secure: { add: 0.5 } },
+            "<b>Influences and Secures more</b>: with Librarians, each card it secures brings a Lore card to the Court. It asks Rivals for lore cards in Summits."],
+        // What the Court needs of it now (campaign/caretaker.js)
+        plan: player => getLorePlan(player),
         table: "<b>Lore cards in the Court:</b> if one is in reach, it secures that before other cards. <b>Librarians:</b> after it secures a card, it always attaches a lore card to the card that refills the Court. <b>Knowledge Set Free:</b> Transfer Lore and Transfer Golem in Summit deals; it asks Rivals for their lore. <span class=\"text-secondary\">The app carries out both.</span>" } },
     // The Partisan (Act II): the initiative
     6: { 2: {
