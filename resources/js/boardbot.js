@@ -327,6 +327,8 @@ function getBattleOdds(player, rival, id, extra = 0) {
         else if (canCommandEmpire(player.number) && isOutlawNumber(rival.number)) { odds.mine += hasImperialOfficers(player.number) ? getOfficersImperial(player, id) : Math.min(imperial.fresh, odds.mine); }
     }
     odds.player = player;
+    odds.rival = rival;
+    odds.system = id;
     return odds;
 }
 
@@ -396,9 +398,26 @@ function canRaidSomewhere(player, rival) {
         && (getShips(id, player.number).fresh > 0 || getFlagshipDiceAt(player, id) > 0 || getOfficersImperial(player, id, true) > 0 || getMoveSources(player, id).length > 0));
 }
 
+function getRaidSiteWorth(player, rival, id) {
+    // How good a place this is for a Fate that raids (the Pirate): best at a starport or their Flagship, then
+    // ships out in the open. A city on its own hardly: raid dice there risk destroying it
+    if (runCampaignHook("raidFleet", player) == null || rival == null || !canRaidIn(id, rival, player)) { return 0; }
+    const buildings = getBuildings(id, rival.number);
+    if (buildings.some(building => building.kind == "starport") || (typeof hasFlagshipAt == "function" && hasFlagshipAt(id, rival.number))) { return raidSystemBonus; }
+    return buildings.length == 0 ? raidSystemBonus / 2 : 0.5;
+}
+
+function getBestPrey(player, prey) {
+    // For a Fate that raids, only the Rivals worth at least half as much to it as the best: a lone ship next
+    // to a poor one doesn't keep its fleet from travelling to a rich one
+    if (runCampaignHook("raidFleet", player) == null) { return prey; }
+    const worth = item => runCampaignHook("huntWorth", player, item.rival) || 0, best = Math.max(0, ...prey.map(worth));
+    return prey.filter(item => worth(item) * 2 >= best);
+}
+
 function wantsToRaid(player, rival) {
     // They hold what it's chasing
-    return preludeResources.some(resource => getResourceNeed(player, resource) == 2 && rival[resource + "Value"] + getStealableIconCount(rival, resource) > 0);
+    return preludeResources.some(resource => getRaidNeed(player, rival, resource).need == 2 && rival[resource + "Value"] + getStealableIconCount(rival, resource) > 0);
 }
 
 function isFavourableBattle(odds) {
@@ -514,6 +533,28 @@ function getPrey(player) {
 function canBattlePrey(player) {
     // One of them it could battle this turn at good odds
     return getPrey(player).some(item => hasFavourableBattle(player, item.rival));
+}
+
+function getGatherMove(player, ok, canTake, prey) {
+    // A Fate that raids in strength (the Pirate): its other groups of ships, up to 3 Moves away, to its
+    // biggest, until that has enough to raid with. null once it has, or with nothing to bring
+    const wanted = runCampaignHook("raidFleet", player);
+    if (wanted == null || prey.length == 0) { return null; }
+    const n = player.number;
+    const strength = id => getShips(id, n).fresh + getFlagshipDiceAt(player, id);
+    const places = getSystemIds().filter(id => prey.some(item => hasTargetsIn(id, item.rival) && canBattleIn(id, n, item.rival.number)));
+    if (places.length == 0) { return null; }
+    const far = id => Math.min(...places.map(place => getSystemDistance(id, place)));
+    const main = getSystemsWithShips(n).filter(id => getShips(id, n).fresh > 0 && !isSettledSpot(player, id)).sort((a, b) => strength(b) - strength(a) || far(a) - far(b))[0];
+    if (main == null || strength(main) >= wanted) { return null; }
+    // Where they're already with a Rival they could rob, they do
+    if (prey.some(item => canFightNow(player, item.rival))) { return null; }
+    const count = from => from == main ? 0 : Math.min(canTake(from), getShips(from, n).fresh - getHeldFresh(player, from, "hunt", null));
+    const route = getFleetRoutes(player, 3, count, id => id == main, ok)
+        .filter(item => !isFleetReturn(player, item.from, item.path[1]) && !isJourneyMade(item.from, item.path[1]) && getUncoveredWorth(player, item.from, item.path[1], item.count) == 0)
+        .sort((a, b) => a.moves - b.moves || b.count - a.count)[0];
+    return route == null ? null : { from: route.from, to: route.path[1], count: route.count, hunt: true,
+        why: "to gather its fleet at " + getSystemName(main) + ", to raid with more ships" };
 }
 
 function getJoinFleetMove(player, ok, canTake, prey) {
@@ -913,13 +954,13 @@ function getBattleSystem(player, targetNumber) {
     // All its ships roll dice, damaged ones too (rulebook p.14); all of theirs damaged is a good edge (#198)
     // Raiding what it's chasing: where raid dice work, with a building of theirs (#228)
     const rival = getPlayer(targetNumber);
-    const raid = rival != null && wantsToRaid(player, rival);
+    const raid = rival != null && wantsToRaid(player, rival), raider = rival != null && runCampaignHook("raidFleet", player) != null;
     // Imperial Officers: with the Imperial ships there too, even alone (#296)
     const imperial = id => rival != null && isOutlawNumber(targetNumber) ? getOfficersImperial(player, id) : 0;
     const edge = id => getShips(id, player.number).fresh + getShips(id, player.number).damaged + getFlagshipDiceAt(player, id) - getFlagshipInterceptsAt(rival, id) + imperial(id) - getShips(id, targetNumber).fresh - getShips(id, targetNumber).damaged
         + (getShips(id, targetNumber).fresh == 0 && getShips(id, targetNumber).damaged > 0 ? 2 : 0)
         + ((getBuildings(id, targetNumber).length > 0 || isFlagshipTarget(id, rival)) && getShips(id, targetNumber).fresh + getShips(id, targetNumber).damaged == 0 ? exposedBuildingBonus : 0)
-        + (raid && canRaidIn(id, rival) ? raidSystemBonus : 0);
+        + (raider ? getRaidSiteWorth(player, rival, id) : raid && canRaidIn(id, rival, player) ? raidSystemBonus : 0);
     if (rival == null) { return null; }
     return getSystemIds().filter(id => (getShips(id, player.number).fresh > 0 || getFlagshipDiceAt(player, id) > 0 || imperial(id) > 0) && hasTargetsIn(id, rival)
         && canBattleIn(id, player.number, targetNumber))
@@ -1081,13 +1122,19 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
         // To the battle target's pieces, with its biggest fleet that can get there, unless it's
         // already with them
         const theirs = id => typeof battleTarget == "number" && hasTargetsIn(id, getPlayer(battleTarget));
-        if (getBattleSystem(player, battleTarget) == null) {
+        // Ships of its there already, but too few to battle well: a Fate that raids brings its fleet in first
+        const raider = typeof battleTarget == "number" && runCampaignHook("raidFleet", player) != null ? getPlayer(battleTarget) : null;
+        const there = getBattleSystem(player, battleTarget);
+        const tooFew = raider != null && there != null && !isFavourableBattle(getBattleOdds(player, raider, there));
+        const goodFor = option => raider == null || (canBattleIn(option.to, player.number, raider.number) && isFavourableBattle(getBattleOdds(player, raider, option.to, option.count + getFlagshipDiceAt(player, option.from))));
+        const loot = option => raider == null ? 0 : getRaidSiteWorth(player, raider, option.to) - getShips(option.to, raider.number).fresh;
+        if (there == null || tooFew) {
             // Not ships held where they are for a reason (#287): a battle outranks most
             const options = getSystemsWithShips(player.number).filter(from => getMovableFresh(player, from) > 0 && !isSettledSpot(player, from))
                 .flatMap(from => getMoveDestinationsWithImperial(from, player.number).filter(id => theirs(id) && ok(id))
                     .map(to => ({ from: from, to: to, count: Math.max(Math.min(getMovableFresh(player, from), getShips(from, player.number).fresh - getHeldFresh(player, from, "battle", to)), 0) })))
-                .filter(option => option.count > 0)
-                .sort((a, b) => b.count - a.count);
+                .filter(option => option.count > 0 && goodFor(option))
+                .sort((a, b) => (b.count + loot(b)) - (a.count + loot(a)));
             if (options.length > 0) { return { ...options[0], why: "to battle" }; }
             // Further away: the first of the Moves there
             const route = typeof battleTarget == "number" ? getBattleRoute(player, getPlayer(battleTarget), Math.max(getMovesBeforeBattle(player), 2), ok) : null;
@@ -1180,7 +1227,9 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
         if (where != null) { return where; }
     }
     // Rivals its Fate hunts first (getPrey): its fleets don't hide from them, only a ship on its own
-    const prey = getPrey(player);
+    const prey = getBestPrey(player, getPrey(player));
+    const gather = getGatherMove(player, ok, canTake, prey);
+    if (gather != null) { return gather; }
     const hunt = prey.length > 0 ? getApproachMove(player, ok, canTake, prey) : null;
     if (hunt != null) { return hunt; }
     // Those on their own join its fleet, to battle together later, rather than hide
@@ -2289,7 +2338,9 @@ function getShipSupply(player) {
     // And any its campaign Fate scrapped (campaign/fateboard.js)
     // And any on The Dead Live, till they come back on the Twisted Passage (campaign/gatewraith.js)
     const dead = typeof getDeadLiveShips == "function" ? getDeadLiveShips(player.number) : 0;
-    return Math.max(shipsPerPlayer - getLeaderScrappedShips(player) - (player.scrappedShips || 0) - getBoardShips(player.number) - (player.shipsTrophy || 0) - dead, 0);
+    return Math.max(shipsPerPlayer - getLeaderScrappedShips(player) - (player.scrappedShips || 0) - getBoardShips(player.number) - (player.shipsTrophy || 0) - dead
+        // And any on the Warden's Levy (campaign/warden.js)
+        - (runCampaignHook("shipsAway", player) || 0), 0);
 }
 
 // Each player has 5 starports (rulebook p.3): on the map, on its Flagship, or held as Rivals' Trophies,

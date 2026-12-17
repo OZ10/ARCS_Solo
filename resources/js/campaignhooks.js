@@ -42,7 +42,15 @@
 //   discardPays(player)           prelude.js getPreludeOffers: true means a bot uses any Guild card Prelude that
 //                                 discards itself, for its Fate (the Advocate)
 //   guildPreludeUndone(player, number) prelude.js undoPrelude: a human player took one back
+//   stoleInBattle(attacker, defender, count) battle.js applyBattleResults: it stole this many things. A line to show, or undefined
 //   afterSecure(player, card)     market.js secureMarketCard: after a card is secured (the Conspirator)
+//   noCityOutrage(attacker, defender, system) battle.js, boardhuman.js (player numbers): true when destroying the
+//                                 city there doesn't Provoke Outrage (Feudal Law's Vassals)
+//   takeAttached(player, entry)   market.js takeAttachedCards: a campaign card attached that isn't kept with the
+//                                 Guild cards: its name in a list, once carried out (Claims of Nobility)
+//   attachedValue(player, number) market.js getAttachedValue: more that an attached card is worth to a bot
+//   shipsAway(player)             boardbot.js getShipSupply: ships off the map that aren't in its supply
+//   raidFleet(player)             boardbot.js: the dice a bot gathers before it goes raiding, for a Fate that raids
 //   attachedStays(player, entry, number) market.js takeAttachedCards: true if an attached card stays
 //                                 in the Court and the campaign carries it out (Passage Storms)
 //

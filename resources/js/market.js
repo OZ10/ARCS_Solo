@@ -76,7 +76,7 @@ function getMarketCardValue(player, entry) {
     }
     // In a campaign, what the Imperial Council is worth to it (campaignhooks.js)
     return value + rivalAgents * (chasingTyrant ? marketValues.captiveTyrant : marketValues.captive) + (runCampaignHook("marketValue", player, entry) || 0)
-        + getAttachedValue(player, entry);
+        + getAttachedValue(player, entry) + (runCampaignHook("attachedValue", player, entry.number) || 0);
 }
 
 // What a Guild card's ability is worth to a bot (#200 phase 4)
@@ -94,7 +94,7 @@ function getCardAbilityValue(card) {
 function getAttachedValue(player, entry) {
     // Guild cards attached to it (Guild Investigators' Recover, #176) come with it when it's secured
     // A campaign's lore card attached by Librarians, worth what a Lore card in the Court is (campaign/courtcards.js)
-    return (entry.attached || []).map(getCourtCard).filter(card => card != null).reduce((total, card) => total + marketValues.base
+    return (entry.attached || []).map(getCourtCard).filter(card => card != null).reduce((total, card) => total + marketValues.base + (runCampaignHook("attachedValue", player, card.number) || 0)
         + (card.type == "lore" ? (typeof getLoreCourtValue == "function" ? getLoreCourtValue(player) : 0) : card.resource == "weapons" ? (declaredAmbitions.includes("warlord") && isChasingAmbition(player, "warlord") ? marketValues.perNeed * 2 : 0)
             : card.resource == null ? 0 : marketValues.perNeed * getResourceNeed(player, card.resource)), 0);
 }
@@ -103,6 +103,7 @@ function takeAttachedCards(player, entry) {
     // The Guild cards attached to a card it secured or ransacked go to its Guild row (#176)
     // In a campaign, the Believer's Faithful action cards (Teach) go into its hand instead
     // A campaign card that stays in the Court when its card is taken (Passage Storms, campaign/gatewraith.js)
+    const special = runCampaignHook("takeAttached", player, entry) || [];
     const attached = (entry.attached || []).filter(number => getCourtCard(number) != null && runCampaignHook("attachedStays", player, entry, number) !== true);
     // A campaign's lore cards attached by Librarians are kept as Lore (campaign/fatedeals.js)
     const isLore = number => getCourtCard(number).type == "lore";
@@ -116,7 +117,7 @@ function takeAttachedCards(player, entry) {
         if (typeof addFaithfulToDeck == "function") { addFaithfulToDeck(faithful); }
     });
     if (attached.length > 0) { showGuildCardsRow(player); }
-    return attached.map(number => getCourtCard(number).name + (getCourtCard(number).faithful != null ? " (into " + (player.isHuman ? "your" : "its") + " hand)" : ""));
+    return attached.map(number => getCourtCard(number).name + (getCourtCard(number).faithful != null ? " (into " + (player.isHuman ? "your" : "its") + " hand)" : "")).concat(special);
 }
 
 function getMarketReason(player, entry) {
@@ -752,7 +753,8 @@ function ransackMarketCard(player, number) {
         showGuildCardsRow(player);
     }
     // A Lore card in a campaign's Court is kept as Lore (campaign/courtcards.js)
-    if (card.type == "lore") {
+    // (Claims of Nobility has no Lore number: campaign/warden.js)
+    if (card.type == "lore" && card.lore != null) {
         player.lore = (player.lore || []).concat(card.lore);
         showGuildCardsRow(player);
     }

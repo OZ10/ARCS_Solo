@@ -19,7 +19,9 @@ let battle = { attacker: null, defender: null, ships: 1, attackerDamaged: 0, fre
 // In a campaign, Imperial ships attacking or defending with a Regent are counted apart (#238)
 // A campaign's Judge's ships attacking with the Judge's Chosen, and hits on a defending Bunker (campaign/cfates.js)
 const battleCounts = ["ships", "attackerDamaged", "fresh", "damaged", "freshBuildings", "damagedBuildings", "impAttFresh", "impAttDamaged", "impDefFresh", "impDefDamaged",
-    "judgeFresh", "judgeDamaged", "bunkerHits"];
+    "judgeFresh", "judgeDamaged", "bunkerHits",
+    // Ships on the Warden's Levy, which take the attacker's hits first (campaign/warden.js)
+    "levyFresh", "levyDamaged"];
 
 function getImperialSides() {
     // Which side Imperial ships in the battle system join: a Regent attacker may add them, and a
@@ -157,7 +159,9 @@ function getBuildingValue(attacker, defender, type) {
 
         // A gate city: Outrage of every city type in its cluster (Gate Stations)
         const resources = type == "gate" ? (battle.boardSystem != null ? getGateCityTypes(battle.boardSystem) : []) : [type.split(":").pop()];
+        const noOutrage = runCampaignHook("noCityOutrage", attacker.number, defender.number, battle.boardSystem) === true;
         resources.forEach(resource => {
+            if (noOutrage) { return; }
             const need = getOutrageNeed(attacker, resource);
             const cards = getPlayerGuildCards(attacker).filter(card => card.resource == resource);
             cost += attacker[resource + "Value"] * weights.resourceLost[need]
@@ -452,6 +456,7 @@ function getImperialHitAdvice() {
     if ((battle.impDefFresh || 0) + (battle.impDefDamaged || 0) > 0 && battle.defender != null && typeof battle.defender.number == "number") {
         lines.push("Hit Player " + battle.defender.number + "'s own ships before the Imperial ships with them: Trophies count the same, and it weakens its Rival.");
     }
+    if ((battle.levyFresh || 0) + (battle.levyDamaged || 0) > 0) { lines.push("Hits it takes must go to the ships on Warden's Levy first."); }
     if (getImperialAttacking() > 0) { lines.push("Hits it takes go to the Imperial ships with it first, to save its own ships."); }
     return lines.join(" ");
 }
@@ -557,7 +562,7 @@ function battleStep(field, change) {
     // Imperial ships attacking can be the only ships (Imperial Officers, #238)
     const minimum = (field == "ships" && battle.start == null && !(battle.attackerDamaged > 0) && getImperialAttacking() == 0 && getFlagshipDice() == 0) ? 1 : 0;
     // Each fresh count and its damaged one (#195)
-    const pairs = { ships: "attackerDamaged", fresh: "damaged", freshBuildings: "damagedBuildings", impAttFresh: "impAttDamaged", impDefFresh: "impDefDamaged", judgeFresh: "judgeDamaged" };
+    const pairs = { ships: "attackerDamaged", fresh: "damaged", freshBuildings: "damagedBuildings", impAttFresh: "impAttDamaged", impDefFresh: "impDefDamaged", judgeFresh: "judgeDamaged", levyFresh: "levyDamaged" };
     const damagedOf = pairs[field];
     const freshOf = Object.keys(pairs).find(key => pairs[key] == field);
     // Once the battle has started, a fresh ship or building lost is damaged, and a damaged one lost is destroyed
@@ -600,6 +605,7 @@ function getBattleCaps() {
         // The Judge's ships there, with the Judge's Chosen (campaign/cfates.js)
         const extras = runCampaignHook("battleExtras", system) || {};
         battle.capsAt.judgeFresh = extras.judge != null ? extras.judge.fresh + extras.judge.damaged : 0;
+        battle.capsAt.levyFresh = (battle.levyFresh || 0) + (battle.levyDamaged || 0);
     }
     return battle.capsAt;
 }
@@ -1284,6 +1290,10 @@ function showBattleResults() {
         const canRansack = canRansackAgainst(battle.defender);
         html += "<div id=\"battleCityEffects\"><div class=\"alert alert-warning py-2 px-3 mt-2 mb-0 small\"><b>Destroying a city:</b> " + attacker + " Provokes Outrage of that resource, discarding its resources and Guild cards of that type"
             + (canRansack ? ", and Ransacks the Court.</div>" : ". " + defender + " is the Elder, so there's no Ransack (Beloved).</div>");
+        if (runCampaignHook("noCityOutrage", battle.attacker.number, battle.defender.number, battle.boardSystem) === true) {
+            html = html.replace(attacker + " Provokes Outrage of that resource, discarding its resources and Guild cards of that type" + (canRansack ? ", and Ransacks the Court." : "."),
+                "both are Vassals here, so " + attacker + " doesn't Provoke Outrage (Feudal Law)" + (canRansack ? ". They Ransack the Court." : "."));
+        }
 
         // Ransack: which card? With no market entered, the player carries it out
         const ransack = (isMarketKnown() && canRansack) ? getRansackOptions(battle.attacker, battle.defender) : [];
@@ -1475,7 +1485,9 @@ function applyBattleResults() {
     // Destroyed buildings are the attacker's Trophies (starports aren't otherwise counted). A city
     // leaves the map, but its slot stays open until the Trophies are returned. The attacker
     // then Provokes Outrage of that resource and Ransacks the Court (rulebook p.16)
+    // Not for a Vassal destroying another Vassal's city in a campaign's Fief (campaign/fiefs.js)
     let cities = [];
+    const noOutrage = runCampaignHook("noCityOutrage", attacker.number, defender.number, battle.boardSystem) === true;
     adjustCounter(attacker, "trophies", losses.defenderBuildings);
     const destroyedTypes = (losses.defenderBuildings > 0 && battle.destroyed != null) ? getBuildingTypesOn(defender, battle.destroyed.planet, battle.destroyed.kinds) : [];
     destroyedTypes.forEach(type => {
@@ -1491,7 +1503,7 @@ function applyBattleResults() {
             const gateTypes = battle.destroyed.gateTypes || [];
             const counted = gateTypes.find(resource => defender["cities" + capitalise(resource) + "Value"] > 0);
             if (counted != null) { adjustCounter(defender, "cities" + capitalise(counted), -1); }
-            gateTypes.forEach(resource => provokeOutrage(attacker, resource, "destroyed Player " + defender.number + "'s gate city"));
+            if (!noOutrage) { gateTypes.forEach(resource => provokeOutrage(attacker, resource, "destroyed Player " + defender.number + "'s gate city")); }
             cities.push("the gate city" + (gateTypes.length > 0 ? " (" + gateTypes.map(resource => preludeResourceNames[resource].toLowerCase()).join(", ") + ")" : ""));
             return;
         }
@@ -1504,7 +1516,7 @@ function applyBattleResults() {
         } else {
             adjustCounter(defender, "cities" + capitalise(resource), -1);
         }
-        provokeOutrage(attacker, resource, "destroyed Player " + defender.number + "'s city");
+        if (!noOutrage) { provokeOutrage(attacker, resource, "destroyed Player " + defender.number + "'s city"); }
         cities.push(preludeResourceNames[resource].toLowerCase());
     });
 
@@ -1563,16 +1575,18 @@ function applyBattleResults() {
     // A campaign's objectives can advance for Trophies taken, and cities destroyed (campaignhooks.js)
     losses.citiesDestroyed = cities.length;
     runCampaignHook("afterBattle", losses);
+    const stoleLine = stolenItems.length > 0 ? runCampaignHook("stoleInBattle", attacker, defender, stolenItems.length) : undefined;
     SaveAllSettings();
     refreshTurnSummary();
     showMessageToast("Player " + attacker.number + " attacked Player " + defender.number,
         "Ships destroyed: " + losses.defenderShips + " (Player " + defender.number + "), " + losses.attackerShips + " (Player " + attacker.number + ")"
         + (losses.defenderImperial + losses.attackerImperial > 0 ? "<br>Imperial ships destroyed: " + (losses.defenderImperial + losses.attackerImperial) + " (Trophies for Player " + (losses.defenderImperial > 0 ? attacker.number : defender.number) + ")" : "")
         + (losses.defenderBuildings > 0 ? "<br>Buildings destroyed: " + losses.defenderBuildings + (cities.length > 0 ? " (cities: " + cities.join(", ") + ")" : "") : "")
-        + (cities.length > 0 ? "<br>Player " + attacker.number + " Provokes Outrage: " + cities.join(", ") : "")
+        + (cities.length > 0 ? "<br>" + (noOutrage ? "Both are Vassals there: no Outrage (Feudal Law)" : "Player " + attacker.number + " Provokes Outrage: " + cities.join(", ")) : "")
         + (ransacked != null ? "<br>Ransacked " + ransacked.name + ". Add its replacement to the market." : (cities.length > 0 && canRansackAgainst(defender) ? "<br>Ransack the Court." : ""))
         + leaderLines.map(line => "<br>" + line).join("")
         + (stolenItems.length > 0 ? "<br>Stole " + getStolenText(stolenItems) : "")
+        + (stoleLine != null ? "<br>" + stoleLine : "")
         + (roomNote != null ? "<br>" + roomNote : "")
         + (cities.length > 0 && getOverCapacityAdvice(defender) != null ? "<br>" + getOverCapacityAdvice(defender) : ""));
 

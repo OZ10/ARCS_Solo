@@ -404,7 +404,8 @@ function getRuthlessNote(player, system, owner, kind, again) {
     if (!building.damaged) { return again + ": hit it, so it's damaged. (Overseer, once a turn)" + (notes ? " " + notes : ""); }
     const types = kind == "city" ? getCityTypes(system).map(resource => preludeResourceNames[resource]).join(" and ") : "";
     const rival = typeof owner == "number" && owner != player.number;
-    return "<span class=\"text-danger\">It's damaged: the hit destroys it.</span> " + again + (kind == "city" ? "; you Provoke " + types + " Outrage" + (rival ? " and Ransack the Court" : "") : "") + ". (Overseer, once a turn)" + (notes ? " " + notes : "");
+    const noOutrage = rival && runCampaignHook("noCityOutrage", player.number, owner, system) === true;
+    return "<span class=\"text-danger\">It's damaged: the hit destroys it.</span> " + again + (kind == "city" ? (noOutrage ? "; you Ransack the Court, with no Outrage (Feudal Law)" : "; you Provoke " + types + " Outrage" + (rival ? " and Ransack the Court" : "")) : "") + ". (Overseer, once a turn)" + (notes ? " " + notes : "");
 }
 
 function applyRuthlessHit(player, system, owner, kind) {
@@ -414,11 +415,12 @@ function applyRuthlessHit(player, system, owner, kind) {
     if (building == null) { return ""; }
     const laws = () => afterHarm(player, system, [{ owner: owner, kind: kind }]).map(line => " " + line).join("");
     if (!building.damaged) { building.damaged = true; syncPanelFromBoard(getPlayer(owner) || player); return "hit: the " + kind + " is damaged" + laws(); }
+    const noOutrage = kind == "city" && typeof owner == "number" && owner != player.number && runCampaignHook("noCityOutrage", player.number, owner, system) === true;
     getSystem(system).buildings.splice(getSystem(system).buildings.indexOf(building), 1);
     if (typeof owner == "number") { syncPanelFromBoard(getPlayer(owner)); }
     if (kind != "city") { return "hit: the " + kind + " is destroyed" + laws(); }
     // A city destroyed: Outrage of its type, and a Rival's Ransacks the Court
-    getCityTypes(system).concat(isPlanet(system) ? [getPlanetResource(system)] : []).filter((resource, index, all) => all.indexOf(resource) == index).forEach(resource => provokeOutrage(player, resource, "destroyed " + (typeof owner != "number" ? "a Free" : owner != player.number ? "Player " + owner + "'s" : isYou(player) ? "your own" : "their own") + " city"));
+    (noOutrage ? [] : getCityTypes(system).concat(isPlanet(system) ? [getPlanetResource(system)] : [])).filter((resource, index, all) => all.indexOf(resource) == index).forEach(resource => provokeOutrage(player, resource, "destroyed " + (typeof owner != "number" ? "a Free" : owner != player.number ? "Player " + owner + "'s" : isYou(player) ? "your own" : "their own") + " city"));
     const rival = typeof owner == "number" && owner != player.number ? getPlayer(owner) : null;
     if (rival != null && isMarketKnown() && getRansackOptions(player, rival).length > 0) {
         // The Outrage is in one window with the Ransack, once its card is chosen (#305)
@@ -427,7 +429,7 @@ function applyRuthlessHit(player, system, owner, kind) {
         // Closed without choosing: the Outrage all the same
         queueLeaderWindow(() => { const notes = ruthlessOutrage; ruthlessOutrage = []; if (notes.length > 0) { showOutrage(notes); } });
     }
-    return "hit: the city is destroyed, you Provoke Outrage" + (rival != null ? " and Ransack the Court" : "") + laws();
+    return "hit: the city is destroyed, " + (noOutrage ? "you Ransack the Court, with no Outrage (Feudal Law)" : "you Provoke Outrage" + (rival != null ? " and Ransack the Court" : "")) + laws();
 }
 
 let ruthlessOutrage = [];
