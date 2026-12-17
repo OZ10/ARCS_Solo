@@ -43,9 +43,16 @@
 //                                 discards itself, for its Fate (the Advocate)
 //   guildPreludeUndone(player, number) prelude.js undoPrelude: a human player took one back
 //   stoleInBattle(attacker, defender, count) battle.js applyBattleResults: it stole this many things. A line to show, or undefined
-//   afterSecure(player, card)     market.js secureMarketCard: after a card is secured (the Conspirator)
+//   afterSecure(player, card, secured) market.js secureMarketCard: after a card is secured (the Conspirator). secured.lines:
+//                                 more for the card secured window
 //   noCityOutrage(attacker, defender, system) battle.js, boardhuman.js (player numbers): true when destroying the
 //                                 city there doesn't Provoke Outrage (Feudal Law's Vassals)
+//   declareNote(ambition)         panel.js showDeclareAmbitionModal: a line under an ambition (Imperial Sponsor)
+//   ambitionReturned(ambition, marker) scoring.js, lorehuman.js: a declared ambition's marker was taken back
+//   taxOptions(player, options)   boardhuman.js getHumanTaxOptions: the options a human player has (Tax Collectors)
+//   taxFromOwner(player, owner, resource) boardbot.js, turnwindow.js: true when a bot takes the resource from the
+//                                 city owner's board, not the supply
+//   assaultRerolls(attacker, defender) battle.js: how many assault dice it may reroll (Hunter Squads)
 //   battleReason(player, rival)   boardbot.js getUsefulRivalBattle: why to battle this Rival, or undefined
 //   battleSiteBonus(player, rival, system) boardbot.js getBattleSystem: more (or less) that a system is worth
 //   needsWeaponToBattle(player)   prelude.js: true when its only Weapon must be kept to battle with (Ceasefires)

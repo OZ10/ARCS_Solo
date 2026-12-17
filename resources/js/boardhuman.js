@@ -290,6 +290,7 @@ function undoBoardAction(index) {
         else { setBuildingDamaged(action.system, number, action.kind, true); }
     } else if (action.action == "tax") {
         if (action.gained !== false) { setPlayerResource(player, action.resource, Math.max(player[action.resource + "Value"] - 1, 0)); }
+        if (action.fromOwner) { const owner = getPlayer(action.owner); setPlayerResource(owner, action.resource, owner[action.resource + "Value"] + 1); }
         if (action.captured) { setPlayerResource(player, "captives", Math.max(player.captivesValue - 1, 0)); noteTaxedAgent(action.owner, -1); }
     }
     player.boardActions = getBoardActions(player).filter((other, at) => at != index);
@@ -479,7 +480,7 @@ function getHumanTaxOptions(player) {
         getTaxableCities(player.number).filter(city => !city.slot && !(city.owner == freeOwner && typeof cannotHarmFree == "function" && cannotHarmFree(player)) && (city.owner == player.number || !isPeaceBlocked(city.system, player.number)) && taxed.includes(city.system + ":" + city.owner)).filter(unique)
             .forEach(city => options.push({ ...city, ruthless: true }));
     }
-    return options;
+    return runCampaignHook("taxOptions", player, options) || options;
 }
 
 // The windows
@@ -558,7 +559,7 @@ function renderHumanOptions(type) {
             const where = option.lord != null ? (free || mine ? " (Feudal Law: any city in your Fief)" : ". You're Lord of Cluster " + option.lord + "; Player " + option.owner + " is your Vassal (Feudal Law)")
                 : free ? " (you control " + getSystemShortName(option.system) + ")" : " (you control " + getSystemShortName(option.system) + ")";
             return getOptionButton((mine ? "Your " : free ? "A Free " : "Player " + option.owner + "'s ") + (option.gate ? "gate city at " + getSystemName(option.system) + ", for <b>" + preludeResourceNames[option.resource] + "</b>" : "<b>" + preludeResourceNames[option.resource] + "</b> city at " + getSystemName(option.system)) + lordBadge,
-                (getResourceSupply(option.resource) > 0 ? "Gain 1 " + preludeResourceNames[option.resource] : "No " + preludeResourceNames[option.resource] + " left to gain") + (mine && option.lord == null ? "" : option.controlArray ? " (Control Array: your Flagship is in " + getSystemShortName(getFlagshipSystem(player)) + ", no Captive)" : option.imperialAuthority ? " (Imperial Authority: the Empire controls it, no Captive)" : free ? where : option.noCapture ? " (Empath's Bond: no Captive)" : mine ? where : " and capture 1 of their agents" + where), "humanTax(" + index + ")", "humanOption" + index, option.system);
+                (option.fromOwner ? "Take 1 " + preludeResourceNames[option.resource] + " <b>from Player " + option.owner + "'s board</b> (Tax Collectors)" : getResourceSupply(option.resource) > 0 ? "Gain 1 " + preludeResourceNames[option.resource] : "No " + preludeResourceNames[option.resource] + " left to gain") + (mine && option.lord == null ? "" : option.controlArray ? " (Control Array: your Flagship is in " + getSystemShortName(getFlagshipSystem(player)) + ", no Captive)" : option.imperialAuthority ? " (Imperial Authority: the Empire controls it, no Captive)" : free ? where : option.noCapture ? " (Empath's Bond: no Captive)" : mine ? where : " and capture 1 of their agents" + where), "humanTax(" + index + ")", "humanOption" + index, option.system);
         });
     }
     body.innerHTML = options.length > 0 ? "<div class=\"d-grid gap-2\">" + options.join("") + "</div>"
@@ -640,7 +641,9 @@ function humanTax(index) {
     const free = option.owner == freeOwner;
     const captured = option.owner != player.number && !option.noCapture && !free;
     // None left in the supply: only the Captive (#210)
-    const gained = getResourceSupply(option.resource) > 0;
+    // Or from the city owner's board (a campaign's Tax Collectors)
+    const gained = option.fromOwner === true || getResourceSupply(option.resource) > 0;
+    if (option.fromOwner) { const owner = getPlayer(option.owner); setPlayerResource(owner, option.resource, owner[option.resource + "Value"] - 1); }
     if (gained) { setPlayerResource(player, option.resource, player[option.resource + "Value"] + 1); }
     if (captured) { setPlayerResource(player, "captives", (player.captivesValue || 0) + 1); noteTaxedAgent(option.owner, 1); }
     // A Leader's extra resource for a Copy or Pivot Tax, and Shaper (Mythic) may change the planet (leaderrules.js)
@@ -648,8 +651,8 @@ function humanTax(index) {
     offerMythic(player, option.system);
     // Overseer (Ruthless): the city takes the hit (no Undo)
     const hit = option.ruthless ? applyRuthlessHit(player, option.system, option.owner, "city") : "";
-    recordBoardAction(player, { action: "tax", system: option.system, owner: option.owner, resource: option.resource, gained: gained, captured: captured, undo: option.ruthless ? false : undefined,
-        text: (captured ? "Player " + option.owner + "'s " : free ? "a Free " : "Your ") + preludeResourceNames[option.resource].toLowerCase() + " city at " + getSystemName(option.system) + ": " + (gained ? "1 " + preludeResourceNames[option.resource] : "no " + preludeResourceNames[option.resource] + " left") + (captured ? " and 1 Captive" : "") + (option.ruthless ? " (Ruthless, " + hit + ")" : "") });
+    recordBoardAction(player, { action: "tax", system: option.system, owner: option.owner, resource: option.resource, gained: gained, fromOwner: option.fromOwner, captured: captured, undo: option.ruthless ? false : undefined,
+        text: (captured ? "Player " + option.owner + "'s " : free ? "a Free " : "Your ") + preludeResourceNames[option.resource].toLowerCase() + " city at " + getSystemName(option.system) + ": " + (gained ? "1 " + preludeResourceNames[option.resource] + (option.fromOwner ? " from their board" : "") : "no " + preludeResourceNames[option.resource] + " left") + (captured ? " and 1 Captive" : "") + (option.ruthless ? " (Ruthless, " + hit + ")" : "") });
     closeHumanBoardAction();
 }
 
@@ -1186,6 +1189,8 @@ function showBattleSystems() {
     if (typeof getFeudalBattleNote == "function") { holder.innerHTML += tagPlayerNames(getFeudalBattleNote()); }
     // What a battle at Peace costs (campaign/peacekeeper.js)
     if (typeof getPeaceBattleNote == "function") { holder.innerHTML += tagPlayerNames(getPeaceBattleNote()); }
+    // Hunter Squads' rerolls (campaign/steward.js)
+    if (typeof getHunterBattleNote == "function") { holder.innerHTML += tagPlayerNames(getHunterBattleNote()); }
 }
 
 function chooseBattleSystem(id) {

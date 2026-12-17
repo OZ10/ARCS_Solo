@@ -69,6 +69,36 @@ function getSkirmishHits(skirmishDice, rerolls) {
     return chances;
 }
 
+function getAssaultOutcomes(assaultDice, rerolls) {
+    // Assault dice with blanks rerolled, up to the number of rerolls (a campaign's Hunter Squads)
+    const dice = "assault|" + assaultDice + "|" + rerolls;
+    if (diceOutcomes.has(dice)) { return diceOutcomes.get(dice); }
+    if (assaultDice == 0 || rerolls == 0) { return getDiceOutcomes(assaultDice, 0); }
+    const results = new Map();
+    const add = (outcome, face, chance) => {
+        const result = { hits: outcome.hits + (face.hits || 0), damage: outcome.damage + (face.damage || 0), ambush: outcome.ambush || face.ambush == true, keys: 0, buildingHits: 0, chance: outcome.chance * chance };
+        const key = result.hits + "|" + result.damage + "|" + result.ambush;
+        if (results.has(key)) { results.get(key).chance += result.chance; } else { results.set(key, result); }
+    };
+    const faces = assaultDieFaces.length;
+    assaultDieFaces.forEach(face => {
+        const blank = Object.keys(face).length == 0;
+        getAssaultOutcomes(assaultDice - 1, blank ? rerolls - 1 : rerolls).forEach(outcome => {
+            if (blank) { assaultDieFaces.forEach(again => add(outcome, again, 1 / faces / faces)); } else { add(outcome, face, 1 / faces); }
+        });
+    });
+    diceOutcomes.set(dice, [...results.values()]);
+    return diceOutcomes.get(dice);
+}
+
+function getRerolledOutcomes(assaultDice, skirmishDice, raidDice, rerolls, assaultRerolls) {
+    // Every result of the dice, with assault dice rerolled too
+    if (assaultRerolls == 0 || assaultDice == 0) { return getDiceOutcomes(assaultDice, skirmishDice, raidDice, rerolls); }
+    const others = getDiceOutcomes(0, skirmishDice, raidDice, rerolls);
+    return getAssaultOutcomes(assaultDice, assaultRerolls).flatMap(first => others.map(second => ({ hits: first.hits + second.hits, damage: first.damage + second.damage,
+        ambush: first.ambush || second.ambush, keys: second.keys, buildingHits: second.buildingHits, chance: first.chance * second.chance })));
+}
+
 function getDiceOutcomes(assaultDice, skirmishDice, raidDice = 0, rerolls = 0) {
     // Every possible result of rolling the dice, as { hits, damage, ambush, keys, buildingHits, chance }.
     // Results that are the same are combined, so this stays small
@@ -214,7 +244,7 @@ function evaluateDice(assaultDice, skirmishDice, fresh, damaged, buildingHits, p
     let raidValue = 0;
     const buildingsAreTarget = raid != null && raid.buildingsAreTarget;
 
-    getDiceOutcomes(assaultDice, skirmishDice, raidDice, rerolls).forEach(outcome => {
+    getRerolledOutcomes(assaultDice, skirmishDice, raidDice, rerolls, limits.assaultRerolls || 0).forEach(outcome => {
         const directHits = buildingsAreTarget ? 0 : outcome.buildingHits;
         expectedHits += Math.min(outcome.hits + (buildingsAreTarget ? outcome.buildingHits : 0), usefulHits) * outcome.chance;
         const buildingHitsRolled = Math.min(Math.max(outcome.hits - usefulHits, 0) + directHits, buildingHits);
@@ -1086,7 +1116,8 @@ function chooseBattleDice() {
     const raidOnly = !hasTargets && !onPurpose && raid != null && Math.max(...buildingScores) <= 0;
     // In a campaign the Blight takes 2 hits to damage or destroy, and doesn't intercept (campaignhooks.js)
     const targets = runCampaignHook("battleTargets") || flagshipTargets || { fresh: defendingFresh, damaged: defendingDamaged, limits: {} };
-    const limits = { ...getBattleLimits(), ...targets.limits, raidOnly: raidOnly };
+    const assaultRerolls = runCampaignHook("assaultRerolls", battle.attacker, battle.defender) || 0;
+    const limits = { ...getBattleLimits(), ...targets.limits, raidOnly: raidOnly, assaultRerolls: assaultRerolls };
     const options = onPurpose
         ? getDiceOptions(getBattleDiceLimit(), 0, buildingHits, 0, mood, raid, getBattleRerolls(), [], limits)
         : getDiceOptions(getBattleDiceLimit(), targets.fresh, targets.damaged, buildingHits, mood, raid, getBattleRerolls(), buildingScores, limits);
@@ -1134,6 +1165,8 @@ function chooseBattleDice() {
         + "<div><b>Own ships:</b> damage fresh ships before losing damaged ones.</div>"
         + (getBattleRerolls() > 0 && choice.skirmishDice > 0
             ? "<div><b>Skirmishers:</b> reroll up to " + getBattleRerolls() + " blank skirmish " + (getBattleRerolls() == 1 ? "die" : "dice") + " if it still needs hits.</div>" : "")
+        + (assaultRerolls > 0 && choice.assaultDice > 0
+            ? "<div><b>Hunter Squads:</b> reroll up to " + assaultRerolls + " blank assault " + (assaultRerolls == 1 ? "die" : "dice") + " if it still needs hits.</div>" : "")
         + getLeaderDiceNotes(choice)
         + "<details class=\"small text-muted mt-2\" id=\"battleDetails\"><summary>Details</summary>"
         + (usefulHits > 0 ? "<div>Expected hits: " + choice.expectedHits.toFixed(1) + " (" + usefulHits + " would destroy every " + (hasShips ? "ship" : flagshipTargets != null ? "Upgrade and Armor" : "building") + ")</div>" : "")

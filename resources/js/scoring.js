@@ -176,6 +176,7 @@ function returnAmbitionMarker(ambition, markerIndex) {
     if (at < 0) { return false; }
     declaredAmbitions.splice(at, 1);
     ambitionMarkerIndexes.splice(at, 1);
+    runCampaignHook("ambitionReturned", ambition, markerIndex);
     updateAmbitionsDisplay();
     SaveAllSettings();
     return true;

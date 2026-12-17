@@ -420,9 +420,10 @@ function showDeclareAmbitionModal(ele, hasPlayedASeven, player, playedCard, only
         const row = choices != null ? choices.rows[ambition] : null;
         const lead = row != null ? row.badge : "<span class=\"ambpickicon\">" + getGameIcon(ambition) + "</span>";
         const note = row != null ? row.note : capitalise(ambitionConditions[ambition]);
+        const extra = runCampaignHook("declareNote", ambition);
         const off = row != null && row.blocked;
         return "<button type=\"button\" class=\"btn ambpick" + (off ? " off" : "") + "\" onclick=\"declareAmbitionClick('" + ambition + "')\" data-bs-dismiss=\"modal\"" + (off ? " disabled" : "") + ">"
-            + lead + "<span class=\"flex-fill\"><b>" + capitalise(ambition) + "</b><small>" + note + "</small></span><i class=\"bi " + (off ? "bi-lock-fill" : "bi-chevron-right") + "\"></i></button>";
+            + lead + "<span class=\"flex-fill\"><b>" + capitalise(ambition) + "</b><small>" + note + "</small>" + (extra != null ? "<small>" + extra + "</small>" : "") + "</span><i class=\"bi " + (off ? "bi-lock-fill" : "bi-chevron-right") + "\"></i></button>";
     }).join("");
     const note = document.getElementById("declareAmbitionNote");
     const footer = only != null ? only.note : (choices != null ? choices.footer : null);

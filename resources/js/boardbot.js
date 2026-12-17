@@ -1998,7 +1998,10 @@ function applyBotStep(player, step) {
         const resource = step.where.resource || getPlanetResource(step.where.system);
         // Its slots full: a resource it's chasing an ambition with replaces one it isn't (#255)
         const replacing = getEmptySlots(player) == 0 && typeof canTaxToReplace == "function" && canTaxToReplace(player, resource);
-        if (resource != null && getResourceSupply(resource) > 0 && (getEmptySlots(player) > 0 || replacing)) {
+        // From the city owner's board instead of the supply (a campaign's Tax Collectors)
+        const fromOwner = runCampaignHook("taxFromOwner", player, step.where.owner, resource) === true;
+        if (resource != null && (fromOwner || getResourceSupply(resource) > 0) && (getEmptySlots(player) > 0 || replacing)) {
+            if (fromOwner) { const owner = getPlayer(step.where.owner); setPlayerResource(owner, resource, owner[resource + "Value"] - 1); step.where.fromOwner = true; }
             setPlayerResource(player, resource, player[resource + "Value"] + 1);
             if (replacing) {
                 const returned = returnOverCapacity(player);

@@ -223,7 +223,8 @@ function getStepBlockHtml(player, action, where, cardNumber = null) {
         const own = where.owner == null || where.owner == player.number;
         const free = typeof freeOwner != "undefined" && where.owner == freeOwner;
         if (!own) { lines.push(getStepLine(getGameIcon("cities"), free ? "A Free city" : "Player " + where.owner + "'s city")); }
-        lines.push(getStepLine(resource != null ? getGameIcon(resource) : "", resource != null && getResourceSupply(resource) == 0 ? "No " + name + " left to gain" : "<b>+1 " + name + "</b>" + (own ? " from its city" : "")));
+        const fromOwner = where.fromOwner === true || runCampaignHook("taxFromOwner", player, where.owner, resource) === true;
+        lines.push(getStepLine(resource != null ? getGameIcon(resource) : "", fromOwner ? "<b>+1 " + name + "</b> from Player " + where.owner + "'s board (Tax Collectors)" : resource != null && getResourceSupply(resource) == 0 ? "No " + name + " left to gain" : "<b>+1 " + name + "</b>" + (own ? " from its city" : "")));
         if (!own && !free && !where.noCapture && typeof where.owner == "number") { lines.push(getStepLine(getGameIcon("captives"), "<b>Capture 1 agent</b> from Player " + where.owner)); }
         return head("TAX") + at + lines.join("");
     }
