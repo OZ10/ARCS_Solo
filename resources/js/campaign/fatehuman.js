@@ -66,7 +66,7 @@ function getFatePlaces(player, kind) {
             return getSystemIds().filter(id => isPlanet(id) && controls(id) && !has(id, ["hammer", "brokenWorld"])).map(id => place({ kind: "fate:prepare", system: id }, "A planet you control"));
         case "break":
             if (player.preparedThisTurn) { return []; }
-            return getSystemIds().filter(id => controls(id) && has(id, ["hammer"])).map(id => place({ kind: "fate:break", system: id }, "Everyone Provokes " + preludeResourceNames[getPlanetResource(id)] + " Outrage; every building there is destroyed"));
+            return getSystemIds().filter(id => controls(id) && has(id, ["hammer"]) && canBreakAtPeace(player, id)).map(id => place({ kind: "fate:break", system: id }, "Everyone Provokes " + preludeResourceNames[getPlanetResource(id)] + " Outrage; every building there is destroyed"));
         case "spirits":
             return getBannerSystems().filter(id => getSpiritsGain(player, id) > 0).map(id => place({ kind: "fate:spirits", system: id }, "Gain " + getSpiritsGain(player, id) + " " + preludeResourceNames[getPlanetResource(id)]));
         case "bodies":
@@ -83,7 +83,7 @@ function getFatePlaces(player, kind) {
             return canPlaceBlight() ? getSeedSystems().map(id => place({ kind: "fate:seed", system: id }, "")) : [];
         case "revolt": {
             const damaged = id => getImperial(id).damaged + players.filter(other => other !== player).reduce((total, other) => total + getShips(id, other.number).damaged, 0);
-            return getSystemIds().filter(id => getBuildings(id, freeOwner, "city").some(city => !city.damaged) && damaged(id) > 0).map(id => place({ kind: "fate:revolt", system: id }, damaged(id) + " damaged Rival or Imperial ships destroyed"));
+            return getSystemIds().filter(id => getBuildings(id, freeOwner, "city").some(city => !city.damaged) && damaged(id) > 0 && !isPeaceBlocked(id, player.number)).map(id => place({ kind: "fate:revolt", system: id }, damaged(id) + " damaged Rival or Imperial ships destroyed"));
         }
         case "portal": case "banner": case "witness": {
             const offer = getFateBoardOffer(player, kind);

@@ -249,3 +249,163 @@ function showPeaceDividends() {
     showEdictSteps(dividendsNumber, "Peace Dividends", "<p class=\"mb-0\">" + (clusters.length == 0 ? "No cluster is at Peace: nothing happens." : "At Peace: cluster" + (clusters.length == 1 ? " " : "s ") + clusters.join(", ") + ". Each player gains 2 Power for each system they control there" + (campaign.policy == "peace" ? ", the First Regent for the Empire's too." : ". The Policy isn't Peace, so the Empire's give none.") + (gained.length == 0 ? " No one controls any." : "")) + "</p>",
         gained.map(item => getStepLine(getGameIcon("power"), getPlayerTag(getPlayer(item.number)) + " <b>gains " + item.systems * dividendPower + " Power</b> (" + item.systems + " system" + (item.systems == 1 ? "" : "s") + ")")));
 }
+
+// Rivals and the Peace (Act III, the user, 2026-12-17): breaking it costs 1 Weapon, so bots weigh what it
+// costs the Peacekeeper and what Peace Dividends give each player, keep a Weapon for it, and battle there
+
+// While a bot weighs it up: { number, armed } as if it had a Weapon to spend, or had none (fateboard.js)
+let peaceView = null;
+let peaceBusy = false;
+
+function withPeaceView(player, armed, work) {
+    const before = peaceView;
+    peaceView = { number: player.number, armed: armed };
+    try { return work(); } finally { peaceView = before; }
+}
+
+const peaceBreakWeights = { grand: 0.6, dividend: 0.5, closer: 0.5, early: 0.6, late: 0.4, cost: 1 };
+
+function getPeaceBreakWorth(player, cluster) {
+    // What flipping it to War is worth to this bot, in Power: what the Peacekeeper's grand ambition loses, and
+    // the best Rival's dividends there less its own. More late in the chapter, with less time to broker Peace again
+    const keeper = getPeacekeeper(), w = peaceBreakWeights;
+    if (keeper == null || player === keeper || !isPeaceCluster(cluster)) { return 0; }
+    const count = getCeasefireClusters(true).length, power = grandAmbitionPower[roundNumber] || grandAmbitionPower[4];
+    const grand = count == 5 ? power[1] - power[0] : count == 2 ? power[0] : count > 1 ? w.closer : 0;
+    const control = getPeaceControl(cluster), gives = number => getDividendCount(control[number]) * dividendPower;
+    const theirs = Math.max(0, ...players.filter(other => other !== player && typeof other.number == "number").map(other => gives(other.number)));
+    return (grand * w.grand + (theirs - gives(player.number)) * w.dividend) * (w.early + w.late * Math.min(turnNumber / 6, 1)) - w.cost;
+}
+
+function canWinAtPeace(player, rival, cluster) {
+    // With a Weapon: a battle there at good odds, with the ships it has there or a fleet one Move away
+    return getSystemIds().some(id => {
+        if (getCluster(id) != cluster || !hasTargetsIn(id, rival) || !canBattleIn(id, player.number, rival.number)) { return false; }
+        if (getShips(id, player.number).fresh > 0 && isFavourableBattle(getBattleOdds(player, rival, id))) { return true; }
+        const fleet = Math.max(0, ...getMoveSources(player, id).map(from => getShips(from, player.number).fresh));
+        return fleet > 0 && isFavourableBattle(getBattleOdds(player, rival, id, fleet));
+    });
+}
+
+function getPeaceBreaks(player) {
+    // Each Peace worth breaking that it could break soon, best first: [{ cluster, rival, worth }]
+    if (peaceBusy || player == null || player.isHuman || getPeacekeeper() == null || player === getPeacekeeper() || board.clusterTokens == null) { return []; }
+    peaceBusy = true;
+    try {
+        return withPeaceView(player, true, () => getCeasefireClusters(true).map(cluster => ({ cluster: cluster, worth: getPeaceBreakWorth(player, cluster) })).filter(item => item.worth > 0)
+            .flatMap(item => players.filter(rival => rival !== player && typeof rival.number == "number" && canWinAtPeace(player, rival, item.cluster)).map(rival => ({ ...item, rival: rival })))
+            .sort((a, b) => b.worth - a.worth || Number(b.rival === getPeacekeeper()) - Number(a.rival === getPeacekeeper())));
+    } finally { peaceBusy = false; }
+}
+
+function getPeaceBreakText(item) { return "to break the Peace in Cluster " + item.cluster; }
+
+registerCampaignHook("battleReason", (player, rival) => {
+    // Reason enough to battle this Rival (boardbot.js getUsefulRivalBattle)
+    if (getPeacekeeper() == null || getSpendable(player, "weapons") == 0) { return undefined; }
+    const found = getPeaceBreaks(player).find(item => item.rival === rival);
+    return found != null ? getPeaceBreakText(found) : undefined;
+});
+
+registerCampaignHook("battleSiteBonus", (player, rival, id) => {
+    // Which system: the Peace worth breaking first, and last of all one it gains from (boardbot.js getBattleSystem)
+    const cluster = getCluster(id);
+    if (getPeacekeeper() == null || board.clusterTokens == null || !isPeaceCluster(cluster)) { return undefined; }
+    return Math.max(-3, Math.min(getPeaceBreakWorth(player, cluster), 3));
+});
+
+function getPeaceTargetBonus(player, rival) {
+    // Who to battle (empire.js battleTargetBonus)
+    if (getPeacekeeper() == null || getSpendable(player, "weapons") == 0) { return 0; }
+    const found = getPeaceBreaks(player).find(item => item.rival === rival);
+    return found != null ? Math.min(found.worth, 3) : 0;
+}
+
+registerCampaignHook("resourceNeed", (player, resource, need) => {
+    // A Weapon to break the Peace with, while it has none
+    if (resource != "weapons" || player.isHuman || getPeacekeeper() == null || need >= 1 || getSpendable(player, "weapons") > 0) { return undefined; }
+    return getPeaceBreaks(player).length > 0 ? 1 : undefined;
+});
+
+registerCampaignHook("keepsResource", (player, resource) => {
+    // Its last Weapon, while a Peace is worth breaking
+    if (resource != "weapons" || player.isHuman || getPeacekeeper() == null || getSpendable(player, "weapons") != 1) { return undefined; }
+    return getPeaceBreaks(player).length > 0 ? true : undefined;
+});
+
+registerCampaignHook("needsWeaponToBattle", player => {
+    // Its only Weapon spent in the prelude, so its card can Battle, leaves none to battle at Peace (prelude.js)
+    if (getPeacekeeper() == null || board.clusterTokens == null || getSpendable(player, "weapons") != 1) { return undefined; }
+    return withPeaceView(player, false, () => players.some(other => other !== player && hasFavourableBattle(player, other))) ? undefined : true;
+});
+
+registerCampaignHook("planSteer", (player, action) => {
+    // A Fate with its own steer for this action adds this itself (steering.js)
+    const extra = getPeacePlan(player, action);
+    return extra != null ? { add: extra.add, reason: extra.reason, tag: "", plan: true } : undefined;
+});
+
+function getPeacePlan(player, action) {
+    // { add, reason }: battling to break a Peace, or Taxing for the Weapon it takes. null for neither
+    if (getPeacekeeper() == null || player.isHuman || !["battle", "tax"].includes(action)) { return null; }
+    const armed = getSpendable(player, "weapons") > 0;
+    if (action == "battle" ? !armed : armed) { return null; }
+    const found = getPeaceBreaks(player)[0];
+    if (found == null) { return null; }
+    if (action == "battle") { return { add: Math.min(0.25 + found.worth * 0.15, 1), reason: getPeaceBreakText(found) }; }
+    return getCitiesToTax(player)[0] == "weapons" ? { add: 0.5, reason: "a Weapon, " + getPeaceBreakText(found) } : null;
+}
+
+// What Peace Dividends are worth when the Edicts are resolved, and to the First Regent's Policy (endofround.js)
+
+function getDividendTotal(player, policy = campaign.policy) {
+    return getCeasefireClusters(true).reduce((total, cluster) => {
+        const control = getPeaceControl(cluster)[player.number];
+        return total + (control == null ? 0 : control.own + (policy == "peace" ? control.empire : 0));
+    }, 0) * dividendPower;
+}
+
+function getDividendFactors(player) {
+    // [{ value, text }] for choosing Crises or Edicts
+    if (getPeacekeeper() == null) { return []; }
+    const mine = getDividendTotal(player);
+    return (mine > 0 ? [{ value: mine, text: "Peace Dividends would give it " + mine + " Power" }] : [])
+        .concat(players.filter(other => other !== player && typeof other.number == "number" && getDividendTotal(other) > 0)
+            .map(other => ({ value: -getDividendTotal(other) * getRivalWeight(player, other), text: "Peace Dividends would give Player " + other.number + " " + getDividendTotal(other) + " Power" })));
+}
+
+function getDividendPolicy(firstRegent, policy) {
+    // { value, note } of a Policy to the First Regent, for its dividends and Empire Balks at Peace. null for neither
+    const keeper = getPeacekeeper();
+    if (keeper == null) { return null; }
+    if (policy == "peace") {
+        const more = getDividendTotal(firstRegent, "peace") - getDividendTotal(firstRegent, "war");
+        return more > 0 ? { value: more, note: "Peace Dividends count the Empire's systems for it, " + more + " more Power" } : null;
+    }
+    if (policy != "war" || firstRegent === keeper || isRegent(keeper)) { return null; }
+    const worth = Math.max(0, ...getBalkClusters().map(cluster => getPeaceBreakWorth(firstRegent, cluster)));
+    return worth > 0 ? { value: worth, note: "Empire Balks at Peace lets it end a Peace" } : null;
+}
+
+// The Battle window: what a battle at Peace costs (the mock-up, 2026-12-17)
+
+function getPeaceBattleNote() {
+    if (getPeacekeeper() == null || board.clusterTokens == null || battle.attacker == null || battle.defender == null || battle.defender.campaignDefender == "blight") { return ""; }
+    const note = (title, text) => "<div class=\"slotadvice w-100 text-start mt-1\"><b>" + title + "</b><div class=\"small\">" + text + "</div></div>";
+    const attacker = battle.attacker, cluster = battle.boardSystem != null ? getCluster(battle.boardSystem) : null;
+    const has = getSpendable(attacker, "weapons"), who = attacker.isHuman ? "You" : "Player " + attacker.number;
+    if (cluster != null && isPeaceCluster(cluster) && has > 0) {
+        return note("Cluster " + cluster + " is at Peace", "This battle costs " + who.replace("You", "you") + " <b>1 Weapon</b> (" + (attacker.isHuman ? "you have " : "it has ") + has + ") and flips the cluster to War. The app does both when you apply the results.");
+    }
+    // Nowhere, or only some places: the clusters a Weapon would open
+    const closed = has > 0 ? [] : [...new Set(withPeaceView(attacker, true, () => getBattlePlacesFor(attacker, battle.defender)).map(getCluster).filter(isPeaceCluster))];
+    if (closed.length == 0) { return ""; }
+    return note("Cluster" + (closed.length == 1 ? " " : "s ") + closed.join(" and ") + (closed.length == 1 ? " is" : " are") + " at Peace", who + (attacker.isHuman ? " need" : " needs") + " <b>1 Weapon</b> to battle there, and " + (attacker.isHuman ? "have" : "has") + " none to spend.");
+}
+
+function getPeaceTurnNote(player) {
+    // A human player's turn window: where a Weapon would let them battle (boardhuman.js). "" with one, or nowhere
+    if (getPeacekeeper() == null || board.clusterTokens == null || getSpendable(player, "weapons") > 0) { return ""; }
+    const closed = [...new Set(withPeaceView(player, true, () => getHumanBattlePlaces(player).map(place => place.system)).map(getCluster).filter(isPeaceCluster))];
+    return closed.length == 0 ? "" : "Cluster" + (closed.length == 1 ? " " : "s ") + closed.join(" and ") + (closed.length == 1 ? " is" : " are") + " at Peace: you need 1 Weapon to battle there";
+}

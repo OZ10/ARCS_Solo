@@ -386,7 +386,7 @@ function getFateBoardOffer(player, kind, can) {
             // Not while a Hammer token waits at a planet it controls
             const at = getHammerSystem();
             if (at != null && controls(at)) { return null; }
-            const system = best(getSystemIds().filter(id => canBreakAt(id) && controls(id) && getBreakWorth(player, id) > 0), id => getBreakWorth(player, id));
+            const system = best(getSystemIds().filter(id => canBreakAt(id) && controls(id) && getBreakWorth(player, id) > 0 && canBreakAtPeace(player, id)), id => getBreakWorth(player, id));
             return system == null ? null : { where: { kind: "fate:prepare", system: system }, text: "place a Hammer token at " + getSystemName(system) + " (Prepare)",
                 why: campaign.act == 3 ? "It holds the Planet Hammer: buildings it destroys there count for Break the Worlds of the Reach." : "It holds the Planet Hammer: Break World there later advances its objective 6." };
         }
@@ -409,7 +409,7 @@ function getFateBoardOffer(player, kind, can) {
         case "revolt": {
             // The Founder's Incite Revolt: a system with a fresh Free city and damaged Rival or Imperial ships
             const damagedThere = id => getImperial(id).damaged + players.filter(other => other !== player).reduce((total, other) => total + getShips(id, other.number).damaged, 0);
-            const systems = getSystemIds().filter(id => getBuildings(id, freeOwner, "city").some(city => !city.damaged) && damagedThere(id) > 0);
+            const systems = getSystemIds().filter(id => getBuildings(id, freeOwner, "city").some(city => !city.damaged) && damagedThere(id) > 0 && !isPeaceBlocked(id, player.number));
             const system = best(systems, damagedThere);
             return system == null ? null : { where: { kind: "fate:revolt", system: system }, text: "destroy the " + damagedThere(system) + " damaged Rival and Imperial ship" + (damagedThere(system) == 1 ? "" : "s") + " at " + getSystemName(system) + ", ignoring the Truce Law. No Trophies (Incite Revolt)",
                 why: "The Free city there rises up for the Commonwealth." };
@@ -489,6 +489,7 @@ function applyFateBoardStep(player, where) {
             players.filter(other => other !== player).forEach(other => { const ships = getShips(system, other.number); if (ships.damaged > 0) { setShips(system, other.number, ships.fresh, 0); noteDestroyedShips(other.number, { before: ships, after: { fresh: ships.fresh, damaged: 0 } }); syncPanelFromBoard(other); } });
             const imperial = { ...getImperial(system) }; setImperial(system, imperial.fresh, 0);
             noteDestroyedShips("imperial", { before: imperial, after: { fresh: imperial.fresh, damaged: 0 } });
+            applyCeasefireAfterBattle(system, player);
             break;
         }
         case "fate:banner": addToken(system, "banner", n); break;
@@ -636,6 +637,8 @@ function isPeaceCluster(cluster) {
 function isCeasefireBlocked(id, attackerNumber) {
     // At Peace, and no Weapon to spend
     const attacker = players.find(other => other.number == attackerNumber);
+    // A bot weighing up having one, or none (peacekeeper.js)
+    if (peaceView != null && peaceView.number == attackerNumber) { return isPeaceCluster(getCluster(id)) && !peaceView.armed; }
     return isPeaceCluster(getCluster(id)) && (attacker == null || getSpendable(attacker, "weapons") == 0);
 }
 
@@ -645,7 +648,7 @@ function applyCeasefireAfterBattle(system, attacker) {
     if (!isPeaceCluster(cluster)) { return; }
     board.clusterTokens[cluster].forEach(token => { if (token.kind == "ceasefire") { token.side = 0; } });
     if (getSpendable(attacker, "weapons") > 0) { setPlayerResource(attacker, "weapons", attacker.weaponsValue - 1); }
-    showMessageToast("Ceasefire", "Cluster " + cluster + " flipped to War: Player " + attacker.number + " spent 1 Weapon to battle there. Already on the app's board and panel.");
+    showMessageToast("Ceasefire", "Cluster " + cluster + " flipped to War: Player " + attacker.number + " spent 1 Weapon to do harm there. Already on the app's board and panel.");
 }
 
 // The Planet Breaker's Hammer Fragments, at the start of Act II: one on each planet of a rolled symbol

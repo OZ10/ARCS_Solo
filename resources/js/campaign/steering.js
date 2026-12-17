@@ -662,7 +662,9 @@ registerCampaignHook("planSteer", (player, action) => {
     // Acts I and II: its objective before Power, which is halved at the end of the Act (the campaign
     // guide, #259). Act III as it was: Power wins the campaign
     const weight = campaign.act < 3 ? objectiveActWeight : 1;
-    return { add: (plan.add || 0) * weight, reason: plan.reason || null, tag: (action == "move" && move != null) ? "" : getSteerTag(steer) };
+    // And breaking the Peace (peacekeeper.js)
+    const peace = getPeacePlan(player, action);
+    return { add: (plan.add || 0) * weight + (peace != null ? peace.add : 0), reason: plan.reason || (peace != null ? peace.reason : null), tag: (action == "move" && move != null) ? "" : getSteerTag(steer) };
 });
 
 // How much more a Fate's steering counts in Acts I and II (#259)

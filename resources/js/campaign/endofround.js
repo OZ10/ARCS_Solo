@@ -668,6 +668,8 @@ function getEdictsFactors(player) {
                 .forEach(other => factors.push({ value: -getCityBonus(other) * getRivalWeight(player, other), text: "Celebrate Regency would give Player " + other.number + " " + getCityBonus(other) + " Power" }));
         }
     }
+    // Peace Dividends (the Peacekeeper, campaign/peacekeeper.js)
+    factors.push(...getDividendFactors(player));
     // Use Imperial Foundries: the holder of Imperial Officers turns its ships at its starports Imperial
     if ((campaign.edicts || []).includes(55)) {
         const holder = players.find(other => (other.guildCards || []).includes(201));
@@ -1038,7 +1040,10 @@ function getPolicyValue(firstRegent, policy) {
     // What its Fate makes it worth, such as the Steward filling the Imperial Trust (steering.js)
     const fate = getSteerPolicyBonus(firstRegent, policy, plan);
     if (fate != null) { value += fate.value; notes.push(fate.note); }
-    return { policy: policy, value: value, pieces: pieces, favors: favors, actionNote: notes.join("; ") };
+    // Peace Dividends and Empire Balks at Peace, the same chapter (peacekeeper.js)
+    const peace = getDividendPolicy(firstRegent, policy);
+    if (peace != null) { value += peace.value; notes.push(peace.note); }
+    return { policy: policy, value: value, now: peace != null ? peace.value : 0, pieces: pieces, favors: favors, actionNote: notes.join("; ") };
 }
 
 function getPolicyFutureCount() {
@@ -1056,7 +1061,8 @@ function choosePolicyForBot(firstRegent) {
     const others = Object.keys(policyNames).filter(policy => policy != campaign.policy)
         .map(policy => getPolicyValue(firstRegent, policy)).sort((a, b) => b.value - a.value);
     const enforce = current.value * (1 + future);
-    const change = others[0].value * future;
+    // A new Policy already counts for the Edicts that follow it
+    const change = others[0].value * future + others[0].now;
     // Its reasons in words: the worths stay hidden (the user, 2026-11-27)
     const lines = [current].concat(others).map(result => "<b>" + capitalise(result.policy) + "</b>" + (result.policy == campaign.policy ? " now" : " next time") + ": " + result.actionNote + ".");
     if (change > enforce + policyWeights.changeMargin) {

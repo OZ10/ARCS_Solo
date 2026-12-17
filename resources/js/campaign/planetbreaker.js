@@ -30,6 +30,11 @@ function canBreakAt(id) {
     return isPlanet(id) && !getTokens(id).some(token => token.kind == "brokenWorld");
 }
 
+function canBreakAtPeace(player, id) {
+    // Destroying others' buildings is harm: not at Peace without a Weapon (Ceasefires, fateboard.js)
+    return getBuildings(id).every(building => building.owner == player.number) || !isPeaceBlocked(id, player.number);
+}
+
 function getBreakWorth(player, id) {
     const w = breakWeights, buildings = getBuildings(id);
     const own = buildings.filter(building => building.owner == player.number).length;
@@ -176,7 +181,9 @@ function addRefugees(resource) {
 function finishBreakWorld(player, system) {
     const name = preludeResourceNames[getPlanetResource(system)];
     const first = !getCourtDeck().changes.some(change => change.number == refugeeNumbers[getPlanetResource(system)]);
+    const harms = getBuildings(system).some(building => building.owner != player.number);
     const result = applyBreakingWorlds(system, "Break World");
+    if (harms && board.clusterTokens != null) { applyCeasefireAfterBattle(system, player); }
     const leaving = result.scrapped.map(entry => entry.number);
     if (leaving.length > 0) { courtMarket = courtMarket.filter(entry => !leaving.includes(entry.number)); }
     if (campaign.act == 2) { advanceObjective(player, 6, "used Break World (Crush a Planet into Dust)"); }

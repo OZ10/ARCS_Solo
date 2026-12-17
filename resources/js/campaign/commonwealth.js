@@ -468,6 +468,8 @@ function harmsFreeCity(player, harmed) {
 function applyHarmLaws(player, system, harmed) {
     if (typeof campaign == "undefined" || campaign == null || player == null || harmed.length == 0) { return []; }
     const lines = [];
+    // At Peace: a Weapon, and the cluster flips to War (Ceasefires, fateboard.js)
+    if (board.clusterTokens != null && harmed.some(item => item.owner != player.number && item.kind != "blight")) { applyCeasefireAfterBattle(system, player); }
     const resource = getEmpathyResource(player, system);
     if (resource != null) {
         provokeOutrage(player, resource, { card: "Empathy for All" });

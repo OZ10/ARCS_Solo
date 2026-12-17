@@ -420,7 +420,9 @@ function applyFateSetupsToBoard(act) {
         // A Ceasefire on each cluster: Peace where it controls any system, otherwise War
         const peace = [];
         getClustersInPlay().forEach(cluster => {
-            const controls = [cluster + "g"].concat(planetLetters.map(letter => cluster + letter)).some(id => getControllerFor(id, peacekeeper.number) == peacekeeper.number);
+            const controls = [cluster + "g"].concat(planetLetters.map(letter => cluster + letter)).some(id => getControllerFor(id, peacekeeper.number) == peacekeeper.number
+                // "If you're the First Regent, you control Empire-controlled systems"
+                || (campaign.firstRegent == peacekeeper.number && isEmpireControlled(id)));
             board.clusterTokens[cluster] = [{ kind: "ceasefire", owner: null, side: controls ? 1 : 0 }];
             if (controls) { peace.push(cluster); }
         });

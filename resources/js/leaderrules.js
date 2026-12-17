@@ -715,7 +715,7 @@ function getLoreActionOffers(player, wants, can) {
     // Fire Rifles: skirmish dice (no risk to its ships) at Rival ships next to its fresh ones: the
     // leader's, or a fleet that's all damaged, first
     if (hasLore(player, 2)) {
-        const shots = getSystemIds().filter(id => getRifleDice(player, id) > 0).flatMap(from => getAdjacent(from).flatMap(at => rivals.filter(rival => shipsOf(at, rival.number) > 0)
+        const shots = getSystemIds().filter(id => getRifleDice(player, id) > 0).flatMap(from => getAdjacent(from).flatMap(at => rivals.filter(rival => shipsOf(at, rival.number) > 0 && !isPeaceBlocked(at, n))
             .map(rival => ({ from: from, at: at, rival: rival, dice: getRifleDice(player, from),
                 score: getRifleDice(player, from) + (rival === leader ? 2 : 0) + (getShips(at, rival.number).fresh == 0 ? 2 : 0) }))));
         const shot = shots.sort((a, b) => b.score - a.score)[0];
@@ -763,7 +763,7 @@ function getLoreActionOffers(player, wants, can) {
     // then controls a system with its buildings
     if (hasLore(player, 18)) {
         const gainsControl = (id, rival) => withBoardCopy(() => { removeShips(id, n, 1); removeShips(id, rival.number, 1, getShips(id, rival.number).fresh == 0); return getController(id) == n && getBuildings(id, n).length > 0; });
-        const options = getSystemIds().filter(id => getShips(id, n).fresh > 0).flatMap(id => rivals.filter(rival => shipsOf(id, rival.number) > 0).map(rival => ({ id: id, rival: rival, control: gainsControl(id, rival) })))
+        const options = getSystemIds().filter(id => getShips(id, n).fresh > 0).flatMap(id => rivals.filter(rival => shipsOf(id, rival.number) > 0 && !isPeaceBlocked(id, n)).map(rival => ({ id: id, rival: rival, control: gainsControl(id, rival) })))
             .filter(option => option.control || chasing("warlord")).sort((a, b) => Number(b.control) - Number(a.control) || Number(b.rival === leader) - Number(a.rival === leader));
         if (options.length > 0) {
             const option = options[0];
