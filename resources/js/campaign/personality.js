@@ -53,8 +53,118 @@ const fateCharacters = {
     // Blocking already counts more against the leader (market.js getInfluenceBlockValue)
     15: { name: "Stern referee", text: "blocks Rivals in the Court, the Power leader most of all, and deals fairly with everyone else.",
         spite: 2,
-        deal: (bot, other) => getLeader(bot) === other ? { required: 0.75, reason: "As the Peacekeeper, it asks more of the Power leader." } : { required: -0.25, reason: "As the Peacekeeper, it deals fairly." } }
+        deal: (bot, other) => getLeader(bot) === other ? { required: 0.75, reason: "As the Peacekeeper, it asks more of the Power leader." } : { required: -0.25, reason: "As the Peacekeeper, it deals fairly." } },
+    // The rest (2026-12-18), from the proposal (resources/cards/BR_fate_personalities.md). Each tips close
+    // choices only: its Fate's objective (steering.js) still comes first. No hard bargains but the Magnate's
+    // (and the Pirate's): in test campaigns the Warden's cost it about 18 Power
+    // The Steward: a loyal official
+    1: { name: "Loyal official", text: "careful and disciplined in battle, picks on Outlaws, and blocks Rivals in the Court.",
+        risk: 1.3, steady: 0.6, spite: 1.5,
+        target: (player, rival) => isRegent(player) && !isRegent(rival) ? 1 : 0 },
+    // The Magnate: a deal-maker. In Act I its objective needs deals, so any deal beats none
+    3: { name: "Deal-maker", text: "careful in battle, spares buildings, and drives a hard bargain once Act I's deals are done.",
+        risk: 1.3, spare: 0.7,
+        deal: () => campaign.act >= 2 ? { required: 0.5, reason: "As the Magnate, it drives a hard bargain." } : null },
+    // The Caretaker: a curious scholar
+    5: { name: "Curious scholar", text: "careful in battle, spares buildings, and is easy to deal with.",
+        risk: 1.3, spare: 0.6,
+        deal: () => ({ required: -0.5, reason: "As the Caretaker, it's easy to deal with." }) },
+    // The Partisan: a rabble-rouser
+    6: { name: "Rabble-rouser", text: "unpredictable in battle, and picks on the Power leader.",
+        steady: 1.4,
+        target: (player, rival) => getLeader(player) === rival ? 1 : 0 },
+    // The Believer: a preacher
+    8: { name: "Preacher", text: "careful but unpredictable in battle, spares buildings, and is easy to deal with.",
+        risk: 1.3, spare: 0.6, steady: 1.3,
+        deal: () => ({ required: -0.5, reason: "As the Believer, it's easy to deal with." }) },
+    // The Pathfinder: an explorer
+    9: { name: "Explorer", text: "careful in battle, spares buildings, and heads for open space.",
+        risk: 1.3, spare: 0.6, roams: true },
+    // The Hegemon: a smiling conqueror
+    10: { name: "Smiling conqueror", text: "bold in battle, picks on the weakest Rival, spares buildings, heads for open space and blocks Rivals in the Court.",
+        risk: 0.8, nerve: 1, spare: 0.6, roams: true, spite: 1.5,
+        target: (player, rival) => isWeakestRival(player, rival) ? 1 : 0 },
+    // The Planet Breaker: a destroyer. Destroying a building still has to be worth its Outrage (battle.js)
+    11: { name: "Destroyer", text: "bold in battle, goes for buildings and the Rival with the most of them, and heads for open space.",
+        risk: 0.7, nerve: 1, spare: 1.5, roams: true,
+        target: (player, rival) => hasMostBuildings(player, rival) ? 1 : 0 },
+    // The Blight Speaker: a mystic
+    13: { name: "Mystic", text: "bold but unpredictable in battle.",
+        risk: 0.8, steady: 1.4 },
+    // The Pacifist: a gentle soul. It never battles, so its character is in its buildings and the Summits
+    14: { name: "Gentle soul", text: "spares buildings, keeps calm and is easy to deal with.",
+        spare: 0.5, steady: 0.6,
+        deal: () => ({ required: -0.5, reason: "As the Pacifist, it's easy to deal with." }) },
+    // The Warden: a feudal lord. Its Vassals are spared: harming one Provokes Outrage (Feudal Law)
+    16: { name: "Feudal lord", text: "disciplined in battle, and picks on Rivals' fleets in its Fiefs.",
+        steady: 0.6,
+        target: (player, rival) => isTrespasser(player, rival) ? 1 : 0 },
+    // The Overlord: a tyrant. Destroying a building still has to be worth its Outrage, which costs it Power (Edict 65)
+    17: { name: "Tyrant", text: "bold in battle, goes for buildings, and picks on the weakest Rival.",
+        risk: 0.7, nerve: 1, spare: 1.5,
+        target: (player, rival) => isWeakestRival(player, rival) ? 1 : 0 },
+    // The Survivalist: a bunker-builder
+    18: { name: "Bunker-builder", text: "avoids even fights and keeps calm.",
+        risk: 1.4, nerve: -1, steady: 0.6 },
+    // The Redeemer: a zealot
+    19: { name: "Zealot", text: "bold in battle, and picks on Rivals with Relics.",
+        risk: 0.8, nerve: 1,
+        target: (player, rival) => Math.min(getRelicCount(rival) * 0.5, 1.5) },
+    // The Guardian: a protector
+    20: { name: "Protector", text: "disciplined in battle, picks on Rivals on Fuel and Material planets, spares buildings and blocks Rivals in the Court.",
+        steady: 0.6, spare: 0.6, spite: 1.5,
+        target: (player, rival) => isOnGuardedPlanets(rival) ? 1 : 0 },
+    // The Naturalist: a hermit
+    21: { name: "Hermit", text: "careful in battle and spares buildings.",
+        risk: 1.3, spare: 0.6 },
+    // The Gate Wraith: a restless ghost. Its ships return to the Twisted Passage, so it fears losing them less
+    22: { name: "Restless ghost", text: "bold and unpredictable in battle, and heads for open space.",
+        risk: 0.7, nerve: 1, steady: 1.3, roams: true },
+    // The Conspirator: a schemer. Nothing it says may hint at its Conspiracies
+    23: { name: "Schemer", text: "careful but unpredictable in battle, blocks Rivals in the Court, and is easy to deal with.",
+        risk: 1.3, steady: 1.3, spite: 1.5,
+        deal: () => ({ required: -0.5, reason: "As the Conspirator, it's easy to deal with." }) },
+    // The Judge: a leveller
+    24: { name: "Leveller", text: "disciplined in battle, picks on the Power leader, spares buildings, blocks Rivals in the Court, and is generous to whoever is last.",
+        steady: 0.6, spare: 0.6, spite: 1.5,
+        target: (player, rival) => getLeader(player) === rival ? 1 : 0,
+        deal: (bot, other) => isLastInPower(other) ? { required: -0.75, reason: "As the Judge, it's generous to whoever is last." } : null }
 };
+
+function isWeakestRival(player, rival) {
+    // The Rival with the least Power (ties count)
+    const rivals = players.filter(other => other !== player && typeof other.number == "number");
+    return rivals.length > 1 && rivals.every(other => (rival.powerValue || 0) <= (other.powerValue || 0));
+}
+
+function isLastInPower(player) {
+    // Least Power of everyone, alone
+    return players.every(other => other === player || (player.powerValue || 0) < (other.powerValue || 0));
+}
+
+function getMapBuildingCount(player) {
+    return getSystemIds().reduce((total, id) => total + getBuildings(id, player.number).length, 0);
+}
+
+function hasMostBuildings(player, rival) {
+    const count = getMapBuildingCount(rival);
+    return count > 0 && players.every(other => other === player || other === rival || count >= getMapBuildingCount(other));
+}
+
+function getRelicCount(rival) {
+    return (rival.relicsValue || 0) + getStealableIconCount(rival, "relics");
+}
+
+function isOnGuardedPlanets(rival) {
+    // Ships or buildings on a Fuel or Material planet: the Guardian's Captives and planets
+    return getSystemIds().some(id => !isGate(id) && ["fuel", "materials"].includes(getPlanetResource(id)) && hasShipsOrBuildings(id, rival.number));
+}
+
+function isTrespasser(player, rival) {
+    // Its fleet in one of the Warden's Fiefs, and not a Vassal there (Feudal Law: harming a Vassal Provokes Outrage)
+    return getFiefs().filter(fief => fief.lord == player.number).some(fief => !isVassalIn(rival.number, fief.cluster)
+        && getSystemIds().some(id => getCluster(id) == fief.cluster && getShips(id, rival.number).fresh + getShips(id, rival.number).damaged > 0));
+}
 
 function areFellowMembers(player, rival) {
     // Both in the Commonwealth: each Member counts for the Founder's objective
