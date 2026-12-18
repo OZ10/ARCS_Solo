@@ -1591,7 +1591,8 @@ function applyBoardStep(player, where) {
         // Whether it controls where its ships leave from, before they go (Witnesses, campaign/fateboard.js)
         const controlledFrom = typeof controlsForTokens == "function" && controlsForTokens(player, where.from);
         // The Gate Wraith: what it Catapults with, before its ships leave (campaign/gatewraith.js)
-        const breakSource = where.breakGate != null && typeof getCatapultSource == "function" ? getCatapultSource(player, where.from) : undefined;
+        // A Slipstream Drive Move (campaign/flagships.js) Catapults with its Flagship's Upgrade
+        const breakSource = where.breakGate == null || typeof getCatapultSource != "function" ? undefined : where.slipstream ? { slipstream: true } : getCatapultSource(player, where.from);
         moveShips(where.from, where.to, player.number, where.count, Math.min(where.damaged || 0, getShips(where.from, player.number).damaged));
         if (where.blight != null) { moveBlight(where.from, where.to, where.blight.fresh, where.blight.damaged); }
         // Imperial ships going with them (#238), as many of those noted as are there
