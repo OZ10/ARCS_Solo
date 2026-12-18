@@ -197,6 +197,8 @@ function toggleOutrage(playerNumber, resource) {
 }
 
 function showGuildCardsRow(player) {
+    // A copy secured from the market is held as the card itself (#311)
+    if ((player.guildCards || []).some(number => Number(number) >= courtCopyStep)) { player.guildCards = player.guildCards.map(getBaseCardNumber); }
     showLeaderRow(player);
     showOutrageRow(player);
     const row = document.getElementById("guildcards" + player.number);
