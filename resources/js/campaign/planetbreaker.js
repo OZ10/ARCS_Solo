@@ -166,7 +166,7 @@ function applyBreakingWorlds(system, card, gone = []) {
     addRefugees(resource);
     // That type's Guild cards in the Court are scrapped; their agents go back
     const scrapped = (courtMarket || []).filter(entry => { const held = getCourtCard(entry.number); return !gone.includes(entry.number) && held != null && held.type == "guild" && held.resource == resource; });
-    scrapped.forEach(entry => getCourtDeck().changes.push({ number: entry.number, copies: -1, from: "Scrapped by " + card }));
+    scrapped.forEach(entry => getCourtDeck().changes.push({ number: getBaseCardNumber(entry.number), copies: -1, from: "Scrapped by " + card }));
     return { resource: resource, lost: lost, destroyed: destroyed, scrapped: scrapped };
 }
 

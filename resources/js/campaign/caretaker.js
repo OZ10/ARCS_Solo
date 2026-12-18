@@ -113,8 +113,11 @@ function getCaretakerSpendReason(player, golem, plan, receiver, passed, spending
 // cards, scrap the leftmost Guild card in the Court that has any agents, and scrap those agents. Then, Golems
 // Awaken. Flip all Sleeping Golems to Awake."
 
-function scrapDeckCard(number, from) {
+function scrapGolemDeckCard(number, from) {
     // Out of the game, not onto the Court discard pile (courtdeck.js noteCourtDiscards)
+    // Its own name: courtdeck.js's scrapDeckCard is the Court deck window's Scrap button (#311)
+    // A second copy from the Court is the card itself (#311)
+    number = getBaseCardNumber(number);
     if (isTrackedDeckCard(number)) { getCourtDeck().changes.push({ number: Number(number), copies: -1, from: from }); }
     if (getCourtDeck().held != null) { delete getCourtDeck().held[number]; }
 }
@@ -122,7 +125,7 @@ function scrapDeckCard(number, from) {
 function scrapHeldGuildCards(player, numbers) {
     const names = numbers.map(number => getCourtCard(number).name);
     player.guildCards = player.guildCards.filter(number => !numbers.includes(number));
-    numbers.forEach(number => scrapDeckCard(number, "Golems Sate Their Appetite"));
+    numbers.forEach(number => scrapGolemDeckCard(number, "Golems Sate Their Appetite"));
     showGuildCardsRow(player);
     return names;
 }
@@ -134,7 +137,7 @@ function scrapLeftmostCourtCard() {
     const agents = Object.entries(entry.agents).filter(([, count]) => count > 0).map(([number, count]) => [Number(number), count]);
     agents.forEach(([number, count]) => { const state = campaign.players[number]; if (state != null) { state.agentsScrapped = (state.agentsScrapped || 0) + count; } });
     const attached = entry.attached || [], card = getCourtCard(entry.number).name;
-    scrapDeckCard(entry.number, "Golems Sate Their Appetite");
+    scrapGolemDeckCard(entry.number, "Golems Sate Their Appetite");
     if (attached.length > 0) { entry.number = attached[0]; entry.attached = attached.slice(1); entry.agents = {}; } else { removeFromMarket(entry.number); }
     return { card: card, agents: agents, next: attached.length > 0 ? getCourtCard(attached[0]).name : null };
 }

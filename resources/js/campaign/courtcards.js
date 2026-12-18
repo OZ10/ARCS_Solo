@@ -189,7 +189,8 @@ registerCampaignHook("secureCard", (entry, player, captured) => {
     if (card.number == 102) { intrigueAgents = getMarketAgents(entry, player); setCouncilInSession(); }
     // Empire Falls: the same, to move (campaign/fatevox.js)
     if (card.number == 330) { intrigueAgents = getMarketAgents(entry, player); }
-    removeFromMarket(card.number);
+    // The copy secured, when two are there (#311)
+    removeFromMarket(entry.number);
     // Its When Secured, for bots and human players alike, as the base game's Vox cards (vox.js, #173, #267)
     if (card.type == "vox") {
         const show = () => { showVoxForPlayer(player, card); if (!player.isHuman) { bootstrap.Modal.getOrCreateInstance(document.getElementById("guildModal")).show(); } };

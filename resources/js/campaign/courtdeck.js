@@ -348,12 +348,18 @@ function getHeldCount(number) {
 }
 
 function isInCourt(number) {
-    return courtMarket.some(entry => entry.number == number || (entry.attached || []).includes(Number(number)));
+    return getCourtCount(number) > 0;
+}
+
+function getCourtCount(number) {
+    // Copies in the market, a second copy under its own number (#311), and attached ones
+    const base = getBaseCardNumber(number);
+    return courtMarket.reduce((total, entry) => total + (getBaseCardNumber(entry.number) == base ? 1 : 0) + (entry.attached || []).filter(held => getBaseCardNumber(held) == base).length, 0);
 }
 
 function getDeckOutOfPlay(number) {
     // Copies not held, not in the market: in the Court deck or its discard pile
-    return Math.max(getDeckCount(number) - getHeldCount(number) - (isInCourt(number) ? 1 : 0), 0);
+    return Math.max(getDeckCount(number) - getHeldCount(number) - getCourtCount(number), 0);
 }
 
 registerCampaignHook("courtPool", () => getDeckNumbers().map(getCourtCard)
@@ -373,7 +379,8 @@ registerCampaignHook("courtCardFree", card => {
     // A copy left to add to the market: not already there, and not all held (market.js)
     // A lore card attached by Librarians isn't free either (campaign/fatedeals.js)
     if (card.type == "lore") { return !courtMarket.some(entry => entry.number == card.number || (entry.attached || []).includes(card.number)); }
-    return !courtMarket.some(entry => entry.number == card.number) && getHeldCount(card.number) < getDeckCount(card.number);
+    // A second copy may join the first (#311)
+    return getHeldCount(card.number) + getCourtCount(card.number) < getDeckCount(card.number);
 });
 
 // What the app sees discarded: Guild cards a player no longer holds, and Vox cards secured that say
@@ -390,6 +397,8 @@ function noteCourtDiscards() {
     giveMissedSetupCards();
     const deck = getCourtDeck();
     const now = {};
+    // A copy secured from the market is held as the card itself (#311)
+    players.forEach(player => { if ((player.guildCards || []).some(number => Number(number) >= courtCopyStep)) { player.guildCards = player.guildCards.map(getBaseCardNumber); } });
     players.forEach(player => (player.guildCards || []).filter(isTrackedDeckCard).forEach(number => { now[number] = player.number; }));
     Object.keys(deck.held || {}).forEach(number => {
         if (now[number] != null || isInCourt(number)) { return; }
