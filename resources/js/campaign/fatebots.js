@@ -134,6 +134,17 @@ const fateRules = {
             failed: "Scrap Use Imperial Foundries. Scrap Honor Guard and 2 Rogue Admirals (05-07). Add 2 Court Enforcers and 2 Imperial Defectors (08-11) to the Court deck.", gain: [202], scrapEdicts: [55] } }
 };
 
+// What losing one of its Fate's own Guild cards to Outrage costs a bot, over any other Guild card (slots.js
+// getOutrageCardCost): they can't be won back, and its objective is often built on them
+const ownFateCardWorth = 3;
+
+function isOwnFateCard(player, number) {
+    const fate = getFateNumber(player), rules = fateRules[fate] || {};
+    return fate != null && [].concat(rules.cards || [], (rules.resolution || {}).gain || [], actTwoSetupCards[fate] || [], actThreeSetupCards[fate] || []).includes(number);
+}
+
+registerCampaignHook("guildCardWorth", (player, card) => isOwnFateCard(player, card.number) ? ownFateCardWorth : undefined);
+
 function getFateNumber(player) {
     return (campaign == null || campaign.players[player.number] == null) ? null : campaign.players[player.number].fate;
 }
@@ -815,7 +826,7 @@ registerCampaignHook("botClaim", (player, cards, actionToPlay) => {
     // resource it holds at most 1 of, with no Guild cards of it, and doesn't need for a declared ambition
     if (!followsPartisanSeizing(player)) { return undefined; }
     if (!canPartisanSeize(player) || cards.length == 0) { return false; }
-    const cost = resource => player[resource + "Value"] + getGuildIconCount(player, resource) * 2 + getResourceNeed(player, resource) * 3;
+    const cost = resource => { const losses = getOutrageLosses(player, resource); return losses.count + losses.cards.length * 2 + getOutrageCardCost(player, resource) + getResourceNeed(player, resource) * 3; };
     const resource = getSeizeOutrages(player).sort((a, b) => cost(a) - cost(b))[0];
     let keep = [];
     if (hasFate(player, 6)) {

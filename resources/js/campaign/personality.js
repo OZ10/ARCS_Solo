@@ -169,11 +169,41 @@ function isLoneCity(odds) {
         && !["warlord", "tyrant"].some(ambition => declaredAmbitions.includes(ambition) && isChasingAmbition(odds.player, ambition)) && getLoyalCities(odds.player, odds.rival).length == 0;
 }
 
+function wouldRefuseBattle(player, rival, id, mine) {
+    // The Battle window would say "Don't attack" here (battle.js): only buildings of theirs, each costing more
+    // in Outrage than it gains, and no raid worth it. So a bot plans no Battle there
+    if (player == null || player.isHuman || rival == null || typeof rival.number != "number" || id == null || !(mine > 0)) { return false; }
+    const n = rival.number, ships = getShips(id, n), imperial = getImperial(id);
+    const buildings = getBuildings(id, n);
+    if (buildings.length == 0 || ships.fresh + ships.damaged > 0 || isFlagshipTarget(id, rival) || runCampaignHook("tokenTargets", id, rival) === true) { return false; }
+    if (isOutlawNumber(player.number) && isRegentNumber(n) && imperial.fresh + imperial.damaged > 0) { return false; }
+    // A city is worth what its least welcome type is, on a gate
+    const worth = buildings.map(building => ({ hits: building.damaged ? 1 : 2, value: building.kind == "starport" ? getBuildingValue(player, rival, "starport").value
+        : Math.min(...getCityTypes(id).map(resource => getBuildingValue(player, rival, resource).value)) }));
+    if (worth.some(item => item.value >= 0)) { return false; }
+    const wants = canRaidIn(id, rival, player) ? getRaidWants(player, rival) : [];
+    if (wants.length == 0) { return true; }
+    // The raid it would weigh up, with raid dice alone. A resource's keys are its slot's, which the app doesn't
+    // track (the human player enters them in the Battle window): it guesses the average of their open slots
+    const open = getOpenSlots(rival).map(slot => slot.keys);
+    const guess = open.length > 0 ? Math.ceil(open.reduce((total, keys) => total + keys, 0) / open.length) : 1;
+    const rows = wants.flatMap(want => Array.from({ length: want.resource != null ? Math.max(want.held, 1) : 1 }, () => want));
+    const going = rows.some(want => want.need > 0) ? rows.filter(want => want.need > 0) : rows.slice(0, 1);
+    const items = going.map((want, index) => ({ keys: want.keys || guess, value: defaultBotPersonality.raidWeight * raidNeedFactor[want.need] }));
+    const raid = { keys: items.reduce((total, item) => total + item.keys, 0), value: items.reduce((total, item) => total + item.value, 0), items: items, buildingsAreTarget: false };
+    const options = getDiceOptions(mine, 0, 0, worth.reduce((total, item) => total + item.hits, 0), defaultBotPersonality, raid, 0, getBuildingScores(worth), { raidOnly: true });
+    return Math.max(...options.map(option => option.score)) < 0;
+}
+
+// Which system: never one it would refuse to fight in, if there's another (boardbot.js getBattleSystem)
+registerCampaignHook("battleSiteBonus", (player, rival, id) => wouldRefuseBattle(player, rival, id, getShips(id, player.number).fresh + getShips(id, player.number).damaged) ? -20 : undefined);
+
 registerCampaignHook("raidFleet", player => !player.isHuman && wantsLoot(player) ? raidFleetDice : undefined);
 
 registerCampaignHook("goodOdds", odds => {
     // Good odds to it, where that isn't as many ships as theirs. undefined: as every bot sees them
     const character = getCharacter(odds.player);
+    if (wouldRefuseBattle(odds.player, odds.rival, odds.system, odds.mine)) { return false; }
     // Nor a city on its own: it would spare it, so the Battle window says not to attack
     if (odds.mine > 0 && odds.player != null && !odds.player.isHuman && wantsLoot(odds.player) && isLoneCity(odds)) { return false; }
     if (odds.mine > 0 && odds.mine < raidFewestDice && odds.theirFresh > 0 && !odds.player.isHuman && wantsLoot(odds.player)) { return false; }
