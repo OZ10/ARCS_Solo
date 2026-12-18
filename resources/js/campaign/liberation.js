@@ -19,6 +19,11 @@ function cannotHarmFree(player) {
     return hasBookOfLiberation(player);
 }
 
+function cannotBattleFree(player) {
+    // Nor while an Armistice is in the Court, for a Member (campaign/commonwealth.js, #315)
+    return cannotHarmFree(player) || (typeof isArmisticeBlocked == "function" && isArmisticeBlocked(player.number, freeOwner));
+}
+
 function getFreeBuildSystems(player) {
     // Planets with an empty slot and a Loyal piece (or a Free building, for a Member: "as if Loyal"), not
     // controlled by the Empire. With a Flagship too: it only rules out Loyal buildings (rulebook p.22)

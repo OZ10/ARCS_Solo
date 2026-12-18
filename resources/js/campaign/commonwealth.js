@@ -78,6 +78,39 @@ function isArmisticeBlocked(attackerNumber, defenderNumber) {
     return defenderNumber == freeOwner || isCommonwealthMember(defenderNumber);
 }
 
+function getArmisticeBlocks(player) {
+    // Where an Armistice in the Court stops this Member battling, and whom (#315): ["Player 3 at 5 Gate",
+    // "the Free buildings at 4 Material"], from the systems its ships (or Flagship) are in
+    if (player == null || typeof player.number != "number" || !isArmisticeInCourt() || !isCommonwealthMember(player.number)) { return []; }
+    const systems = getAttackSystems(player);
+    const rivals = players.filter(other => other !== player && typeof other.number == "number" && isCommonwealthMember(other.number))
+        .map(other => ({ who: getPlayerTag(other), at: systems.filter(id => hasTargetsIn(id, other)) }));
+    const free = { who: "the Free buildings", at: systems.filter(id => getBuildings(id, freeOwner).length > 0) };
+    return rivals.concat([free]).filter(item => item.at.length > 0).map(item => item.who + " at " + item.at.map(getSystemName).join(" or "));
+}
+
+function getArmisticeHost() {
+    const entry = courtMarket.find(item => (item.attached || []).includes(armisticeNumber));
+    return entry == null ? null : getCourtCard(entry.number).name;
+}
+
+function getArmisticeBattleNote() {
+    // The Battle window (the mock-up, #315): why a Member can't battle another Member, or Free buildings
+    const attacker = battle.attacker;
+    const blocks = getArmisticeBlocks(attacker);
+    if (blocks.length == 0) { return ""; }
+    const host = getArmisticeHost();
+    return "<div class=\"slotadvice w-100 text-start mt-1\"><b>An Armistice is in the Court</b><div class=\"small\">" + (host != null ? "It's attached to " + host + ". " : "")
+        + "While it's there, Members of the Commonwealth can't harm each other or Free buildings, so " + (attacker.isHuman ? "you" : getPlayerTag(attacker)) + " can't battle "
+        + blocks.join(", or ") + ".</div></div>";
+}
+
+function getArmisticeTurnNote(player) {
+    // A human player's turn window (boardhuman.js), "" with none
+    const blocks = getArmisticeBlocks(player);
+    return blocks.length == 0 ? "" : "An Armistice is in the Court: you can't battle " + blocks.join(", or ");
+}
+
 // The Commonwealth Ambition marker (mock-up L2): "When you declare an ambition, you may also place the
 // Commonwealth Ambition marker from your Fate card onto the declared ambition box." Back on the Fate
 // card once the round is scored. campaign.commonwealthAmbition: the ambition it's on

@@ -177,7 +177,7 @@ function makeCampaignDefender(kind) {
 registerCampaignHook("battleDefenders", defenders => {
     const attacker = battle.attacker;
     // Regents can't harm Imperial ships, so only an Outlaw can choose the Empire (rulebook p.11)
-    const kinds = Object.keys(campaignDefenderKinds).filter(kind => (kind != "empire" || !isRegent(attacker)) && !(kind == "free" && cannotHarmFree(attacker)));
+    const kinds = Object.keys(campaignDefenderKinds).filter(kind => (kind != "empire" || !isRegent(attacker)) && !(kind == "free" && cannotBattleFree(attacker)));
     // A bot's target may be one of these (targets.js): it starts chosen, with its reason
     const target = !attacker.isHuman ? getBattleTarget(attacker) : null;
     kinds.forEach(kind => {
