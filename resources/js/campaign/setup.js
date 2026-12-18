@@ -68,7 +68,7 @@ function showLaterSetupPage() {
 function getLaterSetupButton(player, next) {
     // A player's own choices on the board come straight after their window (runSetupSteps)
     const step = player == null ? null : (campaign.setupSteps || []).find(item => item.player == player.number);
-    const steps = { flagship: "place the Flagship", fateShips: "the ships", passage: "place the Passage", rumors: "place the Rumors", overlordOutrage: "choose the Outrage" };
+    const steps = { flagship: "place the Flagship", fateShips: "the ships", passage: "place the Passage", rumors: "place the Rumors", overlordOutrage: "choose the Outrage", resettle: "Resettle", authority: "choose the Policy", portal: "the Portal" };
     if (step != null) { return "Next, " + steps[step.kind]; }
     return next != null ? "Next, setup Player " + next.number : "Done: start chapter 1";
 }
@@ -209,6 +209,8 @@ function runSetupSteps(then, number = null) {
     campaign.setupSteps = steps.concat(campaign.setupSteps.filter(item => !own(item)));
     const step = steps[0];
     if (step.kind == "flagship") { showFlagshipPlacement(getPlayer(step.player)); }
+    // A "C" Fate's Resettle, giving up its Flagship
+    if (step.kind == "resettle") { showResettleWindow(getPlayer(step.player)); }
     // Their ships, as their Fate's setup says (campaign/fatehuman.js)
     if (step.kind == "fateShips") { showFateShipsWindow(getPlayer(step.player), step.setup); }
     // The Gate Wraith's first Passage (campaign/gatewraith.js)
@@ -292,6 +294,174 @@ function showFlagshipPlacement(player) {
 
 function placeNewFlagship(number, id) {
     gainFlagship(getPlayer(number), id, campaign.setupSteps[0].pieces);
+    finishSetupStep();
+}
+
+// Resettle (campaign rulebook p.25, "C" Fates' Act III setup): "1. Clear your Flagship board and return it to the
+// box. Replace your Loyal Flagship piece with a Loyal ship. 2. Place 1 city and 1 starport in empty building slots on
+// the map. If there are none, replace Free buildings. 3. If you have fewer than 8 Loyal ships on the map, place ships
+// in systems with Loyal pieces until you have 8 Loyal ships on the map." Clearing returns the board's cities and
+// starports to the supply. A bot always Resettles, except a Gate Wraith with a Slipstream Drive: its Fate Catapults
+// its Flagship into gates (campaign/gatewraith.js)
+
+const resettleShips = 8;
+// The window's choices: { player, city, starport }
+let resettleEdit = null;
+
+function getResettleSpots(player, kind, cityId = null) {
+    // Planets with an empty building slot (less the one the city takes), or with none anywhere, planets with Free
+    // buildings to replace: [{ id, replaces }], replaces the Free building's kind or null
+    const left = id => getEmptySlotCount(id) - (id == cityId ? 1 : 0);
+    const empty = getSystemIds().filter(id => isPlanet(id) && left(id) > 0);
+    if (empty.length > 0) { return empty.map(id => ({ id: id, replaces: null })); }
+    return getSystemIds().filter(id => isPlanet(id) && getBuildings(id, freeOwner).length > (id == cityId ? 1 : 0))
+        .map(id => ({ id: id, replaces: getBuildings(id, freeOwner).some(building => building.kind == kind) ? kind : getBuildings(id, freeOwner)[0].kind }));
+}
+
+function chooseBotResettleSpot(player, kind, cityId = null) {
+    // Where it has most ships against its Rivals and the Empire, a type it needs for a city, out of the Blight,
+    // the starport by its city
+    const n = player.number;
+    const rivals = id => players.filter(other => other !== player).reduce((total, other) => total + getShips(id, other.number).fresh, 0) + getImperial(id).fresh;
+    const score = spot => getShips(spot.id, n).fresh - rivals(spot.id) - (hasBlight(spot.id) ? 3 : 0)
+        + (kind == "city" ? getResourceNeed(player, getPlanetResource(spot.id)) : spot.id == cityId ? 1 : 0);
+    return getResettleSpots(player, kind, cityId).sort((a, b) => score(b) - score(a))[0] || null;
+}
+
+function placeResettleBuilding(player, kind, spot) {
+    if (spot == null) { return; }
+    if (spot.replaces != null) {
+        const buildings = getSystem(spot.id).buildings;
+        const index = buildings.findIndex(building => building.owner == freeOwner && building.kind == spot.replaces);
+        if (index >= 0) { buildings.splice(index, 1); }
+    }
+    placeBuilding(spot.id, player.number, kind);
+}
+
+function resettleFlagship(player, city, starport) {
+    // city, starport: spots from getResettleSpots, or null when there's nowhere. Returns where the Flagship was
+    const n = player.number;
+    const system = getFlagshipSystem(player);
+    if (system != null) {
+        const flagships = getFlagships(system);
+        const index = flagships.findIndex(flagship => flagship.owner == n);
+        const damaged = index >= 0 && flagships[index].damaged === true;
+        if (index >= 0) { flagships.splice(index, 1); }
+        if (getShipSupply(player) > 0) { addShips(system, n, 1, damaged); }
+    }
+    player.flagship = null;
+    if (flagshipEditing != null && flagshipEditing.player == n) { flagshipEditing = null; }
+    placeResettleBuilding(player, "city", city);
+    placeResettleBuilding(player, "starport", starport);
+    syncPanelFromBoard(player);
+    renderFlagshipSection(player);
+    return system;
+}
+
+function getResettleSlotsText(player, slots) {
+    return slots + " resource slot" + (slots == 1 ? "" : "s");
+}
+
+function addResettleSteps(add) {
+    players.forEach(player => {
+        const fate = getFate(getCampaignPlayer(player).fate);
+        if (fate == null || fate.set != "C") { return; }
+        const covers = getFateSetupText(fate, 3).startsWith("With a Flagship") ? "With a Flagship" : "You may Resettle";
+        if (!hasFlagship(player)) { add(player, (player.isHuman ? "You have" : "It has") + " no Flagship, so there's nothing to do", covers, true); return; }
+        const n = player.number;
+        if (player.isHuman) {
+            // First of their steps: the Make up window follows it
+            campaign.setupSteps = [{ kind: "resettle", player: n }].concat(campaign.setupSteps || []);
+            const slots = resourceSlots.filter(slot => getUncoveredCities(player) - getFlagshipCities(player) + 1 >= slot.cities).length;
+            add(player, "You choose in the next window" + (getUsedSlots(player) > slots ? ". If you Resettle, you'll have " + getResettleSlotsText(player, slots) + ": return what doesn't fit, and take it off your panel" : ""), covers, true);
+            return;
+        }
+        if (hasSlipstream(player) && hasFate(player, 22)) { add(player, "It keeps its <b>Flagship</b>: its Fate Catapults it into gates with the Slipstream Drive", covers); return; }
+        const city = chooseBotResettleSpot(player, "city");
+        const starport = chooseBotResettleSpot(player, "starport", city != null ? city.id : null);
+        const pieces = getFlagshipPieces(player).map(piece => piece.kind);
+        const system = resettleFlagship(player, city, starport);
+        const where = (kind, spot) => spot == null ? null : "its " + kind + " at " + getSystemChip(spot.id) + (spot.replaces != null ? " in place of a Free " + spot.replaces : "");
+        add(player, "<b>Resettle</b>: " + (system != null ? "replace its Flagship at " + getSystemChip(system) + " with a Loyal ship" : "remove its Flagship")
+            + (pieces.length > 0 ? ", return the Flagship board's " + ["city", "starport"].map(kind => pieces.filter(other => other == kind).length).map((count, index) => count == 0 ? null : count + " " + ["cit", "starport"][index] + (index == 0 ? (count == 1 ? "y" : "ies") : (count == 1 ? "" : "s"))).filter(text => text != null).join(" and ") + " to its supply" : "")
+            + ", and place " + [where("city", city), where("starport", starport)].filter(text => text != null).join(" and "), covers);
+        const places = getMakeUpPlaces(player, {});
+        const added = {};
+        let index = 0;
+        while (getBoardShips(n) < resettleShips && getShipSupply(player) > 0 && places.length > 0) {
+            const id = places[index % places.length];
+            addShips(id, n, 1);
+            added[id] = (added[id] || 0) + 1;
+            index++;
+        }
+        if (Object.keys(added).length > 0) { add(player, "Make up its ships to <b>" + resettleShips + "</b>: " + Object.entries(added).map(([id, count]) => count + " at " + getSystemChip(id)).join(", "), covers); }
+        syncPanelFromBoard(player);
+        const returned = returnExtraResources(player);
+        if (returned.length > 0) { add(player, getReturnedText(player, returned).replace("Its cities went back to its board", "It has 1 city on the map"), covers); }
+    });
+}
+
+function showResettleWindow(player) {
+    // Mock-up agreed 2026-12-18: the city, then the starport, as planet buttons; then the Make up window
+    if (resettleEdit == null || resettleEdit.player != player.number) { resettleEdit = { player: player.number, city: null, starport: null }; }
+    const edit = resettleEdit;
+    const system = getFlagshipSystem(player);
+    const pieces = getFlagshipPieces(player);
+    const slotName = key => flagshipSlots.find(slot => slot.key == key).name;
+    const onBoard = pieces.length == 0 ? "" : " Its " + pieces.map(piece => piece.kind + " on the " + slotName(piece.slot)).join(" and ") + " go" + (pieces.length == 1 ? "es" : "") + " back to your supply.";
+    const choices = (kind, spots, chosen) => spots.length == 0 ? "<p class=\"small text-secondary mb-0\">There's nowhere to place it.</p>" : "<div class=\"d-grid gap-2\">" + spots.map(spot => {
+        const slots = getEmptySlotCount(spot.id) - (kind == "starport" && spot.id == edit.city ? 1 : 0);
+        const note = spot.replaces != null ? "replaces a Free " + spot.replaces : slots + " empty slot" + (slots == 1 ? "" : "s");
+        return "<button type=\"button\" class=\"btn btn-outline-secondary text-start " + getSystemBarClass(spot.id) + (spot.id == chosen ? " active" : "") + "\" id=\"resettle_" + kind + "_" + spot.id + "\" onclick=\"chooseResettleSpot('" + kind + "', '" + spot.id + "')\">" + getSystemName(spot.id)
+            + "<small class=\"d-block" + (spot.id == chosen ? "" : " text-secondary") + "\">" + tagPlayerNames(getPiecesText(spot.id) || "Empty") + " &middot; " + note + "</small></button>";
+    }).join("") + "</div>";
+    const citySpots = getResettleSpots(player, "city");
+    const portSpots = edit.city != null || citySpots.length == 0 ? getResettleSpots(player, "starport", edit.city) : [];
+    const ready = (edit.city != null || citySpots.length == 0) && (edit.starport != null || portSpots.length == 0);
+    const html = "<div class=\"small text-secondary mb-2\">" + getFateName(player) + " &middot; Act III setup</div>"
+        + "<p class=\"mb-2\">You have a <b>Flagship</b>, so you may <b>Resettle</b>:</p>"
+        + "<ol class=\"small mb-2 ps-3\"><li>Your Flagship" + (system != null ? " at <b>" + getSystemName(system) + "</b>" : "") + " becomes 1 Loyal ship." + onBoard + "</li>"
+        + "<li>Place 1 city and 1 starport in empty building slots (if there are none, replace Free buildings).</li>"
+        + "<li>Make up " + resettleShips + " Loyal ships on the map: in the next window.</li></ol>"
+        + "<div class=\"turnsection\"><div class=\"turnlabel\">1 &middot; Where does your city go?</div>" + choices("city", citySpots, edit.city) + "</div>"
+        + (edit.city != null || citySpots.length == 0 ? "<div class=\"turnsection\"><div class=\"turnlabel\">2 &middot; Where does your starport go?</div>" + choices("starport", portSpots, edit.starport) + "</div>" : "")
+        + "<button type=\"button\" class=\"btn btn-primary w-100 mt-3\" id=\"resettleDone\" onclick=\"confirmFlagshipResettle()\"" + (ready ? "" : " disabled") + ">Resettle: on the app's board</button>"
+        + "<button type=\"button\" class=\"btn btn-outline-secondary w-100 mt-2\" id=\"resettleKeep\" onclick=\"keepFlagship()\">Keep my Flagship</button>";
+    document.getElementById("guildTitle").innerHTML = "Resettle";
+    const header = document.querySelector("#guildModal .modal-header");
+    header.classList.remove("playerbanner1", "playerbanner2", "playerbanner3", "playerbanner4");
+    header.classList.add("playerbanner" + getPlayerColour(player));
+    document.getElementById("guildBody").innerHTML = html;
+    const modal = document.getElementById("guildModal");
+    if (!modal.classList.contains("show")) { showLockedModal(modal); }
+}
+
+function chooseResettleSpot(kind, id) {
+    const player = getPlayer(campaign.setupSteps[0].player);
+    if (kind == "city") {
+        resettleEdit.city = id;
+        // A starport chosen on the same planet may not fit any more
+        if (resettleEdit.starport != null && !getResettleSpots(player, "starport", id).some(spot => spot.id == resettleEdit.starport)) { resettleEdit.starport = null; }
+    } else { resettleEdit.starport = id; }
+    showResettleWindow(player);
+}
+
+function confirmFlagshipResettle() {
+    const player = getPlayer(campaign.setupSteps[0].player);
+    const city = getResettleSpots(player, "city").find(spot => spot.id == resettleEdit.city) || null;
+    const starport = getResettleSpots(player, "starport", city != null ? city.id : null).find(spot => spot.id == resettleEdit.starport) || null;
+    resettleEdit = null;
+    resettleFlagship(player, city, starport);
+    // The Make up window next, if it has fewer than 8
+    if (getBoardShips(player.number) < resettleShips && getShipSupply(player) > 0) {
+        campaign.setupSteps.splice(1, 0, { kind: "fateShips", player: player.number, setup: { makeUp: resettleShips } });
+    }
+    showMessageToast("Resettle", "Your Flagship is now a Loyal ship" + (city != null ? ", with your city at " + getSystemName(city.id) : "") + (starport != null ? " and your starport at " + getSystemName(starport.id) : "") + ".");
+    finishSetupStep();
+}
+
+function keepFlagship() {
+    resettleEdit = null;
     finishSetupStep();
 }
 
@@ -391,6 +561,8 @@ function applyFateSetupsToBoard(act) {
             if (returned.length > 0) { add(player, getReturnedText(player, returned), "Gain a Flagship"); }
         });
     }
+    // Resettle (rulebook p.25): a "C" Fate with a Flagship may give it up for a city, a starport and 8 ships
+    if (act == 3) { addResettleSteps(add); }
     // The Planet Breaker: a Hammer Fragment on each planet of a rolled symbol (campaign/fateboard.js)
     const breaker = players.find(player => hasFate(player, 11));
     if (act == 2 && breaker != null) { add(breaker, capitalise(placeHammerFragments(breaker)), "Roll the event die"); }
