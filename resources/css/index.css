@@ -2768,6 +2768,131 @@ header, .footerstyle {
   box-shadow: inset 0 0 0 1.5px #1f2328;
 }
 
+/* A Fate's own section on the panel (#317): progress rows, a line for each of its cards and stores, and
+   (i) taps for the longer help. In the panel's own colours */
+.fatesectbody {
+  margin: 0 12px 8px;
+  font-size: 0.85rem;
+  text-align: left;
+}
+.fategrand {
+  display: flex;
+  align-items: center;
+  margin: 2px 0 4px;
+  font-size: 0.95rem;
+}
+.fateprog {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 2px 0;
+}
+.fateprog .fatemark {
+  flex: none;
+  width: 1.1rem;
+  text-align: center;
+  font-weight: 700;
+}
+.fatedim {
+  opacity: 0.75;
+  font-size: 0.8rem;
+}
+.fateline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 7px 0;
+}
+.fateline .lbl {
+  font-weight: 600;
+  text-transform: uppercase;
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
+  margin-right: 2px;
+}
+.fateline.fatesteps {
+  margin-top: 0;
+  padding-left: 10px;
+}
+.infotap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.15rem;
+  height: 1.15rem;
+  margin-left: 5px;
+  padding: 0;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1;
+  opacity: 0.75;
+}
+.infonote {
+  margin: 0 0 8px;
+  padding: 3px 9px;
+  border-left: 3px solid currentColor;
+  font-size: 0.8rem;
+  opacity: 0.85;
+}
+.fatestep {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 3px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.15);
+}
+.fatestep button {
+  width: 1.6rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.18);
+  color: inherit;
+  line-height: 1;
+}
+.fatestep b {
+  min-width: 1.3rem;
+  text-align: center;
+  white-space: nowrap;
+}
+.favorname {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.fatebanner {
+  font-size: 0.8rem;
+  font-weight: 600;
+  opacity: 0.85;
+  align-self: center;
+}
+/* The Imperial Trust folds (#317) */
+.trust.trustsect {
+  padding: 2px 0;
+  text-align: left;
+}
+.trust.trustsect .secthead {
+  background: transparent;
+  color: #fff;
+}
+.trust.trustsect .trustres {
+  margin: 0 10px 8px;
+}
+.trust .trustnote {
+  flex-basis: 100%;
+  text-align: center;
+  font-size: 0.75rem;
+  opacity: 0.8;
+}
+
 .brobj {
   display: flex;
   justify-content: center;

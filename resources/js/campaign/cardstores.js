@@ -119,6 +119,25 @@ function getCardStoresHtml(player) {
     return html;
 }
 
+function getCardStoreRowsHtml(player) {
+    // In a Fate's own section (campaign.js, #317): a stepper for each type it has, the help under an (i)
+    const row = (name, kind, counts, note) => {
+        const key = kind + player.number;
+        return "<div class=\"fateline\"><span class=\"lbl\">" + name + "</span>" + getInfoTapHtml(key) + (counts.length == 0 ? "<span class=\"fatedim\">Empty</span>" : "") + "</div>"
+            + (counts.length == 0 ? "" : "<div class=\"fateline fatesteps\">" + counts.map(([resource, count]) =>
+                "<span class=\"fatestep\"><button type=\"button\" onclick=\"stepCardStore(" + player.number + ", '" + kind + "', '" + resource + "', -1)\" aria-label=\"One " + preludeResourceNames[resource] + " fewer on " + name + "\"><i class=\"bi bi-dash\"></i></button>"
+                + "<b>" + getGameIcon(resource) + count + "</b>"
+                + "<button type=\"button\" onclick=\"stepCardStore(" + player.number + ", '" + kind + "', '" + resource + "', 1)\" aria-label=\"One " + preludeResourceNames[resource] + " more on " + name + "\"><i class=\"bi bi-plus\"></i></button></span>").join("") + "</div>")
+            + getInfoNoteHtml(key, "<b>" + name + ":</b> " + note + " Included in the resource counts.");
+    };
+    let html = "";
+    if (hasHoard(player)) {
+        html += row(hoardName, "hoard", preludeResources.filter(resource => player[resource + "Value"] > 0).map(resource => [resource, getHoardCount(player, resource)]), "2 keys each. Can be spent, counts for ambitions, safe from Outrage.");
+    }
+    if (hasArsenal(player)) { html += row(arsenalName, "arsenal", player.weaponsValue > 0 ? [["weapons", getArsenalCount(player)]] : [], "2 keys each. Frozen: counts, but can't be spent."); }
+    return html;
+}
+
 function stepCardStore(number, kind, resource, change) {
     // Between its slots and the card: the count itself stays
     const player = getPlayer(number), state = getCampaignPlayer(player);

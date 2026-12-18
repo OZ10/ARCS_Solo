@@ -101,7 +101,8 @@ registerCampaignHook("load", () => {
 });
 
 registerCampaignHook("panelBuilt", player => {
-    if (campaign != null) { showCampaignPanel(player); }
+    // The panels built before it again too: their Favors list every Rival (#317)
+    if (campaign != null) { players.filter(other => document.getElementById("playerpanel" + other.number) != null).forEach(showCampaignPanel); }
 });
 
 registerCampaignHook("startSetup", carryOn => {
@@ -432,7 +433,11 @@ function showCampaignPanel(player) {
         + (fate != null ? "<button type=\"button\" class=\"brchip\" onclick=\"showFateInfo(" + player.number + ")\">" + fate.name + " &middot; " + fate.set + "</button>" : "")
         + "<button type=\"button\" class=\"brchip " + state.title + "\" onclick=\"showTitleWindow(" + player.number + ")\">" + (state.title == "regent" ? "Regent" : "Outlaw") + "</button>"
         + (isFirstRegent(player) ? "<button type=\"button\" class=\"brchip first\" onclick=\"showTitleWindow(" + player.number + ")\">First Regent</button>" : "")
+        // Its Member title, with the Commonwealth in play (commonwealth.js, #317)
+        + (isCommonwealthInPlay() && isCommonwealthMember(player.number) ? "<button type=\"button\" class=\"brchip\" onclick=\"showCommonwealthWindow()\">Member</button>" : "")
         + "</div>";
+    // A bot's Fate in its title row (#317)
+    showFateInBanner(player, fate);
     const stepper = (label, value, kind, extra = "") => "<div class=\"resourcetile\"><div class=\"resourcelabel\">" + label + "</div><input type=\"text\" class=\"resourcevalue\" value=\"" + value + "\" disabled>"
         + "<div class=\"d-flex gap-1\"><button class=\"btn resourcebutton resourceminus\" type=\"button\" onclick=\"stepCampaign('" + kind + "', " + player.number + ", -1" + extra + ")\" aria-label=\"One fewer\"><i class=\"bi bi-dash-lg\"></i></button>"
         + "<button class=\"btn resourcebutton resourceplus\" type=\"button\" onclick=\"stepCampaign('" + kind + "', " + player.number + ", 1" + extra + ")\" aria-label=\"One more\"><i class=\"bi bi-plus-lg\"></i></button></div></div>";
@@ -441,19 +446,151 @@ function showCampaignPanel(player) {
     // Not set yet (null) in Acts II and III, until it's entered from the objective card
     const objective = hasObjective ? "<div class=\"brobj\">" + stepper(state.objective === 0 ? "Objective done" : (state.objective == null ? "Objective: set from card" : "Objective"),
         state.objective == null ? "&ndash;" : state.objective, "objective") + "</div>" : "";
-    // Favors: Rivals' agents on this player's Fate card
-    const favors = "<div class=\"favors\"><span class=\"lbl\">Favors</span>" + players.filter(other => other !== player).map(other =>
-        "<span class=\"favorstep\"><button type=\"button\" onclick=\"stepCampaign('favor', " + player.number + ", -1, " + other.number + ")\" aria-label=\"One fewer of Player " + other.number + "'s\"><i class=\"bi bi-dash\"></i></button>"
-        + "<span class=\"playertag playertag" + getPlayerColour(other) + "\">" + (state.favors[other.number] || 0) + "</span>"
-        + "<button type=\"button\" onclick=\"stepCampaign('favor', " + player.number + ", 1, " + other.number + ")\" aria-label=\"One more of Player " + other.number + "'s\"><i class=\"bi bi-plus\"></i></button></span>").join("") + "</div>";
-    const trust = isFirstRegent(player) ? "<div class=\"trust\"><div class=\"lbl\">Imperial Trust &middot; frozen, counts for ambitions</div><div class=\"trustres\">"
-        + trustResources.map(resource => "<span class=\"truststep\">" + getGameIcon(resource)
-            + "<button type=\"button\" onclick=\"stepCampaign('trust', " + player.number + ", -1, '" + resource + "')\" aria-label=\"One fewer " + resource + "\"><i class=\"bi bi-dash\"></i></button>"
-            + "<b>" + campaign.trust[resource] + "</b>"
-            + "<button type=\"button\" onclick=\"stepCampaign('trust', " + player.number + ", 1, '" + resource + "')\" aria-label=\"One more " + resource + "\"><i class=\"bi bi-plus\"></i></button></span>").join("")
-        + "</div></div>" : "";
+    // Favors: Rivals' agents on this player's Fate card, each with the Rival's name (#317)
+    const favorSteps = players.filter(other => other !== player).map(other =>
+        "<span class=\"favorname\">" + getPlayerTag(other) + "<span class=\"fatestep\"><button type=\"button\" onclick=\"stepCampaign('favor', " + player.number + ", -1, " + other.number + ")\" aria-label=\"One fewer of Player " + other.number + "'s\"><i class=\"bi bi-dash\"></i></button>"
+        + "<b>" + (state.favors[other.number] || 0) + "</b>"
+        + "<button type=\"button\" onclick=\"stepCampaign('favor', " + player.number + ", 1, " + other.number + ")\" aria-label=\"One more of Player " + other.number + "'s\"><i class=\"bi bi-plus\"></i></button></span></span>").join("");
+    const favors = "<div class=\"favors\"><span class=\"lbl\">Favors</span>" + favorSteps + "</div>";
+    // The Imperial Trust folds, its total in the header (#317)
+    const trust = isFirstRegent(player) ? getTrustSectionHtml(player) : "";
     // Its Fiefs as a Lord, or where it's a Vassal (fiefs.js)
-    holder.innerHTML = chips + objective + getFatePanelHtml(player) + (typeof getFiefPanelHtml == "function" ? getFiefPanelHtml(player) : "") + (typeof getRumorPanelHtml == "function" ? getRumorPanelHtml(player) : "") + (typeof getCommonwealthPanelHtml == "function" ? getCommonwealthPanelHtml(player) : "") + favors + trust;
+    const fiefs = typeof getFiefPanelHtml == "function" ? getFiefPanelHtml(player) : "";
+    const progress = getFateProgress(player);
+    if (progress != null) {
+        // A Fate with its own section: its progress, cards, stores and Favors fold together (#317)
+        holder.innerHTML = chips + objective + getFateSectionHtml(player, progress, "<div class=\"fateline\"><span class=\"lbl\">Favors</span>" + favorSteps + "</div>") + getSharedPanelHtml(player) + fiefs + trust;
+        return;
+    }
+    holder.innerHTML = chips + objective + getFatePanelHtml(player) + fiefs + (typeof getRumorPanelHtml == "function" ? getRumorPanelHtml(player) : "") + (typeof getCommonwealthPanelHtml == "function" ? getCommonwealthPanelHtml(player) : "") + favors + trust;
+}
+
+// #317: a Fate's own section on the panel, folded with its progress in the header. Built for the Act III
+// Founder, Pirate and Peacekeeper so far; the other Fates keep their rows until theirs are built
+const fateSectionOpen = {}, trustSectionOpen = {}, infoNotesOpen = new Set();
+
+function getInfoTapHtml(key) {
+    // An (i) to tap for a longer help text, shown under it (getInfoNoteHtml)
+    return "<button type=\"button\" class=\"infotap\" onclick=\"toggleInfoNote('" + key + "', this)\" aria-label=\"What this is\" aria-expanded=\"" + infoNotesOpen.has(key) + "\">i</button>";
+}
+
+function getInfoNoteHtml(key, html) {
+    return "<div class=\"infonote" + (infoNotesOpen.has(key) ? "" : " d-none") + "\" id=\"infonote_" + key + "\">" + html + "</div>";
+}
+
+function toggleInfoNote(key, button) {
+    if (infoNotesOpen.has(key)) { infoNotesOpen.delete(key); } else { infoNotesOpen.add(key); }
+    const note = document.getElementById("infonote_" + key);
+    if (note != null) { note.classList.toggle("d-none", !infoNotesOpen.has(key)); }
+    if (button != null && button.classList.contains("infotap")) { button.setAttribute("aria-expanded", infoNotesOpen.has(key)); }
+}
+
+function getFateProgress(player) {
+    // { mini, rows: [{ met, html }], cards: [html], stores } for a Fate whose section is built, or null
+    const state = getCampaignPlayer(player);
+    if (campaign.act != 3 || state.objective != null) { return null; }
+    const data = getLaterFate(state.fate, 3);
+    if (data == null || data.grand == null) { return null; }
+    const dim = text => " <span class=\"fatedim\">" + text + "</span>";
+    const more = (now, need) => now < need ? dim("(" + (need - now) + " more)") : "";
+    if (hasFate(player, founderFate)) {
+        // Secure Freedom for All (commonwealth.js)
+        const won = campaign.commonwealthWon === true, free = countFreeCitiesForAll(), commonwealth = getCommonwealth();
+        const cards = [];
+        if (commonwealth != null) {
+            cards.push("<button type=\"button\" class=\"brchip\" onclick=\"showCommonwealthWindow()\">Commonwealth &middot; " + commonwealth.members.length + " Member" + (commonwealth.members.length == 1 ? "" : "s")
+                + (isArmisticeInCourt() ? " &middot; Armistice" : "") + (campaign.commonwealthAmbition != null ? " &middot; on " + capitalise(campaign.commonwealthAmbition) : "") + "</button>");
+        }
+        if (hasSpiritOfFreedom(player)) { cards.push("<button type=\"button\" class=\"brchip\" onclick=\"toggleInfoNote('freedom" + player.number + "')\">Spirit of Freedom</button>"); }
+        return { mini: countSecureFreedom() + " of 2 met &middot; Free cities " + free, cards: cards,
+            notes: hasSpiritOfFreedom(player) ? getInfoNoteHtml("freedom" + player.number, "<b>Spirit of Freedom:</b> it may secure cards from the Court where it's tied for most agents (but not zero) with Rivals who aren't Commonwealth Members.") : "",
+            rows: [{ met: won, html: "The Commonwealth wins its ambition this chapter" + (won ? "" : dim("(not yet)")) },
+                { met: free >= 3, html: "Free cities not held by the Empire or a non-Member: <b>" + free + "</b>" + dim("&middot; 3 for one, 7 for both") + more(free, free < 3 ? 3 : 7) }] };
+    }
+    if (hasFate(player, 12)) {
+        // Laugh at Your Rivals' Folly. The Haven is secret: nothing here says whether it's met (rumors.js)
+        const hoard = getHoardCount(player);
+        return { mini: "Hoard " + hoard + (hoard < 2 ? " &middot; 0 of 2 met" : " &middot; the Haven decides"), stores: true,
+            cards: campaign.rumors != null && campaign.rumors.pirate == player.number ? ["<button type=\"button\" class=\"brchip\" onclick=\"showRumorsWindow()\">Rumors of the Haven</button>"] : [],
+            rows: [{ met: hoard >= 2, html: "The Hoard has 2 or more resources: <b>" + hoard + "</b>" + more(hoard, 2) },
+                { met: null, html: "Then, declared each chapter: no Rival pieces in the Haven's system for one, and one of its own there too for both" + dim("(the Haven is secret)") }] };
+    }
+    if (hasFate(player, 15)) {
+        // A Peaceful Reach (fateboard.js)
+        const clusters = getClustersInPlay(), peace = clusters.filter(isPeaceCluster), war = clusters.filter(cluster => !isPeaceCluster(cluster));
+        return { mini: "Peace in " + peace.length + " &middot; " + boardGrandCounts.peacekeeper() + " of 2 met", stores: true, cards: [],
+            rows: [{ met: peace.length >= 2, html: "Clusters at Peace: <b>" + peace.length + "</b>" + dim((peace.length > 0 ? "(" + peace.join(", ") + ") " : "") + "&middot; 2 for one") + more(peace.length, 2) },
+                { met: peace.length >= 5, html: "5 for both" + (peace.length < 5 ? dim("(" + (5 - peace.length) + " more" + (war.length > 0 ? ": " + war.join(" and ") + (war.length == 1 ? " is" : " are") + " at War" : "") + ")") : "") }] };
+    }
+    return null;
+}
+
+function getFateSectionHtml(player, progress, favors) {
+    const state = getCampaignPlayer(player), fate = getFate(state.fate), data = getLaterFate(state.fate, 3), number = player.number;
+    const open = fateSectionOpen[number] === true;
+    const head = "<button type=\"button\" class=\"secthead fatesecthead" + (open ? " open" : "") + "\" id=\"fatehead" + number + "\" onclick=\"toggleFateSection(" + number + ")\" aria-controls=\"fatebody" + number + "\" aria-expanded=\"" + open + "\">"
+        + "<span class=\"sectionlabel\">Fate</span><span class=\"sectmini\">" + progress.mini + "</span><i class=\"sectchevron bi bi-chevron-" + (open ? "up" : "down") + "\" aria-hidden=\"true\"></i></button>";
+    const rows = progress.rows.map(row => "<div class=\"fateprog\"><span class=\"fatemark\">" + (row.met === true ? "&check;" : "&ndash;") + "</span><span>" + row.html + "</span></div>").join("");
+    const cards = progress.cards.length > 0 ? "<div class=\"fateline\"><span class=\"lbl\">Fate cards</span>" + progress.cards.join("") + "</div>" + (progress.notes || "") : "";
+    // The Pirate Hoard and Arsenal Keepers (cardstores.js)
+    const stores = getCardStoreRowsHtml(player);
+    const body = "<div class=\"sectbody fatesectbody" + (open ? "" : " d-none") + "\" id=\"fatebody" + number + "\" data-open=\"" + (open ? 1 : 0) + "\">"
+        + "<div class=\"fategrand\"><b>" + data.grand + "</b><button type=\"button\" class=\"infotap\" onclick=\"showFateInfo(" + number + ")\" aria-label=\"" + fate.name + " in full\">i</button></div>"
+        + rows + stores + cards + favors + "</div>";
+    return head + body;
+}
+
+function toggleFateSection(number) {
+    const open = fateSectionOpen[number] = !(fateSectionOpen[number] === true);
+    const head = document.getElementById("fatehead" + number), body = document.getElementById("fatebody" + number);
+    if (head == null || body == null) { showCampaignPanel(getPlayer(number)); return; }
+    head.classList.toggle("open", open);
+    head.setAttribute("aria-expanded", open);
+    head.querySelector(".sectchevron").className = "sectchevron bi bi-chevron-" + (open ? "up" : "down");
+    slidePanelSection(body, open);
+}
+
+function getSharedPanelHtml(player) {
+    // What any player's panel can have besides its own Fate (fatebots.js getFatePanelHtml): Golems, Merchant
+    // League, a bot Conspirator's Conspiracies
+    return getGolemPanelHtml(player) + getLeagueHtml(player) + getConspiracyPanelHtml(player);
+}
+
+function getTrustSectionHtml(player) {
+    const number = player.number, open = trustSectionOpen[number] === true;
+    const total = getTrustTotal();
+    return "<div class=\"trust trustsect\"><button type=\"button\" class=\"secthead" + (open ? " open" : "") + "\" id=\"trusthead" + number + "\" onclick=\"toggleTrustSection(" + number + ")\" aria-controls=\"trustbody" + number + "\" aria-expanded=\"" + open + "\">"
+        + "<span class=\"sectionlabel\">Imperial Trust</span><span class=\"sectmini\">frozen &middot; " + total + " resource" + (total == 1 ? "" : "s") + "</span><i class=\"sectchevron bi bi-chevron-" + (open ? "up" : "down") + "\" aria-hidden=\"true\"></i></button>"
+        + "<div class=\"trustres" + (open ? "" : " d-none") + "\" id=\"trustbody" + number + "\" data-open=\"" + (open ? 1 : 0) + "\">"
+        + trustResources.map(resource => "<span class=\"truststep\">" + getGameIcon(resource)
+            + "<button type=\"button\" onclick=\"stepCampaign('trust', " + number + ", -1, '" + resource + "')\" aria-label=\"One fewer " + resource + "\"><i class=\"bi bi-dash\"></i></button>"
+            + "<b>" + campaign.trust[resource] + "</b>"
+            + "<button type=\"button\" onclick=\"stepCampaign('trust', " + number + ", 1, '" + resource + "')\" aria-label=\"One more " + resource + "\"><i class=\"bi bi-plus\"></i></button></span>").join("")
+        + "<div class=\"trustnote\">Counts for ambitions, but can't be spent.</div></div></div>";
+}
+
+function toggleTrustSection(number) {
+    const open = trustSectionOpen[number] = !(trustSectionOpen[number] === true);
+    const head = document.getElementById("trusthead" + number), body = document.getElementById("trustbody" + number);
+    if (head == null || body == null) { showCampaignPanel(getPlayer(number)); return; }
+    head.classList.toggle("open", open);
+    head.setAttribute("aria-expanded", open);
+    head.querySelector(".sectchevron").className = "sectchevron bi bi-chevron-" + (open ? "up" : "down");
+    slidePanelSection(body, open);
+}
+
+function showFateInBanner(player, fate) {
+    // A bot's Fate beside its name: its title row (#317). A human player's is on their chips
+    const cards = document.getElementById("playercards" + player.number);
+    let tag = document.getElementById("playerfate" + player.number);
+    if (cards == null || player.isHuman || fate == null) { if (tag != null) { tag.remove(); } return; }
+    if (tag == null) {
+        tag = document.createElement("div");
+        tag.id = "playerfate" + player.number;
+        tag.className = "col-auto fatebanner";
+        cards.before(tag);
+    }
+    tag.textContent = fate.name;
 }
 
 function stepCampaign(kind, playerNumber, change, extra) {
