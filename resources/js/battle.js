@@ -651,6 +651,7 @@ function updateBattleCounts() {
     document.getElementById("battleDamagedBuildings").innerHTML = battle.damagedBuildings;
     // Imperial ships with a Regent, on the side they join (#238)
     showImperialBattleCounts();
+    showBattleSides();
     // The Judge's ships and a Bunker, in a campaign (campaign/cfates.js)
     runCampaignHook("battleBoxes");
     // "Defender Blight" or "Defender Imperial ships" in a campaign (#164)
@@ -662,6 +663,28 @@ function updateBattleCounts() {
     clearBattleDecision();
     // Predictive Sensors for a human defender, before the dice (leaderrules.js)
     renderHumanSensors();
+}
+
+function showBattleSides() {
+    // Each side's counts in its colour (#317): the players', and in a campaign the Empire's, the Blight's and
+    // the Free States'. No building counts when the defender has no buildings there
+    const side = (id, key) => {
+        const group = document.getElementById(id);
+        if (group == null) { return null; }
+        ["1", "2", "3", "4", "empire", "blight", "free"].forEach(other => group.classList.toggle("battleside" + other, other == String(key)));
+        group.classList.toggle("battleside", key != null);
+        return group;
+    };
+    const kind = battle.defender != null ? battle.defender.campaignDefender : null;
+    const defender = battle.defender == null ? null : kind != null ? kind : getPlayerColour(battle.defender);
+    side("battleAttackerGroup", battle.attacker != null ? getPlayerColour(battle.attacker) : null);
+    side("battleDefenderGroup", defender);
+    const buildings = side("battleBuildingsGroup", defender);
+    if (buildings == null) { return; }
+    const caps = getBattleCaps();
+    // The Empire and the Blight never have buildings
+    const none = caps != null ? caps.freshBuildings == 0 : kind == "empire" || kind == "blight" || (battle.defender != null && kind == null && hasNoBuildings(battle.defender));
+    buildings.classList.toggle("d-none", none && battle.freshBuildings + battle.damagedBuildings == 0);
 }
 
 // Raid dice: stealing from the defender

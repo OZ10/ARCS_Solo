@@ -3400,6 +3400,26 @@ body.piecewords .secthead .sectmini .pieceicon {
   margin-left: 4px;
   color: var(--bs-secondary-color);
 }
+/* The Battle window: each side's counts in its colour (#317) */
+.battleside {
+  padding: 6px 8px 8px;
+  border-radius: 12px;
+}
+.battleside .boardgrouplabel {
+  color: inherit;
+  font-weight: 700;
+}
+.battleside .resourcetile {
+  color: rgb(30, 30, 30);
+}
+.battleside1 { background: goldenrod; color: rgb(30, 30, 30); }
+.battleside2 { background: firebrick; color: #fff; }
+.battleside3 { background: antiquewhite; color: rgb(30, 30, 30); border: 1px solid #c9b48f; }
+.battleside4 { background: royalblue; color: #fff; }
+.battlesideempire { background: #5b2a86; color: #fff; }
+.battlesideblight { background: #e3f4e5; color: #1e5b2a; border: 1px solid #9fd1a6; }
+.battlesidefree { background: #6c757d; color: #fff; }
+
 .imperialbar,
 .imperialbox {
   background: #5b2a86;
