@@ -22,8 +22,10 @@ function getRivalAgents(entry, player) {
 }
 
 function canSecureEntry(entry, player) {
-    const own = getMarketAgents(entry, player);
-    return own > 0 && own > Math.max(...getRivalAgents(entry, player)) && !isParanoidBlocked(entry, player) && !isMarketCardClosed(entry) && !isCardBlockedFor(entry, player);
+    const own = getMarketAgents(entry, player), most = Math.max(...getRivalAgents(entry, player));
+    // A tie for most is enough with a campaign's Spirit of Freedom (campaign/commonwealth.js)
+    const ahead = own > most || (own == most && runCampaignHook("secureTie", entry, player) === true);
+    return own > 0 && ahead && !isParanoidBlocked(entry, player) && !isMarketCardClosed(entry) && !isCardBlockedFor(entry, player);
 }
 
 function isCardBlockedFor(entry, player) {
