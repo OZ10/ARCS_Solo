@@ -1407,7 +1407,8 @@ function getSilverTargets(player) {
     return players.filter(rival => rival !== player).map(rival => ({
         rival: rival,
         items: isStealProtected(rival) ? [{ guild: 22 }] : preludeResources.filter(resource => rival[resource + "Value"] > 0).map(resource => ({ resource: resource }))
-            .concat((rival.guildCards || []).map(number => ({ guild: number })))
+            // Not a campaign's protected Guild cards: only their holder's Outrage or a card naming them removes them (#313)
+            .concat((rival.guildCards || []).filter(number => !(getCourtCard(number) || {}).protected).map(number => ({ guild: number })))
     })).filter(target => target.items.length > 0);
 }
 

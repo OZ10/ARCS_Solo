@@ -1054,6 +1054,34 @@ function isGoingToHarmRegent(player, where, to) {
     return toHarm && !hasImperialShips(to) && players.some(other => other !== player && isRegentNumber(other.number) && hasShipsOrBuildings(to, other.number));
 }
 
+function getOpenedGap(player, from, count, imperial = null) {
+    // How far a Move of count fresh ships (and those Imperial ships) out of from would leave its city there
+    // short of holding it, beyond what it's short now: 0 when it doesn't make it worse (#312). The Imperial
+    // ships count too: with them gone, a Rival Regent may battle it there (the Truce Law)
+    if (getBuildings(from, player.number, "city").length == 0) { return 0; }
+    const before = Math.max(getCityGap(player, from), 0);
+    const after = withBoardCopy(() => {
+        const ships = getShips(from, player.number);
+        setShips(from, player.number, Math.max(ships.fresh - count, 0), ships.damaged);
+        if (imperial != null && getSystem(from).imperial != null) { const there = getImperial(from); setImperial(from, there.fresh - (imperial.fresh || 0), there.damaged - (imperial.damaged || 0)); }
+        return getCityGap(player, from);
+    });
+    return Math.max(after - before, 0);
+}
+
+function isImperialNeededAt(player, to, ships, imperial) {
+    // Its city where they're going is short of holding it, and these Imperial ships arriving would close the gap more
+    if (to == null || getBuildings(to, player.number, "city").length == 0) { return false; }
+    return withBoardCopy(() => {
+        const mine = getShips(to, player.number); setShips(to, player.number, mine.fresh + ships, mine.damaged);
+        const without = getCityGap(player, to);
+        if (without <= 0) { return false; }
+        const there = getSystem(to).imperial != null ? getImperial(to) : { fresh: 0, damaged: 0 };
+        setImperial(to, there.fresh + imperial.fresh, there.damaged + imperial.damaged);
+        return getCityGap(player, to) < without;
+    });
+}
+
 function getImperialEscort(player, where, to = where.to) {
     // { fresh, damaged } Imperial ships to take with this Move, or null
     if (where == null || where.from == null || to == null || where.slipstream || !canTakeImperial(where.from, player.number)) { return null; }
@@ -1070,7 +1098,12 @@ function getImperialEscort(player, where, to = where.to) {
     // Its own ship can guard them; the Imperial ships go where they help. Not when only Imperial ships
     // get it through the gate
     // Nor when it's taking them away so that it controls the place, not the First Regent
-    const keep = !where.clearImperial && getBuildings(where.from, player.number).length > 0 && there.fresh + there.damaged >= 2 && !throughGate ? 1 : 0;
+    // And one stays when taking them all would leave its city there open to a Rival Regent (the Truce Law, #312)
+    const all = { fresh: Math.min(there.fresh, most), damaged: Math.min(there.damaged, Math.max(most - there.fresh, 0)) };
+    // Unless they protect a city of its own where they're going: then they go, as before (#287)
+    const shields = !where.clearImperial && !throughGate && there.fresh + there.damaged > 0 && getOpenedGap(player, where.from, where.count || 0, all) > getOpenedGap(player, where.from, where.count || 0, null)
+        && !isImperialNeededAt(player, to, (where.count || 0) + (where.damaged || 0), all);
+    const keep = !where.clearImperial && getBuildings(where.from, player.number).length > 0 && (there.fresh + there.damaged >= 2 || shields) && !throughGate ? 1 : 0;
     const fresh = Math.min(Math.max(there.fresh - keep, 0), most);
     const damaged = Math.min(Math.max(there.damaged - Math.max(keep - there.fresh, 0), 0), most - fresh);
     return fresh + damaged > 0 ? { fresh: fresh, damaged: damaged } : null;
@@ -1242,7 +1275,8 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
         return null;
     };
     const gate = gates[0] || null;
-    if (controlFirst && !(defended != null && counts(defended.item.id))) {
+    // Its Fate's control comes first, unless one of its cities is threatened and it can defend it (#312)
+    if (controlFirst && defended == null) {
         const where = getFateControlMove(player, fateMove, ok, canTake);
         if (where != null) { return where; }
     }
@@ -1786,7 +1820,11 @@ function getFallbackMove(player, used = []) {
             // Not ships held where they are for a reason (#287)
             return { from: from, to: to, count: getShips(from, n).fresh - Math.max(kind >= 2 ? 0 : guard(from), getHeldFresh(player, from, "other", to), getFateHoldCount(player, from)), kind: kind, rival: rival };
         }))
-        .filter(option => option.kind >= 0 && option.count > 0);
+        .filter(option => option.kind >= 0 && option.count > 0)
+        // Not leaving one of its cities open to a Rival fleet in reach, for a Move with nothing better to do (#312):
+        // as many as can go without that, its Imperial ships counted
+        .map(option => { let count = option.count; while (count > 0 && getOpenedGap(player, option.from, count, getImperialEscort(player, { ...option, count: count, why: "" })) > 0) { count--; } return { ...option, count: count }; })
+        .filter(option => option.count > 0);
     options.sort((a, b) => b.kind - a.kind || a.rival - b.rival || b.count - a.count);
     const best = options[0];
     if (best != null) {
