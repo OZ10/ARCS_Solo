@@ -150,17 +150,29 @@ function popWindowHead() {
     if (head != null && canAnimateTurn()) { head.animate([{ transform: "scale(0.6)", opacity: 0 }, { transform: "scale(1.06)", opacity: 1, offset: 0.7 }, { transform: "scale(1)", opacity: 1 }], { duration: 700, easing: "ease-out" }); }
 }
 
+function getOutrageLosses(player, resource) {
+    // What Outrage of this type would discard: { count, cards, safe }. Not a card that says to keep it
+    // A campaign's Guild Loyalty (the Advocate, Act III) keeps them all (campaign/acttwo.js)
+    const keepAll = typeof keepsGuildCardsOnOutrage == "function" && keepsGuildCardsOnOutrage(player);
+    // The Pirate Hoard's stay (campaign/cardstores.js)
+    const safe = runCampaignHook("keptOnOutrage", player, resource) || 0;
+    return { count: Math.max((player[resource + "Value"] || 0) - safe, 0), safe: safe,
+        cards: keepAll ? [] : getPlayerGuildCards(player).filter(card => card.resource == resource && !card.keepOnOutrage) };
+}
+
+function getOutrageCardCost(player, resource) {
+    // How much more than any other Guild card the ones it would lose matter to it: in a campaign, its own
+    // Fate's (campaign/fatebots.js). 0 in a base game
+    return getOutrageLosses(player, resource).cards.reduce((total, card) => total + (runCampaignHook("guildCardWorth", player, card) || 0), 0);
+}
+
 function provokeOutrage(player, resource, reason) {
     // reason, for its window (#305): what they did ("destroyed a Free city"), { card } for a card or
     // Law that says so, or false for none, where another window already says what to do
     // Rulebook p.16: discard all resources and Guild cards of that type, except a card that says
     // to keep it, and that resource can no longer be spent for its Prelude action
-    // A campaign's Guild Loyalty (the Advocate, Act III) keeps them all (campaign/acttwo.js)
-    const keepAll = typeof keepsGuildCardsOnOutrage == "function" && keepsGuildCardsOnOutrage(player);
-    const lost = keepAll ? [] : getPlayerGuildCards(player).filter(card => card.resource == resource && !card.keepOnOutrage).map(card => card.number);
-    // The Pirate Hoard's stay (campaign/cardstores.js)
-    const safe = runCampaignHook("keptOnOutrage", player, resource) || 0;
-    const note = { player: player, resource: resource, count: Math.max((player[resource + "Value"] || 0) - safe, 0), cards: lost.map(number => getCourtCard(number).name), isNew: !(player.outraged || []).includes(resource), reason: reason };
+    const losses = getOutrageLosses(player, resource), safe = losses.safe, lost = losses.cards.map(card => card.number);
+    const note = { player: player, resource: resource, count: losses.count, cards: lost.map(number => getCourtCard(number).name), isNew: !(player.outraged || []).includes(resource), reason: reason };
     player.guildCards = player.guildCards.filter(number => !lost.includes(number));
     setPlayerResource(player, resource, safe);
     showGuildCardsRow(player);

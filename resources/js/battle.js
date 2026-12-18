@@ -194,8 +194,8 @@ function getBuildingValue(attacker, defender, type) {
             if (noOutrage) { return; }
             const need = getOutrageNeed(attacker, resource);
             const cards = getPlayerGuildCards(attacker).filter(card => card.resource == resource);
-            cost += attacker[resource + "Value"] * weights.resourceLost[need]
-                + cards.filter(card => !card.keepOnOutrage).length * weights.guildCardLost[need];
+            const losses = getOutrageLosses(attacker, resource);
+            cost += losses.count * weights.resourceLost[need] + losses.cards.length * weights.guildCardLost[need] + getOutrageCardCost(attacker, resource);
             // Already Outraged, or a Loyal card ignores it for this resource: no further loss
             if (!(attacker.outraged || []).includes(resource) && !cards.some(card => card.keepOnOutrage)) { cost += weights.preludeLost; }
         });
@@ -383,8 +383,10 @@ function getBattleBuildingTypes() {
     // What each defending building is, fresh ones first. They start as cities on a planet it has a
     // city on, so the bot is careful unless told otherwise
     const options = getPlanetOptions(battle.defender);
-    // A gate city's battle is known from the board (Gate Stations)
-    if (battle.planet != "gate" && !options.some(option => option.value == battle.planet)) { battle.planet = getFirstPlanet(battle.defender); }
+    // A gate city's battle is known from the board (Gate Stations), and so are the Free States' buildings:
+    // they have no city counts, so a Free city was taken for a starport, with no Outrage
+    const known = battle.defender.campaignDefender == "free" && battle.boardSystem != null && battle.planet != null;
+    if (battle.planet != "gate" && !known && !options.some(option => option.value == battle.planet)) { battle.planet = getFirstPlanet(battle.defender); }
     const count = battle.freshBuildings + battle.damagedBuildings;
     while (battle.buildingKinds.length < count) { battle.buildingKinds.push(options.length > 0 ? "city" : "starport"); }
     battle.buildingKinds.length = count;

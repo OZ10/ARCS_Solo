@@ -26,7 +26,9 @@ function getDeclarableAmbitions() {
 function getOutrageTypeCount(player, resource) {
     // What Outrage would cost: its resources and Guild cards of that type, except a card that says
     // to keep it
-    return player[resource + "Value"] + getPlayerGuildCards(player).filter(card => card.resource == resource && !card.keepOnOutrage).length;
+    // Its Fate's own cards count for more (slots.js)
+    const losses = getOutrageLosses(player, resource);
+    return losses.count + losses.cards.length + getOutrageCardCost(player, resource);
 }
 
 function getBestOutrageType(player) {
