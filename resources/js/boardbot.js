@@ -67,6 +67,28 @@ function getSpecialTargetNeeded(id, option, player) {
     return 1;
 }
 
+function getFreeBuildingsInOrder(id) {
+    // The Free buildings here in the order hits take them: damaged first, then a starport before a city,
+    // as only the city Provokes Outrage
+    return getBuildings(id, freeOwner).sort((a, b) => b.damaged - a.damaged || Number(a.kind == "city") - Number(b.kind == "city"));
+}
+
+function getFreeTargetValue(player, id) {
+    // What destroying a Free building here is worth to it: a starport if there is one, as it Provokes no
+    // Outrage; otherwise the city, less what its Outrage would cost (battle.js getBuildingValue)
+    const defender = getSpecialDefender("free");
+    if (getBuildings(id, freeOwner, "starport").length > 0) { return getBuildingValue(player, defender, "starport").value; }
+    return Math.min(...getCityTypes(id).map(resource => getBuildingValue(player, defender, resource).value));
+}
+
+function isFreeTargetWorthIt(player, id, option) {
+    // A raid's resource can be worth the Outrage; a Trophy alone often isn't. A fresh city takes 2 hits, so a
+    // raid with 1 die can't destroy it
+    if (option.resource != null && getBuildings(id, freeOwner).every(building => !building.damaged)) { return true; }
+    const raid = option.resource != null ? defaultBotPersonality.raidWeight * raidNeedFactor[Math.max(getResourceNeed(player, option.resource), 1)] : 0;
+    return getFreeTargetValue(player, id) + raid >= 0;
+}
+
 function findSpecialTargetSystem(player, option) {
     // Where its fresh ships already are with enough, or one Move away (with a card or a Fuel that
     // can Move), or null: the board answers "Is it in reach?"
@@ -77,12 +99,13 @@ function findSpecialTargetSystem(player, option) {
     // Blight threatening its buildings: only where its own buildings are, never a Rival's city (#295)
     const isTarget = id => isSpecialTargetIn(id, option) && !(option.kind == "blight" && option.reason == "clear" && (isGate(id) || getEmptySlotCount(id) == 0))
         && !(option.kind == "blight" && option.reason == "threat" && own(id) == 0)
+        && !(option.kind == "free" && !isFreeTargetWorthIt(player, id, option))
         && !isPeaceBlocked(id, player.number, option.kind);
     // Imperial Officers: the Imperial ships there attack the Blight or the Free States with it, even
     // alone; never the Empire (#296)
     const fresh = id => getShips(id, player.number).fresh + (option.kind != "empire" ? getOfficersImperial(player, id, true) : 0);
     const here = getSystemIds().filter(id => isTarget(id) && fresh(id) >= getSpecialTargetNeeded(id, option, player))
-        .sort((a, b) => own(b) - own(a) || fresh(b) - fresh(a))[0];
+        .sort((a, b) => own(b) - own(a) || (option.kind == "free" ? getFreeTargetValue(player, b) - getFreeTargetValue(player, a) : 0) || fresh(b) - fresh(a))[0];
     if (here != null) { return here; }
     const canMoveFirst = getBotPlay(player) != null ? canBotTakeAction(player, "move")
         : getFleetMove(player) != null || getBotCards(player).some(card => card.actions.includes("move"));
@@ -2203,7 +2226,7 @@ function applyBattleToBoard(losses) {
         }
         if (kind == "free") {
             for (let lost = 0; lost < losses.defenderBuildings; lost++) {
-                const building = getBuildings(system, freeOwner).sort((a, b) => b.damaged - a.damaged)[0];
+                const building = getFreeBuildingsInOrder(system)[0];
                 if (building != null) { removeBuilding(system, freeOwner, building.kind); }
                 // Destroying a Free city Provokes Outrage of its type (campaign rulebook p.15)
                 if (building != null && building.kind == "city") { getCityTypes(system).concat(isPlanet(system) ? [getPlanetResource(system)] : []).filter((resource, index, all) => resource != null && all.indexOf(resource) == index).forEach(resource => provokeOutrage(battle.attacker, resource, "destroyed a Free city")); }
@@ -2292,6 +2315,7 @@ function rethinkBotBattles(player) {
             const target = player.campaignTarget != null && player.campaignTarget.kind == number ? player.campaignTarget : { kind: number };
             return getBattlePlacesFor(player, { campaignDefender: number }).filter(id => getShips(id, player.number).fresh >= getSpecialTargetNeeded(id, target, player)
                 && (target.resource == null || getPlanetResource(id) == target.resource)
+                && !(number == "free" && !isFreeTargetWorthIt(player, id, target))
                 && !(target.reason == "clear" && (isGate(id) || getEmptySlotCount(id) == 0)) && !(target.reason == "threat" && getBuildings(id, player.number).length == 0))[0] || null;
         }
         const rival = getPlayer(number);
