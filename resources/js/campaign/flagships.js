@@ -122,9 +122,16 @@ function addControlArrayCities(playerNumber, cities) {
 const flagshipBuildOrder = [["defense", "upgrade"], ["tractor", "upgrade"], ["slipstream", "upgrade"], ["defense", "armor"], ["control", "upgrade"], ["crane", "upgrade"],
     ["tractor", "armor"], ["slipstream", "armor"], ["control", "armor"], ["crane", "armor"], ["hull", "upgrade"], ["hull", "armor"]];
 
+function getFlagshipBuildOrder(player) {
+    // The Gate Wraith (Act III) wants its Slipstream Drive Upgrade first: a Catapult from its Flagship
+    // collapses a gate (campaign/gatewraith.js, the review 2026-12-18)
+    if (typeof getGateWraith == "function" && getGateWraith() === player) { return [["slipstream", "upgrade"]].concat(flagshipBuildOrder.filter(([slot, part]) => !(slot == "slipstream" && part == "upgrade"))); }
+    return flagshipBuildOrder;
+}
+
 function chooseBotFlagshipBuild(player) {
     if (!hasFlagship(player)) { return null; }
-    const pick = flagshipBuildOrder.find(([slot, part]) => getFlagshipSlotState(player, slot, part).ok);
+    const pick = getFlagshipBuildOrder(player).find(([slot, part]) => getFlagshipSlotState(player, slot, part).ok);
     if (pick == null) { return null; }
     const [slot, part] = pick;
     // One it has left: 5 cities and 5 starports each
@@ -143,7 +150,7 @@ function getFlagshipBuildRank(player, id) {
     // Hull: any planet does for that
     if (!hasFlagship(player) || !isPlanet(id) || !["city", "starport"].some(kind => hasBuildingLeft(player, kind))) { return -1; }
     const type = getPlanetResource(id);
-    return flagshipBuildOrder.findIndex(([key, part]) => {
+    return getFlagshipBuildOrder(player).findIndex(([key, part]) => {
         const slots = player.flagship.slots[key];
         return key != "hull" && slots[part] == null && flagshipSlots.find(slot => slot.key == key)[part] == type
             && (part != "armor" || (slots.upgrade != null && !slots.upgrade.damaged));
@@ -280,6 +287,9 @@ function getBotSlipstreamOffer(player, targetNumber, wantsCity, done = false) {
         if (fateMove == null || !fateMove.flagship) { alone = getFlagshipBuildMove(player, () => true, 0, options); }
         else { alone = getFlagshipFateMove(player, fateMove, () => true, options, done); }
     } finally { botSlipstream = null; }
+    // The Gate Wraith's Catapult into its cluster's gate collapses it (campaign/gatewraith.js): its Flagship
+    // goes too, with or without ships
+    if (where != null && where.breakGate != null && where.from == from) { return { ...where, slipstream: true }; }
     const ships = where == null || where.from != from || where.flagshipMove || where.count == 0 || plain.includes(where.to) ? null : where;
     // Its Fate's Flagship comes before its ships' battle (v171226.03)
     const forFate = alone != null && /for its Fate/.test(alone.why);

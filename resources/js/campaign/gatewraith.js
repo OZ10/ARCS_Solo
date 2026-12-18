@@ -557,27 +557,64 @@ function getDeadLiveCheckHtml() {
 // The bot: when to collapse a gate, and when to hold the Twisted Passage
 
 function getGateWraithMove(player) {
-    // { from, test, why, breakGate } for getFateMoveTarget (fateboard.js), or null
+    // { from, test, why, breakGate, hold } for getFateMoveTarget (fateboard.js), or null
     if (getGateWraith() !== player) { return null; }
     const n = player.number;
-    // Collapse a gate: from a planet it can Catapult from, with fresh ships. Its own starport only
-    // while it has another on the map; a Rival's (Overdrive) any time, as that's theirs destroyed
+    // Its ships in the Twisted Passage stay, enough to keep control until the chapter ends (the review,
+    // 2026-12-18: other Moves took them out again)
+    const hold = id => id == twistedPassageId && getPassageGates().length > 0 && getShips(id, n).fresh > 0 ? getMostRivalFresh(player, id) + 1 : 0;
+    const passages = getPassageGates().length;
+    const many = count => count + " Passage" + (count == 1 ? "" : "s");
+    // Collapse a gate: from a planet it can Catapult from, with fresh ships. Its own starport only while
+    // it has another on the map, or once a Passage is on the map (each one more counts for every ambition
+    // it wins and every chapter it holds the Twisted Passage); a Rival's (Overdrive) any time
     const ownStarports = getBoardBuildings(n, "starport").length;
-    const breaks = getSystemIds().filter(id => getBreakableGate(player, id) != null && getShips(id, n).fresh > 0)
-        .filter(id => getBuildings(id, n, "starport").length == 0 || ownStarports >= 2)
-        .map(id => ({ from: id, gate: getBreakableGate(player, id), rivalStarport: getBuildings(id, n, "starport").length == 0 }))
-        // A Rival's starport first, then the gate with most Rival pieces on it
-        .sort((a, b) => (b.rivalStarport - a.rivalStarport) || (rivalPiecesOn(player, b.gate) - rivalPiecesOn(player, a.gate)));
+    const flagshipAt = typeof getFlagshipSystem == "function" ? getFlagshipSystem(player) : null;
+    const slipstream = typeof botSlipstream != "undefined" && botSlipstream != null && botSlipstream.player == n ? botSlipstream.from : null;
+    const breaks = getSystemIds().filter(id => getBreakableGate(player, id) != null && (getShips(id, n).fresh > 0 || (id == slipstream && id == flagshipAt)))
+        .filter(id => getBuildings(id, n, "starport").length == 0 || ownStarports >= 2 || passages > 0)
+        .map(id => ({ from: id, gate: getBreakableGate(player, id), rivalStarport: getBuildings(id, n, "starport").length == 0 && id != slipstream, slipstream: id == slipstream }))
+        // A Rival's starport first, then its Flagship's Slipstream Drive last (it loses that Upgrade and
+        // Armor), then the gate with most Rival pieces on it
+        .sort((a, b) => (b.rivalStarport - a.rivalStarport) || (a.slipstream - b.slipstream) || (rivalPiecesOn(player, b.gate) - rivalPiecesOn(player, a.gate)));
     if (breaks.length > 0) {
         const best = breaks[0];
-        return { from: best.from, test: id => id == best.gate, breakGate: true,
-            why: "for its Fate: Catapult into " + getSystemShortName(best.gate) + " and collapse it (Breaking Gates): a Passage there, its starport at " + getSystemShortName(best.from) + " destroyed, and everything on the gate to the Twisted Passage" };
+        const what = best.slipstream ? "its Flagship's Slipstream Drive Upgrade and Armor destroyed" : "the starport at " + getSystemShortName(best.from) + " destroyed";
+        return { from: best.from, test: id => id == best.gate, breakGate: true, hold: hold,
+            why: "for its Fate: Catapult into " + getSystemShortName(best.gate) + " and collapse it (Breaking Gates): a Passage there, " + what + ", and everything on the gate to the Twisted Passage" };
     }
     // Hold the Twisted Passage at the end of the chapter (Control the Twisted Passage)
-    if (hasTwistedPassage() && getPassageGates().length > 0 && getChapterController(twistedPassageId) != n) {
-        return { test: id => id == twistedPassageId, why: "for its Fate: to control the Twisted Passage at the end of the chapter (" + getPassageGates().length + " Passage" + (getPassageGates().length == 1 ? "" : "s") + ")" };
+    if (hasTwistedPassage() && passages > 0 && getChapterController(twistedPassageId) != n) {
+        return { test: id => id == twistedPassageId, hold: hold, why: "for its Fate: to control the Twisted Passage at the end of the chapter (" + many(passages) + ")" };
     }
+    // Get ready to collapse a gate next turn (the review, 2026-12-18)
+    const ready = getGateWraithBreakSetup(player);
+    if (ready != null) { return { ...ready, hold: hold }; }
+    // Holding it: its ships there stay
+    if (hold(twistedPassageId) > 0) { return { test: () => false, hold: hold, why: "for its Fate: to keep control of the Twisted Passage (" + many(passages) + ")" }; }
     return null;
+}
+
+function isBreakablePlanet(id) {
+    // A planet whose cluster's gate is still in play, with no Passage yet
+    const gate = getCluster(id) + "g";
+    return isPlanet(id) && isSystemInPlay(id) && isSystemInPlay(gate) && !hasPassage(gate);
+}
+
+function getGateWraithBreakSetup(player) {
+    // Where to go so that it can collapse a gate next turn, or null. With a Flagship and its Slipstream
+    // Drive Upgrade: its Flagship to a planet by an unbroken gate (its prelude Catapults it in). Without
+    // the Upgrade it builds that first (getFlagshipBuildOrder). Without a Flagship: fresh ships to its
+    // own starport by an unbroken gate
+    const n = player.number;
+    if (typeof hasFlagship == "function" && hasFlagship(player)) {
+        const at = getFlagshipSystem(player);
+        if (player.flagship.slots.slipstream.upgrade == null || at == null || isBreakablePlanet(at)) { return null; }
+        return { flagship: true, test: isBreakablePlanet, why: "for its Fate: its Flagship to a planet by a gate still in play, to Catapult into it with its Slipstream Drive and collapse it" };
+    }
+    const sites = getSystemIds().filter(id => isBreakablePlanet(id) && getBuildings(id, n, "starport").length > 0 && getShips(id, n).fresh == 0);
+    if (sites.length == 0) { return null; }
+    return { flagship: false, test: id => sites.includes(id), why: "for its Fate: ships to its starport by a gate still in play, to Catapult into the gate and collapse it" };
 }
 
 function rivalPiecesOn(player, id) {
