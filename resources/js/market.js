@@ -38,6 +38,11 @@ function isMarketCardClosed(entry) {
 }
 
 function removeFromMarket(number) {
+    // A card's own number takes a copy of it when only a copy is there (#311)
+    if (!courtMarket.some(entry => entry.number == number) && Number(number) < courtCopyStep) {
+        const copy = courtMarket.find(entry => getBaseCardNumber(entry.number) == number);
+        if (copy != null) { courtMarket = courtMarket.filter(entry => entry !== copy); return; }
+    }
     courtMarket = courtMarket.filter(entry => entry.number != number);
 }
 
@@ -429,10 +434,12 @@ function changeMarketAgents(number, playerNumber, change) {
 }
 
 function addToMarket(number) {
-    courtMarket.push({ number: parseInt(number), agents: {} });
-    logManualChange({ type: "marketAdd", number: parseInt(number) });
+    // A copy of a card already there gets a number of its own (#311)
+    const placed = getFreeMarketNumber(parseInt(number));
+    courtMarket.push({ number: placed, agents: {} });
+    logManualChange({ type: "marketAdd", number: placed });
     // A campaign's Librarians attaches a lore card to the card that refilled the Court (campaign/fatedeals.js)
-    if (typeof afterMarketAdded == "function") { afterMarketAdded(parseInt(number)); }
+    if (typeof afterMarketAdded == "function") { afterMarketAdded(placed); }
     SaveAllSettings();
     showCourtWindow();
     refreshTurnSummary();

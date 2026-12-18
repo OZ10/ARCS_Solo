@@ -142,9 +142,33 @@ const courtCards = [
         {})
 ];
 
+// A second (or third) copy of a card in the market has a number of its own (#311): 1000 (or 2000) plus the
+// card's. It is the same card in every other way, and held as the card's own number
+const courtCopyStep = 1000;
+const courtCopies = {};
+
+function getBaseCardNumber(number) {
+    const n = Number(number);
+    return n >= courtCopyStep ? n % courtCopyStep : n;
+}
+
 function getCourtCard(number) {
+    if (Number(number) >= courtCopyStep) {
+        const base = getCourtCard(getBaseCardNumber(number));
+        if (base == null) { return undefined; }
+        if (courtCopies[number] == null || Object.getPrototypeOf(courtCopies[number]) !== base) { courtCopies[number] = Object.assign(Object.create(base), { copyNumber: Number(number) }); }
+        return courtCopies[number];
+    }
     // A campaign has Court cards of its own (campaignhooks.js)
     return courtCards.find(card => card.number == number) || runCampaignHook("courtCard", number);
+}
+
+function getFreeMarketNumber(number) {
+    // The number a card takes in the market: its own, or a copy's when it's there already (#311)
+    const base = getBaseCardNumber(number);
+    let n = base;
+    for (let copy = 1; courtMarket.some(entry => entry.number == n) && copy < 9; copy++) { n = copy * courtCopyStep + base; }
+    return n;
 }
 
 function getCourtPool() {
