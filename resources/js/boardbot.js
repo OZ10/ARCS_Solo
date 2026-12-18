@@ -1191,6 +1191,17 @@ function chooseBoardMoveAny(player, battleTarget, wantsCity, avoid = []) {
         // Ships of its there already, but too few to battle well: a Fate that raids brings its fleet in first
         const raider = typeof battleTarget == "number" && runCampaignHook("raidFleet", player) != null ? getPlayer(battleTarget) : null;
         const there = getBattleSystem(player, battleTarget);
+        // In a campaign, a Fate's battle may need one system, such as a Rival city the Overlord wants destroyed
+        // (campaign/cfates.js): it Moves there when one Move does it with good odds
+        const site = typeof battleTarget == "number" ? runCampaignHook("battleSite", player, getPlayer(battleTarget)) : null;
+        if (site != null && site != there && ok(site)) {
+            const owner = getPlayer(battleTarget);
+            const toSite = getSystemsWithShips(player.number).filter(from => from != site && getMovableFresh(player, from) > 0 && !isSettledSpot(player, from) && getMoveDestinationsWithImperial(from, player.number).includes(site))
+                .map(from => ({ from: from, to: site, count: Math.max(Math.min(getMovableFresh(player, from), getShips(from, player.number).fresh - getHeldFresh(player, from, "battle", site)), 0) }))
+                .filter(option => option.count > 0 && isFavourableBattle(getBattleOdds(player, owner, site, option.count + getFlagshipDiceAt(player, option.from))))
+                .sort((a, b) => b.count - a.count);
+            if (toSite.length > 0) { return { ...toSite[0], why: "to battle" }; }
+        }
         const tooFew = raider != null && there != null && !isFavourableBattle(getBattleOdds(player, raider, there));
         const goodFor = option => raider == null || (canBattleIn(option.to, player.number, raider.number) && isFavourableBattle(getBattleOdds(player, raider, option.to, option.count + getFlagshipDiceAt(player, option.from))));
         const loot = option => raider == null ? 0 : getRaidSiteWorth(player, raider, option.to) - getShips(option.to, raider.number).fresh;

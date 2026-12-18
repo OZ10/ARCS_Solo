@@ -198,6 +198,8 @@ function getBuildingValue(attacker, defender, type) {
             cost += losses.count * weights.resourceLost[need] + losses.cards.length * weights.guildCardLost[need] + getOutrageCardCost(attacker, resource);
             // Already Outraged, or a Loyal card ignores it for this resource: no further loss
             if (!(attacker.outraged || []).includes(resource) && !cards.some(card => card.keepOnOutrage)) { cost += weights.preludeLost; }
+            // In a campaign, a Fate that gains from a new Outrage, such as the Overlord (campaign/cfates.js)
+            if (!(attacker.outraged || []).includes(resource)) { gain += runCampaignHook("outrageGain", attacker, resource) || 0; }
         });
     }
     return { gain: gain, cost: cost, value: gain - cost };
