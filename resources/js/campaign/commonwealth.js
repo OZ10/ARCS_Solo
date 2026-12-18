@@ -19,7 +19,11 @@ const callForArmisticeNumber = 25;
 const massCallForArmisticeNumber = 26;
 
 function isCommonwealthInPlay() {
-    return typeof campaign != "undefined" && campaign != null && campaign.act >= 2 && players.some(player => !player.isNeutral && campaign.players[player.number] != null && hasFate(player, 2));
+    // With the Founder, or after it: a Founder who failed Act II takes a new Fate, and scraps only its title and
+    // marker. The Membership Law and the Member titles stay (F2 23)
+    if (typeof campaign == "undefined" || campaign == null || campaign.act < 2) { return false; }
+    return players.some(player => !player.isNeutral && campaign.players[player.number] != null && hasFate(player, 2))
+        || (campaign.commonwealth != null && campaign.commonwealth.members.length > 0);
 }
 
 function getFounder() {
@@ -40,6 +44,25 @@ function isCommonwealthMember(playerNumber) {
     const commonwealth = getCommonwealth();
     return commonwealth != null && typeof playerNumber == "number" && commonwealth.members.includes(playerNumber);
 }
+
+function hasSpiritOfFreedom(player) {
+    // Act III. Only a Founder who completed Act II keeps the Fate (rulebook p.29); one who completed it and chose
+    // a new Fate keeps the card
+    if (campaign == null || campaign.act < 3 || player == null || typeof player.number != "number") { return false; }
+    const state = getCampaignPlayer(player);
+    if (state == null) { return false; }
+    if (state.fate == founderFate) { return true; }
+    return state.previousFate == founderFate && !(getCourtDeck().changes || []).some(change => change.from == getFate(founderFate).name + ", " + actNames[2] + " failed");
+}
+
+// "You may secure cards from the Court where you are tied for most agents (but not zero) with a Rival who is
+// not a Commonwealth Member" (market.js canSecureEntry)
+registerCampaignHook("secureTie", (entry, player) => {
+    if (!hasSpiritOfFreedom(player)) { return undefined; }
+    const own = getMarketAgents(entry, player);
+    const tied = players.filter(other => other !== player && !other.isNeutral && getMarketAgents(entry, other) == own);
+    return own > 0 && tied.length > 0 && tied.every(other => typeof other.number == "number" && !isCommonwealthMember(other.number)) ? true : undefined;
+});
 
 function getMembers() {
     const commonwealth = getCommonwealth();
@@ -69,8 +92,20 @@ function applyCommonwealthDisgrace() {
 }
 
 // The Armistice: while one is in the Court, Members can't harm each other or Free buildings (board.js canHarmIn)
+function getArmisticeCourtCount() {
+    // Attached to Court cards, or drawn from the Court deck onto its own
+    return courtMarket.reduce((total, entry) => total + (getBaseCardNumber(entry.number) == armisticeNumber ? 1 : 0) + (entry.attached || []).filter(number => number == armisticeNumber).length, 0);
+}
+
 function isArmisticeInCourt() {
-    return isCommonwealthInPlay() && courtMarket.some(entry => (entry.attached || []).includes(armisticeNumber));
+    return isCommonwealthInPlay() && getArmisticeCourtCount() > 0;
+}
+
+function getArmisticeDeckCount() {
+    // Those not tucked behind the Edict nor in the Court: the Intermission put them in the Court deck with the
+    // cards they were attached to (rulebook p.28)
+    const commonwealth = getCommonwealth();
+    return commonwealth == null ? 0 : Math.max(armisticeCount - commonwealth.tucked - getArmisticeCourtCount(), 0);
 }
 
 function isArmisticeBlocked(attackerNumber, defenderNumber) {
@@ -90,6 +125,7 @@ function getArmisticeBlocks(player) {
 }
 
 function getArmisticeHost() {
+    // null when it's on its own in the Court
     const entry = courtMarket.find(item => (item.attached || []).includes(armisticeNumber));
     return entry == null ? null : getCourtCard(entry.number).name;
 }
@@ -271,7 +307,7 @@ function showCallForArmistice(number) {
     const commonwealth = getCommonwealth();
     const name = number == massCallForArmisticeNumber ? "Mass Call for Armistice" : "Call for Armistice";
     // Act III replaces Call for Armistice with Mass Call; with no Members, it's scrapped
-    if (commonwealth == null || commonwealth.members.length == 0 || (number == callForArmisticeNumber && campaign.act >= 3)) {
+    if (commonwealth == null || commonwealth.members.length == 0 || (number == callForArmisticeNumber && (campaign.edicts || []).includes(massCallForArmisticeNumber))) {
         campaign.edicts = (campaign.edicts || []).filter(edict => edict != number);
         SaveAllSettings();
         nextFateEdict();
@@ -362,9 +398,10 @@ function chooseArmistice(number, card) {
 // secureMarketCard, ransackMarketCard). The agents go where they do their owners least good, the
 // securer's own where it wants them most. Returns a line, or null
 function beforeArmisticeSecure(entry, player) {
-    const count = (entry.attached || []).filter(number => number == armisticeNumber).length;
+    // Attached, or the Armistice itself (drawn from the Court deck)
+    const count = (entry.attached || []).filter(number => number == armisticeNumber).length + (getBaseCardNumber(entry.number) == armisticeNumber ? 1 : 0);
     if (count == 0) { return null; }
-    entry.attached = entry.attached.filter(number => number != armisticeNumber);
+    entry.attached = (entry.attached || []).filter(number => number != armisticeNumber);
     const commonwealth = getCommonwealth();
     if (commonwealth != null) { commonwealth.tucked = Math.min(commonwealth.tucked + count, armisticeCount); }
     const others = courtMarket.filter(item => item !== entry && !isMarketCardClosed(item));
@@ -388,7 +425,7 @@ function beforeArmisticeSecure(entry, player) {
         entry.agents[owner] = 0;
     });
     SaveAllSettings();
-    return "Armistice: tuck it back behind Edict 25, and move the agents on " + getCourtCard(entry.number).name + (moved.length > 0 ? ": " + moved.join(", ") : "") + ".";
+    return "Armistice: tuck it back behind Edict 25, and move the agents on " + (getBaseCardNumber(entry.number) == armisticeNumber ? "it" : getCourtCard(entry.number).name) + (moved.length > 0 ? ": " + moved.join(", ") : "") + ".";
 }
 
 // Members' Free buildings: a Member uses Free buildings in systems the Empire doesn't control as if

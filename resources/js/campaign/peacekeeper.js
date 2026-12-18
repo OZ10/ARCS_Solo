@@ -277,6 +277,14 @@ function getPeaceBreakWorth(player, cluster) {
     return (grand * w.grand + (theirs - gives(player.number)) * w.dividend) * (w.early + w.late * Math.min(turnNumber / 6, 1)) - w.cost;
 }
 
+function getPirateBreakWorth(player, rival, cluster) {
+    // The Pirate in Act III: a Rival to rob for its Hoard, or one to drive out of its Haven (rumors.js)
+    if (campaign.act != 3 || !hasFate(player, 12) || rival == null || typeof rival.number != "number") { return 0; }
+    const loot = wantsLoot(player) ? getLootWorth(player, rival) * 1.5 : 0;
+    const haven = isInPirateHaven(player, rival) && getCluster(campaign.rumors.haven) == cluster ? 1 : 0;
+    return loot + haven;
+}
+
 function canWinAtPeace(player, rival, cluster) {
     // With a Weapon: a battle there at good odds, with the ships it has there or a fleet one Move away
     return getSystemIds().some(id => {
@@ -292,8 +300,9 @@ function getPeaceBreaks(player) {
     if (peaceBusy || player == null || player.isHuman || getPeacekeeper() == null || player === getPeacekeeper() || board.clusterTokens == null) { return []; }
     peaceBusy = true;
     try {
-        return withPeaceView(player, true, () => getCeasefireClusters(true).map(cluster => ({ cluster: cluster, worth: getPeaceBreakWorth(player, cluster) })).filter(item => item.worth > 0)
-            .flatMap(item => players.filter(rival => rival !== player && typeof rival.number == "number" && canWinAtPeace(player, rival, item.cluster)).map(rival => ({ ...item, rival: rival })))
+        return withPeaceView(player, true, () => getCeasefireClusters(true).map(cluster => ({ cluster: cluster, worth: getPeaceBreakWorth(player, cluster) }))
+            .flatMap(item => players.filter(rival => rival !== player && typeof rival.number == "number").map(rival => ({ ...item, rival: rival, worth: item.worth + getPirateBreakWorth(player, rival, item.cluster) })))
+            .filter(item => item.worth > 0 && canWinAtPeace(player, item.rival, item.cluster))
             .sort((a, b) => b.worth - a.worth || Number(b.rival === getPeacekeeper()) - Number(a.rival === getPeacekeeper())));
     } finally { peaceBusy = false; }
 }

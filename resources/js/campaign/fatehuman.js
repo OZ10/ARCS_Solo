@@ -82,7 +82,8 @@ function getFatePlaces(player, kind) {
             // Any with no Blight: the roll says which cluster (its own window, campaign/blightcards.js)
             return canPlaceBlight() ? getSeedSystems().map(id => place({ kind: "fate:seed", system: id }, "")) : [];
         case "revolt": {
-            const damaged = id => getImperial(id).damaged + players.filter(other => other !== player).reduce((total, other) => total + getShips(id, other.number).damaged, 0);
+            // Not Members' ships while an Armistice is in the Court (commonwealth.js)
+            const damaged = id => getImperial(id).damaged + players.filter(other => other !== player && !isArmisticeBlocked(player.number, other.number)).reduce((total, other) => total + getShips(id, other.number).damaged, 0);
             return getSystemIds().filter(id => getBuildings(id, freeOwner, "city").some(city => !city.damaged) && damaged(id) > 0 && !isPeaceBlocked(id, player.number)).map(id => place({ kind: "fate:revolt", system: id }, damaged(id) + " damaged Rival or Imperial ships destroyed"));
         }
         case "portal": case "banner": case "witness": {

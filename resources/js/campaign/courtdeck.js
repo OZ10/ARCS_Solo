@@ -365,6 +365,8 @@ function getDeckOutOfPlay(number) {
 registerCampaignHook("courtPool", () => getDeckNumbers().map(getCourtCard)
     // Claims of Nobility, put back into the deck with the card it was attached to (campaign/warden.js)
     .concat(getClaims() != null && getClaims().deck ? [claimsCard] : [])
+    // Armistices returned with the cards they were attached to (campaign/commonwealth.js)
+    .concat(typeof getArmisticeDeckCount == "function" && getArmisticeDeckCount() > 0 ? [armisticeCard] : [])
     // Lore cards no one holds (courtcards.js)
     .concat(loreCards.filter(lore => !(campaign.scrappedLore || []).includes(lore.number) && !players.some(player => (player.lore || []).includes(lore.number))).map(lore => getLoreCourtCard(loreCourtBase + lore.number))));
 
@@ -379,6 +381,7 @@ registerCampaignHook("courtCardFree", card => {
     // A copy left to add to the market: not already there, and not all held (market.js)
     // A lore card attached by Librarians isn't free either (campaign/fatedeals.js)
     if (card.type == "lore") { return !courtMarket.some(entry => entry.number == card.number || (entry.attached || []).includes(card.number)); }
+    if (getBaseCardNumber(card.number) == armisticeNumber) { return getArmisticeDeckCount() > 0; }
     // A second copy may join the first (#311)
     return getHeldCount(card.number) + getCourtCount(card.number) < getDeckCount(card.number);
 });

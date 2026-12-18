@@ -361,9 +361,17 @@ function getHavenMove(player) {
     // A bot Pirate with enough on its Hoard: one of its pieces in the Haven's system, and one that stays
     // (Laugh at Your Rivals' Folly, 2). Its reason on screen mustn't say it's the Haven
     const rumors = campaign.rumors;
-    if (player.isHuman || rumors == null || rumors.mode != "app" || rumors.haven == null || getHoardCount(player) < 2) { return null; }
+    // All Act, not only once its Hoard has 2: its piece there has to be in place at the end of a chapter
+    if (player.isHuman || rumors == null || rumors.mode != "app" || rumors.haven == null) { return null; }
     const haven = rumors.haven, others = getBuildings(haven, player.number).length > 0 || hasFlagshipAt(haven, player.number);
     return { flagship: false, test: id => id == haven && !hasLoyalPiece(id, player.number), hold: id => id == haven && !others ? 1 : 0, why: "to hold the planet there" };
+}
+
+function isInPirateHaven(pirate, rival) {
+    // A Rival's piece in its Haven's system: Laugh at Your Rivals' Folly (1) needs none. Only a bot Pirate's,
+    // whose Haven the app knows
+    const rumors = campaign.rumors;
+    return pirate != null && !pirate.isHuman && rumors != null && rumors.mode == "app" && rumors.haven != null && rumors.pirate == pirate.number && rival != null && typeof rival.number == "number" && hasLoyalPiece(rumors.haven, rival.number);
 }
 
 function needsHavenGuesses() {
@@ -372,7 +380,8 @@ function needsHavenGuesses() {
 
 function getBotHavenGuess(player) {
     // A planet it controls that fits what it knows; null for none
-    const known = (campaign.rumors.known[player.number] || []);
+    // What it peeked at, and the Rumors flipped face up for all to see
+    const known = (campaign.rumors.known[player.number] || []).concat(campaign.rumors.tokens.filter(token => token.up).map(token => ({ system: token.system, truth: token.truth })));
     const fits = id => known.every(item => {
         const sameCluster = getCluster(id) == getCluster(item.system), sameSymbol = getRumorPlanetLetter(id) == getRumorPlanetLetter(item.system);
         if (item.truth === false) { return !sameCluster && !sameSymbol; }
@@ -380,8 +389,11 @@ function getBotHavenGuess(player) {
         if (item.truth == "symbol") { return sameSymbol; }
         return sameCluster || sameSymbol;
     });
-    const candidates = getRumorPlanets().filter(id => getControllerFor(id, player.number) == player.number && fits(id));
-    return known.some(item => item.truth !== false) ? candidates[0] || null : null;
+    // A wrong guess costs nothing, so it always guesses: first where the Pirate has pieces, which anyone can see
+    const pirate = getPlayer(campaign.rumors.pirate);
+    const candidates = getRumorPlanets().filter(id => getControllerFor(id, player.number) == player.number && fits(id))
+        .sort((a, b) => Number(pirate != null && hasLoyalPiece(b, pirate.number)) - Number(pirate != null && hasLoyalPiece(a, pirate.number)));
+    return candidates[0] || null;
 }
 
 function showHavenGuesses(then) {

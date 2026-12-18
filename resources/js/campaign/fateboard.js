@@ -410,7 +410,8 @@ function getFateBoardOffer(player, kind, can) {
         }
         case "revolt": {
             // The Founder's Incite Revolt: a system with a fresh Free city and damaged Rival or Imperial ships
-            const damagedThere = id => getImperial(id).damaged + players.filter(other => other !== player).reduce((total, other) => total + getShips(id, other.number).damaged, 0);
+            // Not Members' ships while an Armistice is in the Court (commonwealth.js)
+            const damagedThere = id => getImperial(id).damaged + players.filter(other => other !== player && !isArmisticeBlocked(player.number, other.number)).reduce((total, other) => total + getShips(id, other.number).damaged, 0);
             const systems = getSystemIds().filter(id => getBuildings(id, freeOwner, "city").some(city => !city.damaged) && damagedThere(id) > 0 && !isPeaceBlocked(id, player.number));
             const system = best(systems, damagedThere);
             return system == null ? null : { where: { kind: "fate:revolt", system: system }, text: "destroy the " + damagedThere(system) + " damaged Rival and Imperial ship" + (damagedThere(system) == 1 ? "" : "s") + " at " + getSystemName(system) + ", ignoring the Truce Law. No Trophies (Incite Revolt)",
@@ -488,7 +489,7 @@ function applyFateBoardStep(player, where) {
         case "fate:harvest": applyHarvest(player, system); break;
         case "fate:seed": returnSeedAgents(player, where.agents); placeDamagedBlight(system); break;
         case "fate:revolt": {
-            players.filter(other => other !== player).forEach(other => { const ships = getShips(system, other.number); if (ships.damaged > 0) { setShips(system, other.number, ships.fresh, 0); noteDestroyedShips(other.number, { before: ships, after: { fresh: ships.fresh, damaged: 0 } }); syncPanelFromBoard(other); } });
+            players.filter(other => other !== player && !isArmisticeBlocked(player.number, other.number)).forEach(other => { const ships = getShips(system, other.number); if (ships.damaged > 0) { setShips(system, other.number, ships.fresh, 0); noteDestroyedShips(other.number, { before: ships, after: { fresh: ships.fresh, damaged: 0 } }); syncPanelFromBoard(other); } });
             const imperial = { ...getImperial(system) }; setImperial(system, imperial.fresh, 0);
             noteDestroyedShips("imperial", { before: imperial, after: { fresh: imperial.fresh, damaged: 0 } });
             applyCeasefireAfterBattle(system, player);

@@ -251,7 +251,9 @@ const actThreeSteers = {
     12: { ...fateSteers[12][2],
         notes: ["<b>Keeps its Hoard</b>, and spends the resources in its slots as usual (Laugh at Your Rivals' Folly, 1 and 2).",
             "<b>Raids</b> Rivals holding resources first."],
-        table: "<b>Rumors of the Haven:</b> the Haven stays secret. Follow the cards." },
+        table: "<b>Rumors of the Haven:</b> the Haven stays secret. Follow the cards.",
+        // Robbing Rivals for its Hoard, and those with pieces in its Haven's system (not said on screen)
+        target: (player, rival) => getLootWorth(player, rival) * 1.5 + (isInPirateHaven(player, rival) ? 1 : 0) },
     13: { ...fateSteers[13][2], deny: "warlord",
         notes: ["<b>Never declares Warlord</b>, and chases it once a Rival does (Gorge the Blight with Bodies, 1).",
             "<b>Feeds its Blight Hunger</b>: it moves ships to the Blight until the next Crises would destroy enough pieces, and prefers Crises to Edicts then (2). It won't battle the Blight.",
