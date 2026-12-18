@@ -336,6 +336,16 @@ registerCampaignHook("resourceNeed", (player, resource, need) => {
     return getPeaceBreaks(player).length > 0 ? 1 : undefined;
 });
 
+function wantsPeaceWeapon(player) {
+    // A bot with no Weapon to spend, and a Peace worth breaking with one
+    return !player.isHuman && getPeacekeeper() != null && getSpendable(player, "weapons") == 0 && getPeaceBreaks(player).length > 0;
+}
+
+registerCampaignHook("taxWanted", (player, resource) => {
+    // With its slots full: worth a resource it needs less, as its only way to break a Peace worth breaking (turnplan.js)
+    return resource == "weapons" && wantsPeaceWeapon(player) ? true : undefined;
+});
+
 registerCampaignHook("keepsResource", (player, resource) => {
     // Its last Weapon, while a Peace is worth breaking
     if (resource != "weapons" || player.isHuman || getPeacekeeper() == null || getSpendable(player, "weapons") != 1) { return undefined; }

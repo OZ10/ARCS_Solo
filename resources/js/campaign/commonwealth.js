@@ -436,6 +436,14 @@ function isMemberFreeSystem(id, playerNumber) {
     return isCommonwealthMember(playerNumber) && !isEmpireControlled(id);
 }
 
+registerCampaignHook("taxableType", (player, resource) => {
+    // A bot plans its Tax with the Free cities it may tax too (turnplan.js getTaxTargets): a Member's, and
+    // those in systems it controls (board.js getTaxableCities). The Pirate's only Weapon in Act III may be a
+    // Free city's (the user, 2026-12-18: all bots should tax Free cities)
+    if (player == null || typeof player.number != "number" || player.isNeutral) { return undefined; }
+    return getTaxableCities(player.number).some(city => city.owner == freeOwner && !city.slot && city.resource == resource) ? true : undefined;
+});
+
 function addCommonwealthCities(playerNumber, cities) {
     if (!isCommonwealthMember(playerNumber)) { return cities; }
     const listed = city => cities.some(other => other.system == city.system && other.owner == city.owner && other.resource == city.resource);
