@@ -59,8 +59,12 @@ registerCampaignHook("mulligan", player => {
     // 2 players: Event cards stay in the hand, and only as many cards are drawn as were discarded (rulebook p.12)
     const keep = player.cards.filter(card => isEventCard(card) && !card.played);
     const discard = player.cards.filter(card => !keep.includes(card));
-    player.cards = keep.concat(discardPile.splice(0, discard.length));
+    // The hand is discarded before drawing (base rulebook p.19): with too few cards left in the pile (teaching the
+    // Faith scraps some), the rest come from the pile with the discarded cards shuffled in
+    const drawn = discardPile.splice(0, discard.length);
     discardPile = shuffleCards(discardPile.concat(discard));
+    if (drawn.length < discard.length) { drawn.push(...discardPile.splice(0, discard.length - drawn.length)); }
+    player.cards = keep.concat(drawn);
     return true;
 });
 
