@@ -56,6 +56,8 @@
 //   assaultRerolls(attacker, defender) battle.js: how many assault dice it may reroll (Hunter Squads)
 //   battleReason(player, rival)   boardbot.js getUsefulRivalBattle: why to battle this Rival, or undefined
 //   battleSiteBonus(player, rival, system) boardbot.js getBattleSystem: more (or less) that a system is worth
+//   battleSite(player, rival)     boardbot.js chooseBoardMoveAny: the system its battle with this Rival should be in, to Move to
+//   outrageGain(attacker, resource) battle.js getBuildingValue: what a new Outrage of this type is worth to its Fate
 //   needsWeaponToBattle(player)   prelude.js: true when its only Weapon must be kept to battle with (Ceasefires)
 //   takeAttached(player, entry)   market.js takeAttachedCards: a campaign card attached that isn't kept with the
 //                                 Guild cards: its name in a list, once carried out (Claims of Nobility)
