@@ -615,7 +615,8 @@ function applyFateSetupsToBoard(act) {
         add(peacekeeper, "Put a <b>Ceasefire</b> on each cluster: " + (peace.length > 0 ? "Peace in cluster" + (peace.length == 1 ? " " : "s ") + peace.join(", ") + ", War elsewhere" : "War in all of them"), "Put a Ceasefire token");
     }
     // A bot Overlord with no Outrage Provokes it once, to place 2 ships at a planet of that type
-    // (#292). The type that costs it least; not Sycophants as well
+    // (#292). A type it can count for its objective, then the one that costs it least; not Sycophants as well
+    // (campaign/cfates.js getOverlordSetupType)
     const overlord = players.find(player => hasFate(player, 17));
     // A human Overlord chooses in a window after this one (mock-up M3)
     if (act == 3 && overlord != null && overlord.isHuman && (overlord.outraged || []).length == 0) {
@@ -623,8 +624,7 @@ function applyFateSetupsToBoard(act) {
         add(overlord, "You choose in the next window", "With no Outrage", true);
     }
     if (act == 3 && overlord != null && !overlord.isHuman && (overlord.outraged || []).length == 0) {
-        const resource = preludeResources.slice().sort((a, b) => getOutrageTypeCount(overlord, a) - getOutrageTypeCount(overlord, b)
-            || getSystemIds().filter(id => isPlanet(id) && getPlanetResource(id) == b).length - getSystemIds().filter(id => isPlanet(id) && getPlanetResource(id) == a).length)[0];
+        const resource = getOverlordSetupType(overlord);
         noSycophants = true;
         provokeOutrage(overlord, resource, false);
         noSycophants = false;

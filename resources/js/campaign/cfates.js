@@ -769,3 +769,78 @@ function giveArbiter() {
     setCampaignWindow("The Arbiter", "<p class=\"mb-1\">The app has changed the panels. On the table:</p>" + lines.map(line => getTickStep(line)).join("")
         + "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" onclick=\"finishArbiter()\">Next: scoring</button>", holder);
 }
+// The Overlord (Act III, its review 2026-12-18): Rule by Fear Alone counts 1 for each resource type it holds that matches
+// its Outrage, Control by Fear Alone 2 for each planet type it controls that does, at the end of each chapter. With one
+// Outrage that's 3 a chapter at most, short of 20. A new Outrage comes from destroying a Rival's city, so it weighs that
+// city's Outrage as a gain while the ones it has can't complete its objective in the chapters left, less what Reach
+// Rejects Overlord (Edict 65) would take from it
+
+const overlordFate = 17;
+const overlordWeights = { step: 1, power: 0.25, planet: 2, tax: 1 };
+
+function getOverlordChaptersLeft() {
+    return Math.max(chaptersInAct[3] - roundNumber + 1, 0);
+}
+
+function getOverlordCeiling(player, types) {
+    // The most the objective can still advance with these Outrage types: 3 for each, each chapter left
+    return types.length * 3 * getOverlordChaptersLeft();
+}
+
+function getOverlordOutrageGain(player, resource) {
+    // A new Outrage type to a bot Overlord, as building values (battle.js getBuildingValue). 0 when it doesn't need one
+    if (campaign == null || campaign.act != 3 || player == null || player.isHuman || !hasFate(player, overlordFate)) { return 0; }
+    const state = getCampaignPlayer(player), outraged = player.outraged || [];
+    if (state == null || state.objective == null || state.objective <= 0 || outraged.includes(resource)) { return 0; }
+    const left = getOverlordChaptersLeft(), short = state.objective - getOverlordCeiling(player, outraged);
+    if (left == 0 || short <= 0) { return 0; }
+    // Up to 3 a chapter: 1 for holding one, 2 for a planet of that type to control
+    const planets = getSystemIds().filter(id => isPlanet(id) && getPlanetResource(id) == resource).length;
+    const steps = Math.min((1 + (planets > 0 ? 2 : 0)) * left, short);
+    const loss = (overlordOutrageLoss[Math.min(outraged.length + 1, 5)] || 0) - (overlordOutrageLoss[Math.min(outraged.length, 5)] || 0);
+    return Math.max(steps * overlordWeights.step - loss * left * overlordWeights.power, 0);
+}
+
+registerCampaignHook("outrageGain", (player, resource) => {
+    const gain = getOverlordOutrageGain(player, resource);
+    return gain > 0 ? gain : undefined;
+});
+
+function getOverlordCities(player, rival) {
+    // A Rival's cities on planets of a type it would gain from being Outraged on, where it can battle them
+    return getSystemIds().filter(id => isPlanet(id) && getBuildings(id, rival.number, "city").length > 0 && getOverlordOutrageGain(player, getPlanetResource(id)) > 0
+        && canBattleIn(id, player.number, rival.number) && (getShips(id, player.number).fresh > 0 || getMoveSources(player, id).some(from => getShips(from, player.number).fresh > 0)));
+}
+
+registerCampaignHook("battleReason", (player, rival) => {
+    // Reason enough to battle this Rival (boardbot.js getUsefulRivalBattle)
+    if (!hasFate(player, overlordFate) || player.isHuman || campaign.act != 3 || typeof rival.number != "number") { return undefined; }
+    const id = getOverlordCities(player, rival)[0];
+    return id == null ? undefined : "to destroy Player " + rival.number + "'s city on a " + preludeResourceNames[getPlanetResource(id)] + " planet: that Outrage counts for its objective (Rule and Control by Fear Alone)";
+});
+
+registerCampaignHook("battleSiteBonus", (player, rival, id) => {
+    // Which system: a city whose Outrage it wants (boardbot.js getBattleSystem)
+    if (!hasFate(player, overlordFate) || player.isHuman || campaign.act != 3 || rival == null || typeof rival.number != "number") { return undefined; }
+    if (!isPlanet(id) || getBuildings(id, rival.number, "city").length == 0) { return undefined; }
+    const gain = getOverlordOutrageGain(player, getPlanetResource(id));
+    return gain > 0 ? gain : undefined;
+});
+
+registerCampaignHook("battleSite", (player, rival) => {
+    // A: the city to Move to for this battle, the one its Outrage is worth most (boardbot.js chooseBoardMoveAny)
+    if (!hasFate(player, overlordFate) || player.isHuman || campaign.act != 3 || rival == null || typeof rival.number != "number") { return undefined; }
+    const best = getOverlordCities(player, rival).sort((a, b) => getOverlordOutrageGain(player, getPlanetResource(b)) - getOverlordOutrageGain(player, getPlanetResource(a)))[0];
+    return best != null ? best : undefined;
+});
+
+function getOverlordSetupType(player) {
+    // The setup's one Outrage: a type it can count, so a planet of it to control and a city to tax for it, then
+    // the type that costs it least, then the one with most planets
+    const n = player.number, w = overlordWeights;
+    const planets = resource => getSystemIds().filter(id => isPlanet(id) && getPlanetResource(id) == resource);
+    const worth = resource => (planets(resource).some(id => getChapterController(id) == n) ? w.planet : 0)
+        + (getTaxableCities(n).some(city => city.resource == resource && !city.slot) ? w.tax : 0) - getOutrageTypeCount(player, resource);
+    return preludeResources.slice().sort((a, b) => worth(b) - worth(a) || planets(b).length - planets(a).length)[0];
+}
+
