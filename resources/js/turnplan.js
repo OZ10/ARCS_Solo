@@ -11,7 +11,8 @@ function getTaxTargets(player) {
     // types (Gate Stations)
     // Then what its plan needs next (#293): an ambition it's chasing still comes first
     const value = resource => getResourceNeed(player, resource) * turnPlanWeights.taxPerNeed + getTaxPlanNeed(player, resource) * turnPlanWeights.taxForPlan;
-    return preludeResources.filter(resource => hasCityOfType(player, resource))
+    // In a campaign, cities it may tax that aren't its own, such as a Commonwealth Member's Free cities (campaign/commonwealth.js)
+    return preludeResources.filter(resource => hasCityOfType(player, resource) || runCampaignHook("taxableType", player, resource) === true)
         .sort((a, b) => value(b) - value(a));
 }
 
@@ -105,7 +106,8 @@ function canTaxToReplace(player, resource) {
 
 function isTaxResourceWanted(player, resource) {
     // Worth swapping one it holds for (#255, #273): an ambition it's chasing, or its plan's next need (#293)
-    return getResourceNeed(player, resource) == 2 || getTaxPlanNeed(player, resource) > 0;
+    // In a campaign, one its Fate's board needs, such as a Weapon to break a Peace with (campaign/peacekeeper.js)
+    return getResourceNeed(player, resource) == 2 || getTaxPlanNeed(player, resource) > 0 || runCampaignHook("taxWanted", player, resource) === true;
 }
 
 function isTaxWorthTaking(player, planned) {
