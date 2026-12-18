@@ -91,14 +91,14 @@ function getHumanActionNote(player, type) {
             const places = getHumanBattlePlaces(player).map(place => ({ system: place.system, who: place.rivals.map(rival => "Player " + rival) }));
             if (campaignOn) {
                 getAttackSystems(player).forEach(id => {
-                    const found = Object.keys(kinds).filter(kind => (kind != "empire" || !isRegent(player)) && !(kind == "free" && typeof cannotHarmFree == "function" && cannotHarmFree(player)) && isSpecialTargetIn(id, { kind: kind }) && !isPeaceBlocked(id, number, kind)).map(kind => kinds[kind]);
+                    const found = Object.keys(kinds).filter(kind => (kind != "empire" || !isRegent(player)) && !(kind == "free" && typeof cannotBattleFree == "function" && cannotBattleFree(player)) && isSpecialTargetIn(id, { kind: kind }) && !isPeaceBlocked(id, number, kind)).map(kind => kinds[kind]);
                     if (found.length == 0) { return; }
                     const place = places.find(item => item.system == id);
                     if (place != null) { place.who = place.who.concat(found); } else { places.push({ system: id, who: found }); }
                 });
             }
-            // At Peace with no Weapon (campaign/peacekeeper.js)
-            const peace = typeof getPeaceTurnNote == "function" ? getPeaceTurnNote(player) : "";
+            // At Peace with no Weapon (campaign/peacekeeper.js), and an Armistice in the Court (campaign/commonwealth.js, #315)
+            const peace = [typeof getPeaceTurnNote == "function" ? getPeaceTurnNote(player) : "", typeof getArmisticeTurnNote == "function" ? getArmisticeTurnNote(player) : ""].filter(text => text != "").join(". ");
             return places.length > 0 ? "Where your ships can battle: " + places.map(place => getSystemName(place.system) + " (" + place.who.join(", ") + ")").join(", ") + (peace != "" ? ". " + peace : "")
                 : peace != "" ? peace : "None of your ships share a system with a Rival";
         }
@@ -1159,7 +1159,8 @@ function getBattlePlacesFor(attacker, defender) {
     // the Blight and the Free States too, never the Empire (#296)
     if (defender.campaignDefender != null) {
         // Book of Liberation: they can't harm Free buildings (campaign/liberation.js)
-        if (defender.campaignDefender == "free" && typeof cannotHarmFree == "function" && cannotHarmFree(attacker)) { return []; }
+        // An Armistice in the Court: Members can't harm Free buildings (campaign/commonwealth.js, #315)
+        if (defender.campaignDefender == "free" && typeof cannotBattleFree == "function" && cannotBattleFree(attacker)) { return []; }
         const imperial = defender.campaignDefender == "empire" ? [] : imperialOnly;
         return [...new Set(getAttackSystems(attacker).concat(imperial))].filter(id => isSpecialTargetIn(id, { kind: defender.campaignDefender }) && !isPeaceBlocked(id, attacker.number, defender.campaignDefender));
     }
@@ -1189,6 +1190,8 @@ function showBattleSystems() {
     if (typeof getFeudalBattleNote == "function") { holder.innerHTML += tagPlayerNames(getFeudalBattleNote()); }
     // What a battle at Peace costs (campaign/peacekeeper.js)
     if (typeof getPeaceBattleNote == "function") { holder.innerHTML += tagPlayerNames(getPeaceBattleNote()); }
+    // Who an Armistice in the Court stops it battling (campaign/commonwealth.js, #315)
+    if (typeof getArmisticeBattleNote == "function") { holder.innerHTML += tagPlayerNames(getArmisticeBattleNote()); }
     // Hunter Squads' rerolls (campaign/steward.js)
     if (typeof getHunterBattleNote == "function") { holder.innerHTML += tagPlayerNames(getHunterBattleNote()); }
 }
