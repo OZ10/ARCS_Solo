@@ -319,10 +319,12 @@ function getForgiveTargets(caller) {
 
 let forgivePick = null;
 
-function showCallToOrderForgive() {
+function showCallToOrderForgive(rival = null) {
     const caller = roundEvent.player;
     const targets = getForgiveTargets(caller);
     if (targets.length == 0) { showSummit(); return; }
+    // From that Rival's choice in the Call to Order (#319)
+    if (rival != null && targets.some(target => target.rival == rival) && (forgivePick == null || forgivePick.rival != rival)) { forgivePick = targets.find(target => target.rival == rival); }
     if (forgivePick == null || !targets.some(target => target.rival == forgivePick.rival && target.resource == forgivePick.resource)) { forgivePick = targets[0]; }
     const choice = target => {
         const chosen = target.rival == forgivePick.rival && target.resource == forgivePick.resource;

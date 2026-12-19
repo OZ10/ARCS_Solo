@@ -156,13 +156,21 @@ function showSummit() {
     const player = roundEvent.player;
     const state = getCampaignPlayer(player);
     const noRegents = !players.some(other => getCampaignPlayer(other).title == "regent");
-    const button = (label, note, action) => "<button type=\"button\" class=\"btn btn-outline-secondary w-100 mb-2 text-start summitaction\" onclick=\"" + action + "\"><b>" + label + "</b><small>" + note + "</small></button>";
+    // Choices like the Deal buttons: the explanation above, a short choice each (the user, 2026-12-19, #319)
+    const choice = (id, label, note, action) => "<button type=\"button\" class=\"btn btn-outline-secondary\" id=\"" + id + "\" onclick=\"" + action + "\">" + label + "<small>" + note + "</small></button>";
+    const group = (text, buttons) => "<p class=\"small mb-1 mt-2\">" + text + "</p><div class=\"negobtns mb-2\">" + buttons + "</div>";
     let actions = "";
-    if (isCouncilDecided()) { actions += button("Petition the Council", "Flip the Imperial Council to In Session.", "petitionCouncil()"); }
-    if (state.title == "regent") { actions += button("Leave the Empire", "Become an Outlaw." + (isFirstRegent(player) ? " The First Regent tile goes to the Regent with the most Power." : ""), "leaveEmpire(" + player.number + "); showSummit()"); }
-    // Reconcile with the Outraged (the Pacifist, Act III): Forgive a Rival for a Psionic (fatedeals.js)
-    if (typeof getForgiveTargets == "function" && getForgiveTargets(player).length > 0) { actions += button("Forgive a Rival", "Reconcile with the Outraged: give a Rival 1 Psionic and take one of their Outrage as a Favor.", "showCallToOrderForgive()"); }
-    if (state.title == "outlaw" && noRegents) { actions += button("Revive the Empire", "There are no Regents: become a Regent and take the First Regent tile.", "reviveEmpire(" + player.number + "); showSummit()"); }
+    const empire = [], empireText = [];
+    if (isCouncilDecided()) { empire.push(choice("petitionCouncil", "Petition the Council", "to In Session", "petitionCouncil()")); empireText.push("Petition the Council flips the Imperial Council to In Session."); }
+    if (state.title == "regent") { empire.push(choice("leaveEmpire", "Leave the Empire", "become an Outlaw", "leaveEmpire(" + player.number + "); showSummit()")); empireText.push("Leaving the Empire makes you an Outlaw" + (isFirstRegent(player) ? ", and the First Regent tile goes to the Regent with the most Power." : ".")); }
+    if (empire.length > 0) { actions += group(empireText.join(" "), empire.join("")); }
+    // Reconcile with the Outraged (the Pacifist, Act III): Forgive a Rival for a Psionic (fatedeals.js), one choice per Rival
+    const forgive = typeof getForgiveTargets == "function" ? getForgiveTargets(player) : [];
+    if (forgive.length > 0) {
+        actions += group("Reconcile with the Outraged: give a Rival 1 Psionic and take one of their Outrage as a Favor.", [...new Set(forgive.map(target => target.rival))].map(rival => choice("forgive" + rival, "Forgive Player " + rival,
+            "Outraged by " + forgive.filter(target => target.rival == rival).map(target => preludeResourceNames[target.resource] + (target.resource == "fuel" ? "" : "s")).join(", "), "showCallToOrderForgive(" + rival + ")")).join(""));
+    }
+    if (state.title == "outlaw" && noRegents) { actions += group("There are no Regents: you may become a Regent and take the First Regent tile.", choice("reviveEmpire", "Revive the Empire", "become First Regent", "reviveEmpire(" + player.number + "); showSummit()")); }
     setCampaignWindow("Summit: Player " + player.number + " calls it to order",
         "<div class=\"turnsection\"><div class=\"turnlabel\">Call to Order</div>"
         // Short, with the Favors you hold (the user, 2026-11-28)
