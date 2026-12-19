@@ -126,8 +126,11 @@ function getPeaceSectionHtml(back) {
         + "<small>" + getPeaceWhoText(ask.cluster) + "</small></div><div class=\"d-flex gap-1\"><button type=\"button\" class=\"btn btn-primary btn-sm\" id=\"peaceAgree" + index + "\" onclick=\"answerPeace(" + index + ", true, '" + back + "')\">Agree</button>"
         + "<button type=\"button\" class=\"btn btn-outline-secondary btn-sm\" onclick=\"answerPeace(" + index + ", false, '" + back + "')\">No</button></div></div>").join("");
     const humans = getHumanNegotiators().filter(player => getBrokerOptions(player).length > 0);
-    const buttons = humans.map(player => "<button type=\"button\" class=\"btn btn-outline-secondary w-100 mt-2 text-start summitaction\" id=\"brokerPeace" + player.number + "\" onclick=\"showBrokerPeace(" + player.number + ", '" + back + "')\"><b>Broker Peace</b>" + (humans.length > 1 ? " (Player " + player.number + ")" : "")
-        + "<small>Flip a cluster to Peace, if players with 2 or more systems there agree</small></button>").join("");
+    // Choices like the Deal buttons, one for each cluster (the user, 2026-12-19, #319)
+    const buttons = humans.length == 0 ? "" : "<p class=\"small mb-1 mt-2\">Flip a cluster from War to Peace, if players with 2 or more systems there agree.</p><div class=\"negobtns\">"
+        + humans.map(player => getBrokerOptions(player).map((option, index) => "<button type=\"button\" class=\"btn btn-outline-secondary\"" + (index == 0 ? " id=\"brokerPeace" + player.number + "\"" : "")
+            + " onclick=\"brokerPick = { player: " + player.number + ", back: '" + back + "', cluster: " + option.cluster + ", with: {} }; showBrokerPeace(" + player.number + ", '" + back + "')\">Broker Peace in Cluster " + option.cluster
+            + "<small>" + (humans.length > 1 ? "Player " + player.number + " &middot; " : "") + "you control " + option.mine + "</small></button>").join("")).join("") + "</div>";
     if (peace.lines.length == 0 && asks == "" && buttons == "") { return ""; }
     return "<div class=\"turnsection\"><div class=\"turnlabel\">Peace Accords</div>" + peace.lines.map(line => getTickStep(line)).join("") + asks + buttons + "</div>";
 }

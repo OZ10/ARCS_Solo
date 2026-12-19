@@ -58,6 +58,17 @@ function openDeal(botNumber, back) {
     showDealBuilder();
 }
 
+function getFavorDealHint(deal, refused) {
+    // Only the Summit's caller may Return Favors, in its Call to Order (#319)
+    if (deal.back != "human" || roundEvent == null || roundEvent.player !== deal.human) { return ""; }
+    const held = (getCampaignPlayer(deal.human).favors || {})[deal.bot.number] || 0;
+    if (held == 0) { return ""; }
+    const n = deal.bot.number;
+    return "<div class=\"alert alert-info py-2 px-3 small mb-2" + (refused ? " mt-2" : "") + "\"><i class=\"bi bi-info-circle\"></i> You hold <b>" + held + " of Player " + n + "'s Favor" + (held == 1 ? "" : "s") + "</b>. "
+        + (refused ? "Player " + n + " can refuse a deal" : "A deal needs Player " + n + "'s consent") + ", but you called this Summit: <b>Return Favors</b> in the Call to Order forces it to give you something, with no consent. "
+        + "<a href=\"#\" id=\"dealReturnFavors\" onclick=\"negotiation = null; showReturnFavors(" + n + "); return false;\">Return Favors</a></div>";
+}
+
 function closeDeal() {
     const { back, bot, human } = negotiation;
     negotiation = null;
@@ -172,7 +183,7 @@ function showDealBuilder() {
     };
     const humans = getHumanNegotiators();
     const who = humans.length > 1 ? "<div class=\"brseg mb-2\">" + humans.map(other => "<button type=\"button\" class=\"btn " + (other === human ? "btn-dark" : "btn-outline-secondary") + "\" onclick=\"setDealHuman(" + other.number + ")\">Player " + other.number + "<small>offering</small></button>").join("") + "</div>" : "";
-    setCampaignWindow("Deal with Player " + bot.number, who + getDealSummaryHtml(deal) + getMonopolyConsentNote(deal) + getAdvocateConsentNote(deal)
+    setCampaignWindow("Deal with Player " + bot.number, who + getFavorDealHint(deal, false) + getDealSummaryHtml(deal) + getMonopolyConsentNote(deal) + getAdvocateConsentNote(deal)
         + "<div class=\"dealside\"><div class=\"turnlabel\">You give</div>" + side("give", human, bot) + "</div>"
         + "<div class=\"dealside\"><div class=\"turnlabel\">You want from Player " + bot.number + "</div>" + side("want", bot, human) + "</div>"
         + "<button type=\"button\" class=\"btn btn-primary w-100\" onclick=\"offerDeal()\">Offer to Player " + bot.number + "</button>"
@@ -351,14 +362,14 @@ function offerDeal() {
         deal.counter = { ...deal, give: give, counter: null };
         const asked = describeDealSide(extra, null, false);
         setCampaignWindow("Deal with Player " + deal.bot.number, getDealSummaryHtml(deal) + reply("counter", "Player " + deal.bot.number + " would do it for more",
-            weighed.reasons.concat("It would do the deal if you also give " + asked + "."))
+            weighed.reasons.concat("It would do the deal if you also give " + asked + ".")) + getFavorDealHint(deal, true)
             + "<div class=\"negobtns\"><button type=\"button\" class=\"btn btn-primary\" onclick=\"acceptDeal(true)\">Accept<small>" + describeDealSide(give, deal.giveDelegate, deal.invite == "give") + "</small></button>"
             + "<button type=\"button\" class=\"btn btn-outline-secondary\" onclick=\"showDealBuilder()\">Change my offer<small>Back to the deal</small></button></div>"
             + "<button type=\"button\" class=\"btn btn-outline-secondary w-100 mt-2\" onclick=\"closeDeal()\">No deal</button>", deal.bot);
         return;
     }
     setCampaignWindow("Deal with Player " + deal.bot.number, getDealSummaryHtml(deal) + reply("no", "Player " + deal.bot.number + " refuses",
-        weighed.reasons.concat(gap > dealValues.counterRange ? "It would give up far more than it gets." : "Nothing you have left would make up for it."))
+        weighed.reasons.concat(gap > dealValues.counterRange ? "It would give up far more than it gets." : "Nothing you have left would make up for it.")) + getFavorDealHint(deal, true)
         + "<div class=\"negobtns\"><button type=\"button\" class=\"btn btn-outline-secondary\" onclick=\"showDealBuilder()\">Change my offer<small>Back to the deal</small></button>"
         + "<button type=\"button\" class=\"btn btn-outline-secondary\" onclick=\"closeDeal()\">No deal<small>Back to the Summit</small></button></div>", deal.bot);
 }

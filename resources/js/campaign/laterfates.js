@@ -43,7 +43,7 @@ const laterFates = {
         act3: { setup: "Scrap Call for Armistice and add Mass Call for Armistice (26). Gain Freedom Fighters (27).",
             grand: "Secure Freedom for All", conditions: ["The Commonwealth won its ambition, and 3 Free cities aren't controlled by the Empire or a non-Member.", "The Commonwealth won its ambition, and 7 such Free cities."],
             // Counted from the Commonwealth's win and the board (campaign/commonwealth.js)
-            count: player => countSecureFreedom() } },
+            count: player => countSecureFreedom(), why: player => getSecureFreedomWhy() } },
     3: { act2: { start: startAll(12), setup: "Put the 5 Monopoly cards (13-17) in the supply, each holding its resource's supply. Add Gain Monopolies (18), Monopoly Consent (19) and War Profiteering (20). Put the War Profiteer marker on Warlord.",
             text: "<b>Corner the Market:</b> 1 each time you gain a Monopoly from the supply. <b>...And Hold It:</b> at the end of a chapter, 1 for each Monopoly you have.",
             // The app tracks the Monopolies (campaign/monopolies.js): Corner the Market is counted in Gain Monopolies
@@ -289,7 +289,7 @@ function applyLaterAutoObjectives() {
         const seekers = getPortalSeekersCount(player);
         // The Caretaker's go with the ones it fulfils, in its own window, when it has a Golem
         if (campaign.act == 3 && hasFate(player, 5) && getGolems(player).length > 0) { return; }
-        if (data != null && data.grand != null && data.count != null && data.count(player) != null) { applyGrandAmbitions(player, Math.min(data.count(player) + seekers, 2)); return; }
+        if (data != null && data.grand != null && data.count != null && data.count(player) != null) { applyGrandAmbitions(player, Math.min(data.count(player) + seekers, 2), data.why != null ? data.why(player) : null); return; }
         if (data == null || data.grand == null || hasFate(player, 5)) { applyGrandAmbitions(player, seekers); }
         if (data == null || state.objective == null || state.objective == 0) { return; }
         (data.auto || []).forEach(auto => {
@@ -325,7 +325,13 @@ function getLaterChapterQuestions() {
     return questions;
 }
 
-function applyGrandAmbitions(player, fulfilled) {
+function applyGrandAmbitions(player, fulfilled, why = null) {
+    // Every Act III grand ambition scored goes in the chapter's objectives window, 0 included (#319)
+    const fate = campaign.players[player.number] != null ? getLaterFate(getCampaignPlayer(player).fate, 3) : null;
+    if (campaign.act == 3 && (fulfilled > 0 || (fate != null && fate.grand != null))) {
+        campaign.grandLog = (campaign.grandLog || []).filter(entry => entry.player != player.number);
+        campaign.grandLog.push({ player: player.number, count: Math.min(fulfilled, 2), why: why });
+    }
     if (fulfilled == 0) { return; }
     const power = (grandAmbitionPower[roundNumber] || grandAmbitionPower[4])[Math.min(fulfilled, 2) - 1];
     setPlayerPower(player, player.powerValue + power);
@@ -341,4 +347,6 @@ function resetChapterCounts() {
     campaign.blightHunger = 0;
     // Secure Freedom for All: the Commonwealth's win is for this chapter (commonwealth.js)
     campaign.commonwealthWon = false;
+    campaign.commonwealthScored = null;
+    campaign.grandLog = [];
 }

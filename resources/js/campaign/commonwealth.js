@@ -243,6 +243,7 @@ registerCampaignHook("ambitionsScored", results => {
     if (ambition == null) { return undefined; }
     const won = results.filter(result => result.ambition == ambition && !result.player.isNeutral);
     const founder = getFounder();
+    campaign.commonwealthScored = { ambition: ambition, won: won.length > 0 && isCommonwealthMember(won[0].player.number) };
     if (won.length > 0 && isCommonwealthMember(won[0].player.number)) {
         campaign.commonwealthWon = true;
         if (campaign.act == 2 && founder != null) { advanceObjective(founder, 2 * getMembers().length, "The Commonwealth won " + capitalise(ambition) + ": " + getMembers().length + " Members (Distribute Power Fairly)"); }
@@ -259,6 +260,16 @@ function countFreeCitiesForAll() {
         if (isEmpireControlled(id) || (typeof controller == "number" && !isCommonwealthMember(controller))) { return total; }
         return total + getBuildings(id, freeOwner, "city").length;
     }, 0);
+}
+
+function getSecureFreedomWhy() {
+    // Why Secure Freedom for All scored what it did this chapter (#319)
+    const scored = campaign.commonwealthScored;
+    if (!isCommonwealthInPlay()) { return "There is no Commonwealth."; }
+    if (scored == null) { return "The Commonwealth Ambition marker wasn't on an ambition this chapter, so the Commonwealth couldn't win one."; }
+    if (!scored.won) { return "The Commonwealth didn't win " + capitalise(scored.ambition) + ", the ambition with its marker."; }
+    const free = countFreeCitiesForAll();
+    return "The Commonwealth won " + capitalise(scored.ambition) + ". " + free + " Free cit" + (free == 1 ? "y isn't" : "ies aren't") + " controlled by the Empire or a non-Member (3 for one, 7 for both).";
 }
 
 function countSecureFreedom() {

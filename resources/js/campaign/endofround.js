@@ -168,8 +168,9 @@ function showSummit() {
         // Short, with the Favors you hold (the user, 2026-11-28)
         + "<p class=\"small mb-2\">" + getHeldFavorsText(state) + "</p>"
         // Return Favors (mock-up M3, negotiation.js): force a Rival's Negotiation actions, targeting you
-        + (hasFavorsToReturn(player) ? button("Return Favors", "Give a Rival's Favors back to force their Negotiation actions, with you as the target: 1 Favor each, a resource, Guild card or Golem its raid cost.", "showReturnFavors()") : "")
-        + actions + (actions == "" ? "<p class=\"small text-secondary\">Nothing else to do in the Call to Order.</p>" : "")
+        // Choices like the Deal buttons, one for each Rival (the user, 2026-12-19, #319)
+        + getReturnFavorsButtons(player)
+        + actions + (actions == "" ? "<p class=\"small text-secondary mt-2\">Nothing else to do in the Call to Order.</p>" : "")
         + "<p class=\"small mb-0\">Player " + player.number + " is " + (getCampaignPlayer(player).title == "regent" ? "a Regent" : "an Outlaw") + (isFirstRegent(player) ? " and the First Regent" : "") + ". The Council is " + (isCouncilDecided() ? "Decided" : "In Session") + ".</p></div>"
         // Deals with the bots (negotiation.js)
         + getOfferResultsHtml()
@@ -177,6 +178,15 @@ function showSummit() {
         + getPeaceSectionHtml("human")
         + getNegotiationsHtml("human")
         + "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" onclick=\"endSummit()\">End the Summit</button>", player);
+}
+
+function getReturnFavorsButtons(player) {
+    const favors = getCampaignPlayer(player).favors || {};
+    const held = players.filter(other => other !== player && campaign.players[other.number] != null && (favors[other.number] || 0) > 0);
+    if (held.length == 0) { return ""; }
+    return "<p class=\"small mb-1 mt-2\">Return a Rival's Favor to force their Negotiation, no consent needed: 1 Favor each, a resource, Guild card or Golem its raid cost.</p><div class=\"negobtns mb-2\">"
+        + held.map(other => "<button type=\"button\" class=\"btn btn-outline-secondary\" id=\"returnFavor" + other.number + "\" onclick=\"showReturnFavors(" + other.number + ")\">Return Player " + other.number + "'s Favor"
+            + "<small>" + favors[other.number] + " held &middot; " + getFate(getCampaignPlayer(other).fate).name + "</small></button>").join("") + "</div>";
 }
 
 function getHeldFavorsText(state) {

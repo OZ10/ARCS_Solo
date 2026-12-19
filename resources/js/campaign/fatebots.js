@@ -313,7 +313,7 @@ function showChapterObjectivesIfAny(carryOn) {
     // What moved this chapter and what the app needs to be told; true if the window is shown
     const moved = players.filter(player => (getCampaignPlayer(player).objectiveLog || []).length > 0);
     chapterQuestions = getChapterQuestions().concat(getLaterChapterQuestions()).map(question => ({ ...question, answer: 0 }));
-    if (moved.length == 0 && chapterQuestions.length == 0) { resetChapterCounts(); return undefined; }
+    if (moved.length == 0 && chapterQuestions.length == 0 && (campaign.grandLog || []).length == 0) { resetChapterCounts(); return undefined; }
     chapterCarryOn = carryOn;
     showChapterObjectives();
     return true;
@@ -346,8 +346,26 @@ function showChapterObjectives() {
         + "</b><button type=\"button\" onclick=\"stepChapterAnswer(" + index + ", 1)\" aria-label=\"One more\"><i class=\"bi bi-plus\"></i></button></span></div>").join("");
     showCampaignWindow("End of chapter " + roundNumber + ": objectives", "<p class=\"mb-2\">The objective markers that moved this chapter" + (questions != "" ? ", and what the app needs to be told" : "") + ". Move them on the Power track to match.</p>"
         + (rows != "" ? "<div class=\"turnsection\"><div class=\"turnlabel\">Worked out by the app</div>" + rows + "</div>" : "")
+        + getGrandAmbitionsHtml()
         + (questions != "" ? "<div class=\"turnsection\"><div class=\"turnlabel\">Tell the app</div>" + questions + "</div>" : "")
         + "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" onclick=\"finishChapterObjectives()\">OK</button>", null, true);
+}
+
+function getGrandAmbitionsHtml() {
+    // The Act III grand ambitions scored this chapter, 0 of 2 included, and why (#319)
+    const log = campaign.grandLog || [];
+    if (log.length == 0) { return ""; }
+    const power = grandAmbitionPower[roundNumber] || grandAmbitionPower[4];
+    const rows = log.map(entry => {
+        const player = getPlayer(entry.player), state = getCampaignPlayer(player), data = getLaterFate(state.fate, 3);
+        const name = data != null && data.grand != null ? data.grand : "Portal Seekers";
+        const conditions = data != null && data.conditions != null ? "(1) " + data.conditions[0] + " (2) " + data.conditions[1] : "You control the Portal token.";
+        const gain = entry.count == 0 ? 0 : power[entry.count - 1];
+        return "<div class=\"objrow\"><span>Player " + player.number + " &middot; " + getFate(state.fate).name + ": <b>" + name + "</b>"
+            + "<small class=\"d-block text-secondary\">" + conditions + "</small>" + (entry.why != null ? "<small class=\"d-block\">" + entry.why + "</small>" : "") + "</span>"
+            + "<span class=\"objdelta" + (gain == 0 ? " text-secondary" : "") + "\">" + entry.count + " of 2" + (gain > 0 ? "<small class=\"d-block\">+" + gain + " Power</small>" : "<small class=\"d-block text-secondary\">no Power</small>") + "</span></div>";
+    }).join("");
+    return "<div class=\"turnsection\"><div class=\"turnlabel\">Grand ambitions (one: " + power[0] + " Power, both: " + power[1] + ")</div>" + rows + "</div>";
 }
 
 function stepChapterAnswer(index, change) {
