@@ -248,6 +248,48 @@ function applyEmpathyForAll() {
 // Rebuke of the Empaths (Edict 60, the Pacifist): with Empath declared, each player discards the
 // resources matching their Outrage, and each player with no Psionic Outrage gains 1 Psionic. Not
 // Guild cards, or resources frozen on cards (Captives, Merchant League): only the panel's resources
+// Guilds Decry Terror (Edict 75, the Partisan's Act II completed): "If Diplomatic Fiasco is not in the
+// Court, search the Court deck for it, attach it to the Imperial Council card, and flip the Imperial
+// Council to its In Session side." Not in the Court deck either: nothing happens (the user, 2026-12-21)
+const guildsDecryNumber = 75;
+const fiascoNumber = 103;
+
+function isFiascoInCourtDeck() {
+    // Copies not held or in the Court, less those the app saw discarded (courtdeck.js)
+    const seen = getCourtDeck().seen.filter(item => Number(item.number) == fiascoNumber).length;
+    return getDeckOutOfPlay(fiascoNumber) - seen > 0;
+}
+
+function showGuildsDecryTerror() {
+    const result = getEdictResult(guildsDecryNumber, () => {
+        if (isInCourt(fiascoNumber)) { return { inCourt: true }; }
+        const council = getCouncilEntry();
+        if (council == null || !isFiascoInCourtDeck()) { return { found: false }; }
+        const decided = isCouncilDecided();
+        council.attached = (council.attached || []).concat(fiascoNumber);
+        setCouncilInSession();
+        return { found: true, decided: decided };
+    });
+    const intro = "<div class=\"policy\">If Diplomatic Fiasco isn't in the Court: attach it from the Court deck to the Imperial Council, and flip the Council to In Session.</div>"
+        + "<p class=\"mt-2 mb-0\">" + (result.inCourt ? "Diplomatic Fiasco is in the Court: nothing happens." : result.found ? "Diplomatic Fiasco is in the Court deck." : "Diplomatic Fiasco isn't in the Court deck: nothing happens.") + "</p>";
+    const lines = !result.found ? [] : [getStepLine("<i class=\"bi bi-paperclip\"></i>", "<b>Search the Court deck for Diplomatic Fiasco</b> and attach it to the Imperial Council (shuffle the deck)")]
+        .concat(result.decided ? [getStepLine("<i class=\"bi bi-arrow-repeat\"></i>", "<b>Flip the Imperial Council to In Session</b>")] : []);
+    showEdictSteps(guildsDecryNumber, "Guilds Decry Terror", intro, lines);
+}
+
+registerCampaignHook("takeAttached", (player, entry) => {
+    // Whoever secures the Council with Diplomatic Fiasco attached secures it too: its When Secured
+    // (Rivals resolve its Crisis), as for one secured on its own (market.js). Not a Guild card
+    if (campaign == null || entry.number == fiascoNumber || !(entry.attached || []).includes(fiascoNumber)) { return undefined; }
+    entry.attached = entry.attached.filter(number => number != fiascoNumber);
+    const card = getCourtCard(fiascoNumber);
+    queueLeaderWindow(() => {
+        showVoxForPlayer(player, card);
+        if (!player.isHuman) { bootstrap.Modal.getOrCreateInstance(document.getElementById("guildModal")).show(); }
+    });
+    return undefined;
+});
+
 function showRebukeOfTheEmpaths() {
     const name = "Rebuke of the Empaths";
     if (!declaredAmbitions.includes("empath") && (roundEvent.edictResults || {})[60] == null) {

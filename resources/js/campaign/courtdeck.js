@@ -285,7 +285,7 @@ const actTwoResolutions = {
     5: { completed: "Add the 3 Golem Worship (17-19) to the Court deck.",
         failed: "Scrap the 3 Golem Worship (17-19). Add all the Unstable cards in the Court discard pile to the Court deck." },
     6: { completed: "Add Guilds Decry Terror (19) to the rules booklet. Add the 2 Terror Strikes (20-21) to the Court deck. Scrap Spacing Union (22) and Arms Union (23).",
-        failed: "Scrap Guilds Decry Terror and the 2 Terror Strikes (19-21). Add Spacing Union and Arms Union (22-23) to the Court deck." },
+        failed: "Scrap Guilds Decry Terror and the 2 Terror Strikes (19-21). Add Spacing Union and Arms Union (22-23) to the Court deck.", addEdicts: [75] },
     7: { completed: "Scrap the 2 Imperial Defectors (15-16). Add the 2 Mass Uprisings (17-18) to the Court deck.",
         failed: "Add the 2 Imperial Defectors (15-16) to the Court deck. Scrap the 2 Mass Uprisings (17-18)." },
     8: { completed: "Record the Ideals on the log. If you have The Young Light, scrap it and gain The Prophet (25); otherwise scrap The Prophet. Scrap Secret Order (26), Set Lay Doctrine (27) and Repressed Faith (28).",

@@ -423,6 +423,7 @@ function nextFateEdict() {
     if (number == 60) { showRebukeOfTheEmpaths(); return; }
     if (number == 65) { showReachRejectsOverlord(); return; }
     if (number == 70) { showRebukeOfTheKeepers(); return; }
+    if (number == guildsDecryNumber) { showGuildsDecryTerror(); return; }
     if (number == 90) { showSetDoctrine(); return; }
     nextFateEdict();
 }
@@ -2053,6 +2054,9 @@ function applyResolutions() {
             (rules.gain || []).forEach(number => { if (!player.guildCards.includes(number)) { player.guildCards.push(number); } });
             // The Believer: The Young Light becomes The Prophet
             if (rules.swap != null && player.guildCards.includes(rules.swap.from)) { player.guildCards = player.guildCards.filter(number => number != rules.swap.from).concat(rules.swap.to); }
+            // Edicts it adds to the rules booklet (Guilds Decry Terror, the Partisan's Act II)
+            campaign.edicts = campaign.edicts || [];
+            (rules.addEdicts || []).forEach(number => { if (!campaign.edicts.includes(number)) { campaign.edicts.push(number); } });
         } else {
             campaign.edicts = (campaign.edicts || []).filter(number => !(rules.scrapEdicts || []).includes(number));
             if (rules.failClearsOutrage) { player.outraged = []; }
