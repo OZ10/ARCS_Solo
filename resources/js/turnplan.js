@@ -539,8 +539,9 @@ function getActionPlanScore(player, action, focus) {
             // Damage only matters for intercepts and control, which are about ships, and a building
             // takes hits only once the ships are gone. A city is worth it if it's chasing that
             // resource. With lots of ships, a damaged one matters less
-            // The board shows nothing of its is damaged (#183)
-            if (getDamagedPiece(player) == null) { return { score: planImpossible }; }
+            // The board shows nothing of its is damaged (#183), and no campaign Fate card uses a Repair
+            // instead (the Planet Breaker's Repair Hammer, the Planet Breaker review 2026-12-21)
+            if (getDamagedPiece(player) == null && getExtraActionUses(player, "repair") == 0) { return { score: planImpossible }; }
             const city = getTaxTargets(player).find(resource => getResourceNeed(player, resource) == 2);
             if (declaredAmbitions.includes("warlord")) { score += weights.repairWarlord; }
             else if (player.shipsBoardValue < fewShipsOnBoard) { score += weights.repairFewShips; }
@@ -660,7 +661,7 @@ function getTurnPlan(player) {
         const agentsLeft = getAgentsLeft(player);
         const canInfluenceAgain = agentsLeft == null || chosen.filter(pick => pick.action == "influence").length < agentsLeft;
         // No more Repairs than the board has damaged pieces of its, after its prelude (#145, #211)
-        const canRepairAgain = chosen.filter(pick => pick.action == "repair").length < getDamagedPieceCount(player);
+        const canRepairAgain = chosen.filter(pick => pick.action == "repair").length < getDamagedPieceCount(player) + getExtraActionUses(player, "repair");
         const canMoveAgain = chosen.filter(pick => pick.action == "move").length < usefulMoves;
         const best = available.filter(action => scores[action].score > planImpossible && (action != "tax" || canTaxAgain) && (action != "secure" || canSecureAgain) && (action != "influence" || canInfluenceAgain) && (action != "repair" || canRepairAgain) && (action != "move" || canMoveAgain))
             .sort((a, b) => value(b) - value(a))[0];
