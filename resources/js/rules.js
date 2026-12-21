@@ -25,7 +25,8 @@ const ambitionMarkerValues = {
 // area too: the First Regent's Imperial Trust, Merchant League's (ambitionExtra, campaign rulebook p.27)
 const ambitionResources = {
     tycoon: player => player.fuelValue + player.materialsValue + getGuildIconCount(player, "fuel") + getGuildIconCount(player, "materials") + getCartelSupply(player, "fuel") + getCartelSupply(player, "materials") + getAmbitionExtra(player, "tycoon"),
-    tyrant: player => player.captivesValue,
+    // In a campaign, the Guardian's Green Vault adds Material and Fuel (ambitionExtra)
+    tyrant: player => player.captivesValue + getAmbitionExtra(player, "tyrant"),
     // In a campaign, War Profiteering adds Weapons (ambitionExtra)
     warlord: player => player.trophiesValue + getAmbitionExtra(player, "warlord"),
     keeper: player => player.relicsValue + getGuildIconCount(player, "relics") + getCartelSupply(player, "relics") + getAmbitionExtra(player, "keeper"),
