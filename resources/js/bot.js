@@ -134,7 +134,7 @@ function avoidsConstruction(player) {
     // It was told it can't build or repair, or it has no reason to. A Guild card action it can
     // use instead of a Build still makes Construction worth playing (#86)
     if (player.canBuild != null) { return player.canBuild === false; }
-    return !wantsToBuild(player) && !canUseGuildActionInsteadOf(player, "build") && getExtraActionUses(player, "build") == 0;
+    return !wantsToBuild(player) && !canUseGuildActionInsteadOf(player, "build") && getExtraActionUses(player, "build") == 0 && getExtraActionUses(player, "repair") == 0;
 }
 
 function getExtraActionUses(player, action) {
