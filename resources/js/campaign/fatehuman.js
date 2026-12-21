@@ -186,6 +186,20 @@ function confirmFateAction(kind, index) {
     if (spirits != null) { setPlayerResource(player, spirits.resource, player[spirits.resource + "Value"] + spirits.count); }
     recordFateAction(player, kind, action[2], action[1] + ": " + option.label);
     if (spirits != null) { showSlotAdvice(player, [spirits.resource]); }
+    // Witnesses: "You may declare Empath" (the user's mock-up, 2026-12-21)
+    if (kind == "witness" && canDeclareEmpathWithWitness(player)) { showWitnessEmpath(player, option.label); return; }
+    closeLeaderWindow();
+}
+
+function showWitnessEmpath(player, where) {
+    showLeaderWindow(player, "Take a Witness", "<div class=\"small text-secondary mb-2\">Witnesses &middot; prelude</div><p class=\"mb-2\">You took the Witness at " + where + ". You may also <b>declare Empath</b>: Spread Empathy counts each Psionic you spend in your prelude while Empath is declared.</p>"
+        + "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" id=\"witnessEmpath\" onclick=\"confirmWitnessEmpath()\">" + getGameIcon("empath") + " Declare Empath</button>"
+        + "<button type=\"button\" class=\"btn btn-link w-100\" onclick=\"closeLeaderWindow()\">Don't</button>");
+}
+
+function confirmWitnessEmpath() {
+    const player = getTurnPlayer();
+    if (canDeclareEmpathWithWitness(player)) { declarePreludeAmbition(player, "empath"); }
     closeLeaderWindow();
 }
 

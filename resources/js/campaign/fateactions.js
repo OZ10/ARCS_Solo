@@ -62,6 +62,11 @@ function getFateActionOffers(player, wants, can) {
     if (isFateActionPlayer(player, 9, [3])) { add("Use the Portal", "move", "portal"); }
     return offers;
 }
+function canDeclareEmpathWithWitness(player) {
+    // Witnesses: "You may declare Empath", when it isn't declared yet and a marker is left
+    return !declaredAmbitions.includes("empath") && canPreludeDeclare(player) && !isDeclareBlocked(player, null, "empath");
+}
+
 function getFatePreludeOffers(player) {
     // In its prelude. Called from fatebots.js's preludeOffers
     const offers = [];
@@ -79,7 +84,10 @@ function getFatePreludeOffers(player) {
     // The Pacifist: a Witness at a Psionic planet it controls, flipped and taken (campaign/fateboard.js)
     if (isFateActionPlayer(player, 14, [2])) {
         const witness = getFateBoardOffer(player, "witness");
-        if (witness != null) { offers.push({ label: "Take a Witness", text: witness.text, gains: { psionics: 1 }, decided: true, why: witness.why, where: witness.where }); }
+        // "You may declare Empath": when it isn't, and it would place in it with this Psionic (the Pacifist review, 2026-12-21)
+        const empath = witness != null && canDeclareEmpathWithWitness(player) && botMayDeclare(player, "empath") && getAmbitionPlacePoints(player, "empath", ambitionResources.empath(player) + 1) >= 1;
+        if (witness != null) { offers.push({ label: "Take a Witness", text: witness.text + (empath ? ", and declare Empath" : ""), gains: { psionics: 1 }, decided: true,
+            why: witness.why + (empath ? " With Empath declared, Spread Empathy counts the Psionics it spends in its preludes." : ""), where: witness.where, declares: empath ? "empath" : null }); }
     }
     // The Pathfinder: Clues to the Portal. With its Flagship at a planet with no Clue, it pays the resource it
     // has most of; the app places a bot holder's Clue, or asks a human holder (campaign/fatehuman.js)

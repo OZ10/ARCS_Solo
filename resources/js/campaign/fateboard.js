@@ -153,7 +153,14 @@ function getFateMoveTarget(player) {
     // The Pacifist (Act II): carry a Witness it controls to a Psionic planet, to flip and take it
     if (typeof campaign != "undefined" && campaign != null && campaign.act == 2 && hasFate(player, 14)) {
         const from = getWitnessSystems(player).find(id => getPlanetResource(id) != "psionics" && getShips(id, player.number).fresh > 0);
-        if (from != null) { return { flagship: false, from: from, test: id => getPlanetResource(id) == "psionics", why: "for its Fate: to carry its Witness to a Psionic planet, to take it" }; }
+        // A Psionic planet, or a step nearer one (the Pacifist review, 2026-12-21: they seldom moved at all)
+        const psionic = getSystemIds().filter(id => isPlanet(id) && getPlanetResource(id) == "psionics");
+        const away = id => psionic.length == 0 ? 0 : Math.min(...psionic.map(other => getSystemDistance(id, other)));
+        if (from != null) { return { flagship: false, from: from, test: id => getPlanetResource(id) == "psionics" || away(id) < away(from), why: "for its Fate: to carry its Witness to a Psionic planet, to take it" }; }
+        // None where it has control: a planet with one of its Witnesses, to control it and carry the Witness on
+        const n = player.number;
+        const spot = id => getTokens(id).some(token => token.kind == "witness" && token.owner == n && (token.side || 0) == 0);
+        if (getSystemIds().some(spot)) { return { flagship: false, control: true, place: spot, test: id => spot(id) && getControllerFor(id, n) != n, hold: () => 0, why: "for its Fate: to a planet with its Witness, to control it" }; }
     }
     // The Blight Speaker: the Blight its objective counts, or what feeds its Blight Hunger (campaign/blightspeaker.js)
     if (typeof getBlightSpeakerTarget == "function" && campaign != null && campaign.act > 1 && hasFate(player, 13)) { return getBlightSpeakerTarget(player); }
@@ -420,7 +427,8 @@ function getFateBoardOffer(player, kind, can) {
         case "witness": {
             // The Pacifist's prelude: flip a Witness at a Psionic planet it controls, and take it
             const system = getWitnessSystems(player).find(id => getPlanetResource(id) == "psionics");
-            return system == null || getEmptySlots(player) == 0 ? null : { where: { kind: "fate:witness", system: system }, text: "flip its Witness at " + getSystemName(system) + " to its Psionic side and take it (Witnesses)",
+            // Its Psionic goes on Well of Empathy, which needs no slot (campaign/cardstores.js)
+            return system == null || (getEmptySlots(player) == 0 && !hasWellOfEmpathy(player)) ? null : { where: { kind: "fate:witness", system: system }, text: "flip its Witness at " + getSystemName(system) + " to its Psionic side and take it (Witnesses)",
                 why: "A Psionic for its Fate: Spread Empathy pays for Psionics spent while Empath is declared." };
         }
         case "pilgrims": {
