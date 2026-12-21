@@ -817,12 +817,14 @@ function declareAmbition(player, playedCard) {
     // In a campaign, how much its Fate cares about this ambition (#298, campaignhooks.js): "keen",
     // "low" or "contest" (only when likely first), "never"; undefined plays it as the base game
     const stance = runCampaignHook("ambitionStance", player, ambition);
-    if (stance == "never" && !forShips) { return; }
+    // In a campaign, its Fate may want it declared whatever it holds, such as the Judge's ties for first (campaignhooks.js)
+    const anyway = runCampaignHook("declareAnyway", player, ambition) === true;
+    if (stance == "never" && !forShips && !anyway) { return; }
 
     // A bot with none of the ambition's resources doesn't declare it. This
     // includes the 1 cards, which have no ambition
     const resources = instead != null ? instead.resources : ((ambitionResources[ambition] == null) ? 0 : ambitionResources[ambition](player));
-    if (resources == 0 && !forShips) { return; }
+    if (resources == 0 && !forShips && !anyway) { return; }
 
     // The ambition model (#200): declared on purpose when it's likely to come first; when it's
     // likely to come second, sometimes. A campaign Fate that pays for winning ambitions makes it
@@ -831,7 +833,7 @@ function declareAmbition(player, playedCard) {
     const keener = stance == "keen" || (runCampaignHook("declareBonus", player, ambition) || 0) > 0;
     const good = outlook.likely == 2 || (keener && outlook.likely >= 1);
     const lowOnly = (stance == "low" || stance == "contest") && outlook.likely != 2;
-    if (forShips || (!lowOnly && shouldDeclare(player, ambition, outlook, good))) {
+    if (forShips || anyway || (!lowOnly && shouldDeclare(player, ambition, outlook, good))) {
         showMessageToast("Player " + player.number, getAmbitionDeclaredMessage(ambition));
         playedCard.declared = placesZeroMarker(player, ambition);
 
