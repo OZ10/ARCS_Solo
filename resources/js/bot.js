@@ -625,7 +625,7 @@ function getActionUses(player, action, uses = {}) {
         // What the board lets it build now. With nowhere to build, a card's Moves out to open space
         // count instead (getUsefulMoveCount), with no rule about the turn (#259, the user)
         const ships = getShipSupply(player) > 0 ? getFreeShipStarports(player).length + (typeof hasFlagship == "function" && hasFlagship(player) && getFlagshipSystem(player) != null ? getFlagshipShipLimit(player) : 0) : 0;
-        const slots = wantsToBuild(player) ? getBuildableSystems(n).reduce((total, id) => total + (isPlanet(id) ? getEmptySlotCount(id) : 1), 0) : 0;
+        const slots = wantsToBuild(player) ? getBuildableSystems(n).concat(getExtraCitySystems(n)).reduce((total, id) => total + (isPlanet(id) ? getEmptySlotCount(id) : 1), 0) : 0;
         count = ships + Math.min(slots, 2) + getExtraActionUses(player, action);
     } else if (action == "repair") {
         count = getDamagedPieceCount(player);

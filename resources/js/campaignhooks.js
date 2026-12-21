@@ -52,6 +52,8 @@
 //   declareNote(ambition)         panel.js showDeclareAmbitionModal: a line under an ambition (Imperial Sponsor)
 //   ambitionReturned(ambition, marker) scoring.js, lorehuman.js: a declared ambition's marker was taken back
 //   taxOptions(player, options)   boardhuman.js getHumanTaxOptions: the options a human player has (Tax Collectors)
+//   taxAgain(player, city)        board.js canTaxAgain: true when a city taxed this turn may be taxed again (the Open Economy)
+//   citySystems(player)           board.js getExtraCitySystems: planets it may build a city on without a Loyal piece (Prospectors)
 //   taxFromOwner(player, owner, resource) boardbot.js, turnwindow.js: true when a bot takes the resource from the
 //                                 city owner's board, not the supply
 //   assaultRerolls(attacker, defender) battle.js: how many assault dice it may reroll (Hunter Squads)

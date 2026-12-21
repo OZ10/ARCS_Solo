@@ -850,7 +850,9 @@ function getBoardSlotResources(player) {
     return [...new Set(getBuildableSystems(player.number).flatMap(id => isPlanet(id) ? [getPlanetResource(id)]
         : (getGateBuildKinds(id, player.number).includes("city") ? getGateCityTypes(id) : []))
         // Cloud Cities: planets it could build a city on outside the slots (leaderrules.js)
-        .concat(getCloudCitySystems(player).map(getPlanetResource)))];
+        .concat(getCloudCitySystems(player).map(getPlanetResource))
+        // A city without a Loyal piece there (Prospectors)
+        .concat(getExtraCitySystems(player.number).map(getPlanetResource)))];
 }
 
 function canBuildFromBoard(player, intent) {
@@ -1553,7 +1555,8 @@ function chooseBoardBuild(player) {
         // types it doesn't have a city of yet
         const cityHere = id => isPlanet(id) ? getPlanetResource(id) == choice.resource : getGateBuildKinds(id, player.number).includes("city") && getGateCityTypes(id).includes(choice.resource);
         const newTypes = id => getCityTypes(id).filter(resource => !hasCityOfType(player, resource)).length;
-        let system = buildable.filter(cityHere).sort((a, b) => newTypes(b) - newTypes(a) || mine(b) - mine(a))[0];
+        // Prospectors: planets with no Loyal piece too
+        let system = buildable.concat(getExtraCitySystems(player.number)).filter(cityHere).sort((a, b) => newTypes(b) - newTypes(a) || mine(b) - mine(a))[0];
         // Cloud Cities, when there's no slot of that type
         const cloud = system == null ? getCloudCitySystems(player).find(id => getPlanetResource(id) == choice.resource) : null;
         if (cloud != null) { return { system: cloud, kind: "city", cloud: true, resource: choice.resource, reason: choice.reason + " Outside the slots (Cloud Cities: costs 1 " + preludeResourceNames[choice.resource] + ")." }; }
@@ -1741,7 +1744,8 @@ function placeBoardPlan(player, plan) {
                 // Each city once a turn, a gate city too whichever type it's taxed for (Gate Stations)
                 // Warlord's Cruelty and Overseer (Ruthless) may tax a city again: then the same one will do
                 const again = canTaxCityAgain(player) || hasLeader(player, 10);
-                const cities = getTaxableCities(player.number).filter(item => again || !taxedCities.includes(item.system + ":" + item.owner));
+                // The Open Economy: some cities may be taxed again
+                const cities = getTaxableCities(player.number).filter(item => again || !taxedCities.includes(item.system + ":" + item.owner) || canTaxAgain(player, item));
                 const rivalCities = cities.filter(item => item.owner != player.number)
                     .sort((a, b) => Number(leader != null && b.owner == leader.number) - Number(leader != null && a.owner == leader.number) || getResourceNeed(player, b.resource) - getResourceNeed(player, a.resource));
                 // A planet city of that type before a gate city, which it may need for another type;
@@ -1926,7 +1930,7 @@ function fillIdleSteps(player, plan) {
         const hasRoom = resource => roomLeft > 0 || (getResourceNeed(player, resource) == 2 && -roomLeft < getReplaceableCount(player));
         if (actions.includes("tax")) {
             // Its own city first, then a Rival's it controls (capturing an agent)
-            const city = getTaxableCities(player.number).filter(item => !item.slot && getResourceSupply(item.resource) > 0 && !taxed.includes(item.system + ":" + item.owner) && hasRoom(item.resource))
+            const city = getTaxableCities(player.number).filter(item => !item.slot && getResourceSupply(item.resource) > 0 && (!taxed.includes(item.system + ":" + item.owner) || canTaxAgain(player, item)) && hasRoom(item.resource))
                 .sort((a, b) => Number(b.owner == player.number) - Number(a.owner == player.number) || getResourceNeed(player, b.resource) - getResourceNeed(player, a.resource))[0];
             if (city != null) {
                 taxed.push(city.system + ":" + city.owner);

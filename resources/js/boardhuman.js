@@ -318,6 +318,8 @@ function getHumanBuildOptions(player) {
     getBuildableSystems(number).forEach(id => (isGate(id) ? getGateBuildKinds(id, number) : ["city", "starport"]).filter(kind => hasBuildingLeft(player, kind)).forEach(kind => options.push({ system: id, kind: kind, damaged: isBuiltDamaged(id, number, kind) })));
     // Cloud Cities: a city outside the slots, for 1 resource of the planet's type (leaderrules.js)
     getCloudCitySystems(player).forEach(id => options.push({ system: id, kind: "city", cloud: true, damaged: isBuiltDamaged(id, number, "city") }));
+    // Prospectors: a city where it has no Loyal piece (campaign/monopolies.js)
+    if (hasBuildingLeft(player, "city")) { getExtraCitySystems(number).forEach(id => options.push({ system: id, kind: "city", damaged: isBuiltDamaged(id, number, "city") })); }
     // Ships only while some are left in the supply. Empath's Bond: at any starport (leaderrules.js)
     getShipStarports(player).filter(id => !shipsBuilt.includes(id) && getShipSupply(player) > 0)
         .forEach(id => options.push({ system: id, kind: "ship", damaged: isBuiltDamaged(id, number, "ship") }));
@@ -474,7 +476,8 @@ function getHumanTaxOptions(player) {
     const taxed = again ? [] : getBoardActions(player).filter(action => action.action == "tax").map(action => action.system + ":" + action.owner);
     // A gate city once for each of its types: tax it for any one of them (Gate Stations)
     const unique = (city, index, cities) => cities.findIndex(other => other.system == city.system && other.owner == city.owner && other.resource == city.resource) == index;
-    const options = getTaxableCities(player.number).filter(city => !taxed.includes(city.system + ":" + city.owner)).filter(unique);
+    // The Open Economy: some cities may be taxed again (campaign/monopolies.js)
+    const options = getTaxableCities(player.number).filter(city => !taxed.includes(city.system + ":" + city.owner) || canTaxAgain(player, city)).filter(unique);
     // Overseer (Ruthless): once a turn, a city taxed this turn again, hitting it
     if (canUseRuthless(player) && taxed.length > 0) {
         getTaxableCities(player.number).filter(city => !city.slot && !(city.owner == freeOwner && typeof cannotHarmFree == "function" && cannotHarmFree(player)) && (city.owner == player.number || !isPeaceBlocked(city.system, player.number)) && taxed.includes(city.system + ":" + city.owner)).filter(unique)
