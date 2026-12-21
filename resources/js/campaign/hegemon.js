@@ -141,6 +141,79 @@ registerCampaignHook("ambitionsScored", results => {
     return undefined;
 });
 
+// Rivals cut down Banners (the Hegemon review, 2026-12-21): a bot battles a Hegemon's Banner it can reach
+// at good odds, as a human player would. Each Banner counts for the Hegemon at the end of every chapter,
+// and in Act III for its grand ambition. Destroyed, it's a Trophy
+
+const bannerCutWeights = {
+    banner: 1,   // each Banner its Fate counts this chapter
+    won: 1,      // 1 more for each when it has won an ambition (Act II)
+    grand: 2,    // the one that would leave no more Banners than the chapter (Act III, grand ambition 2)
+    warlord: 1,  // a Trophy, with Warlord declared
+    leader: 1    // the Hegemon leads in Power
+};
+
+function getBannerCutWorth(player, owner) {
+    // How much cutting down 1 of the owner's Banners is worth to this bot
+    const w = bannerCutWeights;
+    let worth = w.banner;
+    if (campaign.act == 2 && getAmbitionsWonThisChapter(owner) > 0) { worth += w.won; }
+    if (campaign.act == 3 && countTokens("banner") == roundNumber + 1) { worth += w.grand; }
+    if (declaredAmbitions.includes("warlord")) { worth += w.warlord; }
+    if (getLeader(player) === owner) { worth += w.leader; }
+    return worth;
+}
+
+function getBannerCuts(player) {
+    // The Rivals' Banners it could battle this turn at good odds, best first: [{ system, rival, worth }]
+    if (campaign == null || campaign.act < 2 || player == null || player.isHuman || typeof player.number != "number") { return []; }
+    return getSystemIds().flatMap(id => getTokens(id).filter(token => token.kind == "banner" && token.owner != player.number && typeof token.owner == "number").map(token => ({ system: id, rival: getPlayer(token.owner) })))
+        .filter(item => item.rival != null && canBattleIn(item.system, player.number, item.rival.number)).map(item => {
+            const here = getShips(item.system, player.number).fresh > 0 || getFlagshipDiceAt(player, item.system) > 0;
+            const extra = here ? 0 : Math.max(0, ...getMoveSources(player, item.system).map(from => getMovableFresh(player, from) + getFlagshipDiceAt(player, from)));
+            return { ...item, odds: getBattleOdds(player, item.rival, item.system, extra), reach: here || extra > 0 };
+        }).filter(item => item.reach && isFavourableBattle(item.odds))
+        .map(item => ({ system: item.system, rival: item.rival, worth: getBannerCutWorth(player, item.rival) - getShips(item.system, item.rival.number).fresh * 0.5 }))
+        .filter(item => item.worth > 0).sort((a, b) => b.worth - a.worth);
+}
+
+function getBannerCutText(item) {
+    return "to cut down Player " + item.rival.number + "'s Banner at " + getSystemName(item.system) + ": each Banner counts for their Fate every chapter";
+}
+
+function getBannerPlan(player, action) {
+    // { add, reason }: a Battle to cut down a Banner, as for breaking a Peace (steering.js, peacekeeper.js planSteer). null for none
+    if (action != "battle" || player.isHuman) { return null; }
+    const found = getBannerCuts(player)[0];
+    return found == null ? null : { add: Math.min(0.25 + found.worth * 0.15, 1), reason: getBannerCutText(found) };
+}
+
+function getBannerTargetBonus(player, rival) {
+    // Who to battle (empire.js battleTargetBonus)
+    const found = getBannerCuts(player).find(item => item.rival === rival);
+    return found != null ? Math.min(found.worth, 3) : 0;
+}
+
+registerCampaignHook("battleReason", (player, rival) => {
+    // Reason enough to battle this Rival (boardbot.js getUsefulRivalBattle)
+    const found = getBannerCuts(player).find(item => item.rival === rival);
+    return found != null ? getBannerCutText(found) : undefined;
+});
+
+registerCampaignHook("battleSiteBonus", (player, rival, id) => {
+    // Which system: where its Banner is (boardbot.js getBattleSystem)
+    if (rival == null || getBannerToken(id, rival.number) == null) { return undefined; }
+    const found = getBannerCuts(player).find(item => item.rival === rival && item.system == id);
+    return found != null ? Math.min(found.worth, 3) : undefined;
+});
+
+registerCampaignHook("battleSite", (player, rival) => {
+    // The Banner to Move to for this battle (boardbot.js chooseBoardMoveAny)
+    if (rival == null) { return undefined; }
+    const found = getBannerCuts(player).find(item => item.rival === rival);
+    return found != null ? found.system : undefined;
+});
+
 // Happy Hosts (Act III): Pacify instead of a Secure, and the Captives it keeps
 
 function getPacifyCaptures(player) {

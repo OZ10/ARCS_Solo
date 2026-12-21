@@ -363,8 +363,10 @@ registerCampaignHook("needsWeaponToBattle", player => {
 
 registerCampaignHook("planSteer", (player, action) => {
     // A Fate with its own steer for this action adds this itself (steering.js)
-    const extra = getPeacePlan(player, action);
-    return extra != null ? { add: extra.add, reason: extra.reason, tag: "", plan: true } : undefined;
+    // And cutting down a Hegemon's Banners (hegemon.js)
+    const extra = getPeacePlan(player, action), banner = getBannerPlan(player, action);
+    if (extra == null && banner == null) { return undefined; }
+    return { add: (extra != null ? extra.add : 0) + (banner != null ? banner.add : 0), reason: extra != null ? extra.reason : banner.reason, tag: "", plan: true };
 });
 
 function getPeacePlan(player, action) {

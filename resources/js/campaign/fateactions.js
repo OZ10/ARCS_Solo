@@ -32,6 +32,15 @@ function getFateActionOffers(player, wants, can) {
     // The Planet Breaker: Hammer Fragments, then the Planet Hammer
     if (isFateActionPlayer(player, 11, [2])) {
         add("Repair Hammer", "repair", "fragment");
+        // Or one its prelude's Moves reach this turn, such as its Flagship's Slipstream Drive or a Fuel's Move:
+        // the offers are decided before those are on the board (the Planet Breaker review, 2026-12-21)
+        if (!offers.some(offer => offer.where != null && offer.where.kind == "fate:fragment") && can("repair")) {
+            const later = withBoardCopy(() => {
+                getBotPreludeSpent(player).filter(offer => offer.where != null && !offer.applied && !isFateBoardStep(offer.where)).forEach(offer => applyBoardStep(player, offer.where));
+                return getFateBoardOffer(player, "fragment", can);
+            });
+            if (later != null) { offers.push({ label: instead("Repair Hammer", "repair"), text: later.text, decided: true, why: later.why, where: later.where }); }
+        }
     }
     if (campaign != null && !player.isHuman && hasPlanetHammer(player)) {
         add("Break World", "battle", "break");
