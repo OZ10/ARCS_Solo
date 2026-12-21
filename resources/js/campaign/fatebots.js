@@ -1203,6 +1203,14 @@ function getLoyalCitySuits(player) {
     return [...new Set(getSystemIds().filter(id => isPlanet(id) && getBuildings(id, player.number, "city").length > 0).map(getPlanetResource).filter(resource => resource != null))];
 }
 
+function canTeachNow(player) {
+    // A bot Believer that could Teach with an Influence this turn (Act I)
+    const state = getCampaignPlayer(player);
+    if (state == null || campaign.act != 1 || !hasFate(player, 8) || !(state.faithfulTop > 0) || getCityCount(player) == 0) { return false; }
+    const targets = getTeachTargets(player);
+    return targets == null || targets.length > 0;
+}
+
 function getTeachTargets(player) {
     // Guild cards in the Court whose suit matches a planet with its Loyal city (null: the Court isn't
     // entered in the app)
@@ -1215,7 +1223,7 @@ function getTeachOffers(player, wants, can) {
     // Teach: the top Faithful card goes to a Guild card in the Court matching a planet where it has a
     // city. A lower card on top means more pips for its objective
     const state = hasFate(player, 8) ? getCampaignPlayer(player) : null;
-    if (state == null || !(state.faithfulTop > 0) || !can("influence") || getCityCount(player) == 0) { return []; }
+    if (state == null || campaign.act != 1 || !(state.faithfulTop > 0) || !can("influence") || getCityCount(player) == 0) { return []; }
     const targets = getTeachTargets(player);
     if (targets != null && targets.length == 0) { return []; }
     const why = "Each card taught leaves a lower Faithful card on top, with more action pips for its objective.";
@@ -1961,7 +1969,7 @@ function getFateTurnSection(player) {
             : "<b>Not First Regent:</b> it wants the Imperial Council, to become First Regent and advance its objective with ambitions it wins.")
             + ((getCampaignPlayer(player).buried || []).includes("Imperial Authority") ? "" : " <b>Imperial Authority:</b> it may tax any Empire-controlled city as if it were its own, ignoring the Presence and Truce Laws (no Captives).") + "</div>";
     }
-    if (hasFate(player, 8)) {
+    if (hasFate(player, 8) && campaign.act == 1) {
         const top = getCampaignPlayer(player).faithfulTop || 0;
         html += "<div class=\"empirenote\"><b>Faithful stack:</b> " + (top > 0 ? "the " + top + " is on top. Each ambition it wins advances its objective by that card's action pips, so it Teaches to bring a lower card to the top."
             : "it's empty: each ambition it wins advances its objective 10.") + "</div>";
@@ -2006,8 +2014,8 @@ function getFatePanelHtml(player) {
         html += "<div class=\"mx-3 mb-2 small text-center\">Grand ambitions: <b>" + getLaterFate(state.fate, 3).grand + "</b></div>";
     }
     const rules = fateRules[state.fate];
-    // The Believer's Faithful stack: the number of the card on top (0 when it's empty)
-    if (hasFate(player, 8)) {
+    // The Believer's Faithful stack: the number of the card on top (0 when it's empty), in Act I
+    if (hasFate(player, 8) && campaign.act == 1) {
         html += "<div class=\"favors\"><span class=\"lbl\">Faithful stack: top card</span><span class=\"favorstep\"><button type=\"button\" onclick=\"stepCampaign('faithful', " + player.number + ", -1)\" aria-label=\"One card fewer\"><i class=\"bi bi-dash\"></i></button>"
             + "<b>" + (state.faithfulTop || 0) + "</b><button type=\"button\" onclick=\"stepCampaign('faithful', " + player.number + ", 1)\" aria-label=\"One card more\"><i class=\"bi bi-plus\"></i></button></span></div>";
     }

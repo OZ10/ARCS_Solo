@@ -168,6 +168,35 @@ registerCampaignHook("ambitionsScored", results => {
     return undefined;
 });
 
+function placesIdealNow(player, card, ambition) {
+    // Leading this Faithful card, declaring this ambition would place the Doctrine's Ideal on it
+    const law = getDoctrineLaw();
+    return law != null && !law.repressed && isFaithfulCard(card) && (card.playedByPlayerNumber == null || card.playedByPlayerNumber == player.number)
+        && ambitions.includes(ambition) && getIdeal(ambition) == null && getIdealCount() < idealMarkers;
+}
+
+function getFaithfulDeclares(player, card) {
+    // The ambitions a bot Believer would declare leading this Faithful card (Acts II and III): Act II,
+    // with an Ideal or getting one, that it's likely to win (Develop the Ideals); Act III, any of
+    // those whatever it holds (Guide the Flock: the markers count, whoever wins)
+    if (campaign == null || campaign.act < 2 || !hasFate(player, 8) || !isFaithfulCard(card) || getDoctrineLaw() == null || declaredAmbitions.length >= 3) { return []; }
+    return ambitions.filter(ambition => ambitionResources[ambition] != null && !declaredAmbitions.includes(ambition) && getDoctrineBlock(player, card, ambition) == null
+        && (getIdeal(ambition) != null || placesIdealNow(player, card, ambition))
+        && (campaign.act == 3 || getAmbitionOutlook(player, ambition).likely == 2));
+}
+
+function hasFaithfulCourtCard(card, entry) {
+    // A Faithful card in the Court, or one attached to this card (Teach)
+    return (card != null && card.faithful != null) || ((entry || {}).attached || []).some(number => getCourtCard(number) != null && getCourtCard(number).faithful != null);
+}
+
+registerCampaignHook("declareAnyway", (player, ambition) => {
+    // Act III, Guide the Flock: a bot Believer leading a Faithful card declares an ambition with an
+    // Ideal, or one that gets the Doctrine's, whatever it holds
+    if (campaign == null || campaign.act != 3 || player.isHuman || !hasFate(player, 8) || needsPower(player)) { return undefined; }
+    return getFaithfulDeclares(player, playedCardList[0]).includes(ambition) ? true : undefined;
+});
+
 function getIdealAmbitions(player) {
     // Declared ambitions with an Ideal marker: the Believer leads with those (steering.js)
     return [...new Set(declaredAmbitions.filter(ambition => getIdeal(ambition) != null))];

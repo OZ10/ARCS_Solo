@@ -104,8 +104,10 @@ const fateSteers = {
     // The Believer (Act II): ambitions with Ideal markers
     8: { 2: {
         name: "Believer",
-        notes: ["<b>Leads with the declared ambitions that have an Ideal marker</b>, and holds on to what they count (Develop the Ideals of Your Faith)."],
+        notes: ["<b>Leads with the declared ambitions that have an Ideal marker</b>, and holds on to what they count (Develop the Ideals of Your Faith).",
+            "<b>Wants Faithful cards</b> from the Court, and <b>leads with one</b> to declare an ambition it's likely to win: one with no Ideal gets the Doctrine's."],
         prefer: player => getIdealAmbitions(player),
+        court: (player, card, entry) => hasFaithfulCourtCard(card, entry) ? { value: 0.75, reason: "a Faithful card for its hand, to declare ambitions with (the Ideals)" } : null,
         keep: player => Object.fromEntries(preludeResources.filter(resource => getIdealAmbitions(player).includes(preludeAmbitions[resource])).map(resource => [resource, 2])),
         extra: player => {
             const ideals = getIdealAmbitions(player);
@@ -237,7 +239,8 @@ const actThreeSteers = {
         target: (player, rival) => isRegent(rival) ? -0.5 : 0,
         table: "<b>Martial Law:</b> Regents other than it, without Imperial Officers or Rogue Admirals, can't take actions with Imperial ships, and the Empire's gates end their Catapult moves. A First Regent among them doesn't control the Empire's systems for ambitions and objectives. <span class=\"text-secondary\">The app applies it on its board.</span>" },
     8: { ...fateSteers[8][2],
-        notes: ["<b>Leads with the declared ambitions that have an Ideal marker</b>, to put its markers on them (Guide the Flock)."],
+        notes: ["<b>Leads with the declared ambitions that have an Ideal marker</b>, to put its markers on them (Guide the Flock).",
+            "<b>Leads with a Faithful card to declare</b> an ambition with an Ideal, or one that gets the Doctrine's, whatever it holds: the markers count, whoever wins.", "<b>Wants Faithful cards</b> from the Court."],
         table: "<b>Dominant Faith:</b> a non-Faithful card can't declare an ambition with an Ideal. <b>Breaking the Faith:</b> a Rival who destroys its Loyal city may take an Ideal off. <span class=\"text-secondary\">The app applies both.</span>" },
     9: { name: "Pathfinder",
         notes: ["<b>Asks each turn whether it controls the Portal.</b> If not, it moves its Flagship there (See the Pilgrims Delivered, 1).",
@@ -386,7 +389,8 @@ const actOneSteers = {
         policy: (firstRegent, policy) => policy == "escalation" ? { value: 1, note: "Imperial ships placed while it's winning an ambition advance its objective" } : null },
     8: { name: "Believer", drive: () => true,
         notes: [driveNote + ": each one it wins advances its objective by the action pips on its top Faithful card, or 10 with the stack empty (Spread the Good Word).",
-            "<b>Teaches</b> instead of an Influence, for a lower Faithful card on top."] }
+            "<b>Teaches</b> instead of an Influence, for a lower Faithful card on top: it plays Influence more while it can."],
+        plan: player => canTeachNow(player) ? { influence: { add: 0.75, reason: "Teach: a lower Faithful card on top advances its objective more" } } : {} }
 };
 Object.entries(actOneSteers).forEach(([fate, steer]) => {
     fateSteers[fate] = fateSteers[fate] || {};
@@ -425,7 +429,8 @@ function getDrivePrefer(player) {
 const fateAmbitionStances = {
     2: { 2: () => "normal", 3: () => "normal" },
     6: { 2: player => typeof getPeoplesHeroTypes == "function" && getPeoplesHeroTypes(player).length > 0 ? "keen" : "low" },
-    8: { 2: (player, ambition) => getIdeal(ambition) != null ? "keen" : "low", 3: (player, ambition) => getIdeal(ambition) != null ? "keen" : "low" },
+    8: { 2: (player, ambition) => getIdeal(ambition) != null || placesIdealNow(player, playedCardList[0], ambition) ? "keen" : "low",
+        3: (player, ambition) => getIdeal(ambition) != null || placesIdealNow(player, playedCardList[0], ambition) ? "keen" : "low" },
     10: { 2: player => leadsDeclaredAmbition(player) ? "low" : "keen" },
     13: { 2: player => boardObjectiveCounts.blightWithShips(player) > 0 ? "keen" : "low" },
     14: { 2: (player, ambition) => ambition == "empath" ? "normal" : "low" },

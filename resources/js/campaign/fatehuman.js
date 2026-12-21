@@ -99,7 +99,8 @@ function getFatePlaces(player, kind) {
             // matches a planet with your Loyal city (campaign/fatebots.js)
             const top = getCampaignPlayer(player).faithfulTop || 0;
             const suits = getLoyalCitySuits(player);
-            if (top == 0 || suits.length == 0) { return []; }
+            // Act I only: Spreading the Faith is scrapped at the end of Act I either way
+            if (top == 0 || suits.length == 0 || campaign.act != 1) { return []; }
             const targets = getTeachTargets(player);
             // The window's intro says what happens (showFateAction), so each button is just the card
             if (targets == null) { return [{ where: { kind: "fate:teach", to: null }, label: "A " + suits.map(resource => preludeResourceNames[resource]).join(" or ") + " Guild card in the Court", sub: "" }]; }

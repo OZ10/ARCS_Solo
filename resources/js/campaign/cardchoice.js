@@ -11,6 +11,7 @@ const cardChoiceWeights = {
     laterMove: 1.5,         // a second Move and on: only the first is for what it wants most
     initiative: 3,          // surpassing to declare an ambition it's likely to win, or to take the lead off the leader
     partisan: 2,            // the Partisan counts the cards it plays with the initiative
+    faithfulDeclare: 1.5,   // the Believer, Acts II and III: a Faithful card it can declare with (doctrine.js)
     partisanLastTurn: 3,    // and in Act III holds it at the end of a chapter
     declareCard: 3,         // a card it's keeping to declare an ambition it's likely to win
     lastBattle: 2,          // a Fate that hunts keeps its only card to Battle with, when it has no Weapon
@@ -75,7 +76,9 @@ registerCampaignHook("leadsForPlan", (player, ambitionCards) => {
 registerCampaignHook("planCard", (player, cards) => {
     // The card to lead: the most useful, then the highest
     if (player.isHuman || cards.length == 0) { return undefined; }
-    const value = new Map(cards.map(card => [card, Math.max(...getCardSides(card).map(actions => getPlayValue(player, { actions: actions, count: card.pips, leading: true })))]));
+    // The Believer: a Faithful card to declare an ambition with (doctrine.js getFaithfulDeclares)
+    const faith = card => getFaithfulDeclares(player, card).length > 0 ? cardChoiceWeights.faithfulDeclare : 0;
+    const value = new Map(cards.map(card => [card, Math.max(...getCardSides(card).map(actions => getPlayValue(player, { actions: actions, count: card.pips, leading: true }))) + faith(card)]));
     const best = cards.slice().sort((a, b) => value.get(b) - value.get(a) || b.number - a.number)[0];
     return value.get(best) > 0 ? best : undefined;
 });
