@@ -52,15 +52,16 @@ const fateSteers = {
     // The Magnate (Act II): Monopolies
     3: { 2: {
         name: "Magnate",
-        notes: ["<b>Hoards the resource it holds most</b>, to hold more than half of it in play and take its Monopoly (Gain Monopolies).",
+        notes: ["<b>Hoards the resource it holds most</b> whose Monopoly it doesn't have yet, to hold more than half of it in play and take its Monopoly (Gain Monopolies). It keeps a little of those it has.",
             "It trades the rest more readily in Summits."],
         keep: player => {
-            const most = getMostHeldResource(player);
-            return most != null ? { [most]: 2 } : {};
+            const held = getPlayerMonopolies(player);
+            const chase = getMonopolyChase(player);
+            return Object.fromEntries(held.map(resource => [resource, 1]).concat(chase != null ? [[chase, 2]] : []));
         },
         extra: player => {
-            const most = getMostHeldResource(player);
-            return most != null ? "Hoarding " + getGameIcon(most) + " " + preludeResourceNames[most] + "." : "";
+            const chase = getMonopolyChase(player);
+            return chase != null ? "Hoarding " + getGameIcon(chase) + " " + preludeResourceNames[chase] + (getPlayerMonopolies(player).length > 0 ? ", for another Monopoly." : ".") : "";
         },
         table: "<b>Gain Monopolies</b> (Edict 20): a player with more than half of a resource type in play takes its Monopoly card from the supply. <span class=\"text-secondary\">The app works this out from the panels, and counts the Monopolies for its objective.</span>" } },
     // The Advocate (Act II): Guild suits and more Guild cards than Rivals
@@ -508,6 +509,14 @@ function getSteerAvoidTargets(player) {
     return typeof isCommonwealthMember == "function" && isCommonwealthMember(player.number) && !own.includes("free") ? own.concat("free")
         // Book of Liberation: it can't harm them (liberation.js)
         : cannotHarmFree(player) && !own.includes("free") ? own.concat("free") : own;
+}
+
+function getMonopolyChase(player) {
+    // The Magnate's (Act II): the resource it holds most of whose Monopoly it doesn't have, if any
+    const held = getPlayerMonopolies(player);
+    const left = preludeResources.filter(resource => player[resource + "Value"] > 0 && !held.includes(resource) && !(campaign.monopolyScrapped || []).includes(resource))
+        .sort((a, b) => player[b + "Value"] - player[a + "Value"] || preludeResources.indexOf(a) - preludeResources.indexOf(b));
+    return left.length > 0 ? left[0] : null;
 }
 
 function getMostHeldResource(player) {

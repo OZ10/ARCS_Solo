@@ -485,10 +485,13 @@ function endBotSummit() {
 function getBotOffer(bot) {
     // Its best offer, as { rival, ask, give, gain, reasons }, or null. Not to anyone it already dealt
     // with in this Summit. Asking the Power leader costs it more (see getDealReasons)
+    // Negotiations are freeform (campaign rulebook p.16): the Magnate, whose Act I objective is deals,
+    // offers one to each Rival, and any bot may still deal with it. Not one it has offered already
     const dealt = roundEvent.dealt || [];
-    if (dealt.includes(bot.number)) { return null; }
+    if (dealt.includes(bot.number) && !isMagnate(bot)) { return null; }
+    const offered = roundEvent.offered || [];
     const options = [];
-    players.filter(rival => rival !== bot && !dealt.includes(rival.number)).forEach(rival => {
+    players.filter(rival => rival !== bot && !offered.includes(bot.number + ">" + rival.number) && (!dealt.includes(rival.number) || isMagnate(bot) || isMagnate(rival))).forEach(rival => {
         // The Magnate wants any resource a Rival gives it: its objective advances for each
         const magnate = isMagnate(bot);
         // A resource it's chasing, or could still use for an ambition not yet declared (#259 Summits);
@@ -553,6 +556,8 @@ function getNoOfferReason(bot) {
 
 function noteNoOffer(bot) {
     if (bot.isHuman || (roundEvent.dealt || []).includes(bot.number)) { return; }
+    // The Magnate, once it has offered its deals
+    if ((roundEvent.offered || []).some(key => key.startsWith(bot.number + ">"))) { return; }
     roundEvent.offerResults.push("Player " + bot.number + " had no deal to offer: " + getNoOfferReason(bot) + ".");
 }
 
@@ -580,6 +585,7 @@ function nextBotOffer() {
         magnateExport(bot);
         const offer = getBotOffer(bot);
         if (offer == null) { noteNoOffer(bot); continue; }
+        if (noteOffered(bot, offer)) { roundEvent.offerQueue.unshift(bot.number); }
         if (offer.rival.isHuman) {
             roundEvent.offer = { bot: bot, ...offer };
             showBotOffer();
@@ -621,7 +627,7 @@ function showBotOffer() {
     // Laid out like the turn window's steps, each side's items as chips (the user's mock-up)
     const gives = Object.entries(offer.give).filter(([, count]) => count > 0).map(([key, count]) => getDealChip(key, count)).join("") || "nothing";
     const row = (icon, html) => "<div class=\"turnstep\"><span class=\"turnmarker\"><i class=\"bi " + icon + "\"></i></span><div class=\"turnsteptext\">" + html + "</div></div>";
-    setOrShowCampaignWindow("Player " + bot.number + " offers a deal", "<p class=\"small mb-2\">In the Summit, each bot may offer one deal, in turn order from the caller." + (getHumanNegotiators().length > 1 ? " This one is for Player " + rival.number + "." : "") + "</p>"
+    setOrShowCampaignWindow("Player " + bot.number + " offers a deal", "<p class=\"small mb-2\">In the Summit, each bot may offer one deal, in turn order from the caller" + (isMagnate(bot) ? " (the Magnate one to each Rival)" : "") + "." + (getHumanNegotiators().length > 1 ? " This one is for Player " + rival.number + "." : "") + "</p>"
         + "<div class=\"turnsection\"><div class=\"turnlabel\">The deal</div>"
         + row("bi-arrow-right", getPlayerTag(bot) + " <b>gives you</b><div class=\"stepchips\">" + gives + "</div>")
         + row("bi-arrow-left", "<b>You give</b><div class=\"stepchips\">" + getDealChip(offer.ask, 1) + "</div>") + "</div>"
@@ -674,13 +680,22 @@ function runBotOffersSilently() {
     roundEvent.offerResults = [];
     const order = getTurnOrder();
     const start = Math.max(order.indexOf(roundEvent.player), 0);
-    order.slice(start).concat(order.slice(0, start)).forEach(bot => {
+    const queue = order.slice(start).concat(order.slice(0, start)).map(bot => bot.number);
+    while (queue.length > 0) {
+        const bot = getPlayer(queue.shift());
         magnateExport(bot);
         const offer = getBotOffer(bot);
-        if (offer != null && !offer.rival.isHuman) { settleBotDeal(bot, offer); }
-        else if (offer == null) { noteNoOffer(bot); }
-    });
+        if (offer == null) { noteNoOffer(bot); continue; }
+        if (noteOffered(bot, offer)) { queue.unshift(bot.number); }
+        if (!offer.rival.isHuman) { settleBotDeal(bot, offer); }
+    }
     return roundEvent.offerResults;
+}
+
+function noteOffered(bot, offer) {
+    // It won't offer that Rival another. The Magnate (Act I) may then offer the next Rival: true
+    roundEvent.offered = (roundEvent.offered || []).concat(bot.number + ">" + offer.rival.number);
+    return isMagnate(bot);
 }
 
 // Step 3: a bot that called the Summit calls in Favors. It returns a Rival's agents from its Fate card
@@ -1053,8 +1068,10 @@ function magnateExport(bot) {
     // Export to the Galactic Core: each 3 resources it doesn't need. The card allows it any number
     // of times in one Summit
     if (!isMagnate(bot)) { return; }
+    // What it has no use for first, then what it could still use but isn't chasing (the user, 2026-12-21:
+    // it exported twice in 12 games when only the first counted)
     const spare = [];
-    preludeResources.filter(resource => getResourceNeed(bot, resource) == 0).sort((a, b) => bot[b + "Value"] - bot[a + "Value"])
+    preludeResources.filter(resource => getResourceNeed(bot, resource) < 2).sort((a, b) => getResourceNeed(bot, a) - getResourceNeed(bot, b) || bot[b + "Value"] - bot[a + "Value"])
         .forEach(resource => { for (let count = 0; count < bot[resource + "Value"]; count++) { spare.push(resource); } });
     const times = Math.floor(spare.length / magnateValues.exportAt);
     if (times == 0) { return; }
