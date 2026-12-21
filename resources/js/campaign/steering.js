@@ -89,7 +89,7 @@ const fateSteers = {
         name: "Partisan",
         notes: ["<b>Keen to keep or seize the initiative</b>: each card it plays while it has it advances its objective (Show Your Leadership).",
             "It seizes by Provoking Outrage of a resource it holds little of."],
-        table: "<b>People's Hero:</b> when it declares an ambition, it clears Outrage of that ambition's type if it has more Guild cards of that type than each Rival. <span class=\"text-secondary\">The app asks about it at the end of the chapter.</span>" } },
+        table: "<b>People's Hero:</b> when it declares an ambition, it clears 1 Outrage of a type it has more Guild cards of than each Rival. <span class=\"text-secondary\">The app carries it out.</span>" } },
     // The Admiral (Act II): a Regent, Outlaws' pieces as Trophies, Regent agents captured
     7: { 2: {
         name: "Admiral",
@@ -221,8 +221,14 @@ const actThreeSteers = {
         notes: ["<b>Keeps its Golems</b>, to scrap at the ends of chapters: it only spends one that stays with it, or that it doesn't need (Silence Them).", "<b>Secures Lore cards</b>, to have one to scrap (Consume Dangerous Lore)."],
         table: "<b>Golems Sate Their Appetite</b> (Edict 10): each player scraps 1 Guild card for each Awake Golem they have. <b>At the end of a chapter</b> it may scrap 1 Lore card, and then 1 Golem. <span class=\"text-secondary\">The app carries out both.</span>" },
     6: { ...fateSteers[6][2],
-        notes: ["<b>Wants Guild cards</b>: more than each Rival (Form a Dominant Power Bloc, 1).", "<b>Keen to seize the initiative</b>, and to hold it at the end of a chapter (2)."],
+        notes: ["<b>Wants Guild cards</b>: more than each Rival (Form a Dominant Power Bloc, 1).", "<b>Keen to hold the initiative at the end of a chapter</b> (2): on its last turn it seizes or surpasses for it."],
         plan: { secure: { add: 0.5 } },
+        court: (player, card) => {
+            if (card.type != "guild") { return null; }
+            const count = other => getPlayerGuildCards(other).filter(own => own != null && own.type == "guild").length;
+            const ahead = players.filter(other => other !== player && !other.isNeutral).every(other => count(other) < count(player));
+            return { value: ahead ? 0.25 : 0.75, reason: "a Guild card, for more than each Rival (Form a Dominant Power Bloc)" };
+        },
         table: "<b>Sower of Division:</b> when it takes the initiative by Surpassing, it puts an agent on the empty Outrage slot of the Rival leading on Power, the resource they need most. <span class=\"text-secondary\">The app carries it out.</span>" },
     7: { name: "Admiral",
         notes: ["<b>Stays a Regent</b>, and moves and builds to control more planets (Keep the Monopoly on Force, 1).",

@@ -783,6 +783,19 @@ registerCampaignHook("ambitionsScored", results => {
     return undefined;
 });
 
+function isChapterLastTurn(player) {
+    // The card it plays now is its last of the chapter
+    return getBotCards(player).length <= 1;
+}
+
+function getPartisanSeizeLimit(player) {
+    // How much an Outrage may cost a bot Partisan to seize. Act I: each time it gets the initiative
+    // advances its objective (Sow Division); Act II: each card it leads with it after (Show Your
+    // Leadership). Act III: only holding it at the end of a chapter counts (Form a Dominant Power Bloc, 2)
+    if (campaign.act == 3) { return isChapterLastTurn(player) ? 6 : 1; }
+    return 3;
+}
+
 function getSeizeOutrages(player) {
     // The resources it isn't Outraged on
     return preludeResources.filter(resource => !(player.outraged || []).includes(resource));
@@ -851,8 +864,8 @@ registerCampaignHook("botClaim", (player, cards, actionToPlay) => {
     let keep = [];
     if (hasFate(player, 6)) {
         // The initiative advances its objective (Sow Division, then Show Your Leadership) or a grand
-        // ambition, so it seizes when the Outrage costs it little
-        if (cost(resource) > 2) { return false; }
+        // ambition, so it seizes when the Outrage costs it little enough (getPartisanSeizeLimit)
+        if (cost(resource) > getPartisanSeizeLimit(player)) { return false; }
     } else {
         // Any other bot: when it would have claimed (bot.js claim), to declare an ambition it's likely
         // to win with few high cards left to surpass, and only for an Outrage that costs it next to nothing

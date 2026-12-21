@@ -11,6 +11,7 @@ const cardChoiceWeights = {
     laterMove: 1.5,         // a second Move and on: only the first is for what it wants most
     initiative: 3,          // surpassing to declare an ambition it's likely to win, or to take the lead off the leader
     partisan: 2,            // the Partisan counts the cards it plays with the initiative
+    partisanLastTurn: 3,    // and in Act III holds it at the end of a chapter
     declareCard: 3,         // a card it's keeping to declare an ambition it's likely to win
     lastBattle: 2,          // a Fate that hunts keeps its only card to Battle with, when it has no Weapon
     number: 0.02            // following, a higher card is worth more kept
@@ -99,7 +100,8 @@ function getFollowPlays(player, cards) {
             plays.push({ card: card, how: "PIVOT", value: Math.max(...getCardSides(card).map(actions => getPlayValue(player, { actions: actions, count: 1, leading: false }))) - cost });
         } else if (getCardValue(lead) < card.number) {
             plays.push({ card: card, how: "SURPASS", value: getPlayValue(player, { actions: card.actions, count: card.pips, leading: false }) - cost
-                + (keep.length > 0 || denyLeader ? cardChoiceWeights.initiative : 0) + (hasFate(player, 6) ? cardChoiceWeights.partisan : 0) });
+                + (keep.length > 0 || denyLeader ? cardChoiceWeights.initiative : 0) + (hasFate(player, 6) ? cardChoiceWeights.partisan : 0)
+                + (hasFate(player, 6) && campaign.act == 3 && isChapterLastTurn(player) ? cardChoiceWeights.partisanLastTurn : 0) });
         }
     });
     return plays.sort((a, b) => b.value - a.value);
