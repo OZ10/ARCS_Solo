@@ -759,6 +759,20 @@ function getBuildableSystems(playerNumber) {
     return getSystemIds().filter(id => (isPlanet(id) ? !flagship && getEmptySlotCount(id) > 0 : getGateBuildKinds(id, playerNumber).length > 0) && (hasLoyalPiece(id, playerNumber) || memberFree(id)));
 }
 
+function getExtraCitySystems(playerNumber) {
+    // Planets with an empty slot where it may build a city without a Loyal piece there, by a campaign
+    // rule (the Magnate's Prospectors). Not ones it may build on anyway
+    const player = typeof playerNumber == "number" ? getPlayer(playerNumber) : null;
+    if (player == null) { return []; }
+    const buildable = getBuildableSystems(playerNumber);
+    return (runCampaignHook("citySystems", player) || []).filter(id => !buildable.includes(id));
+}
+
+function canTaxAgain(player, city) {
+    // A city it has taxed this turn may be taxed again, by a campaign rule (the Open Economy)
+    return runCampaignHook("taxAgain", player, city) === true;
+}
+
 // The Free States (campaign rulebook p.15): a player may build ships at Free starports it controls and
 // Catapult from them, and repair Free cities and starports it controls. A Commonwealth Member uses
 // Free buildings the Empire doesn't control as if Loyal (campaign/commonwealth.js)
