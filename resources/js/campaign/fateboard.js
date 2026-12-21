@@ -372,16 +372,18 @@ function getFateBoardOffer(player, kind, can) {
                 why: "When it attacks, the ships on Warden's Levy take hits first." };
         }
         case "bunker": {
-            // The Survivalist's Building Bunkers: a planet with no Bunker where it has a piece, its
-            // cities first, then where Blight could strike
+            // The Survivalist's Building Bunkers: a planet with no Bunker where it has a piece. Blight there
+            // first: each round's Blight Crisis there advances Protect Against the Blight, and Blight never
+            // harms a Bunker (the Survivalist review, 2026-12-21). Then its cities, then where Blight could spread
             if (!canBuildBunker(player)) { return null; }
             const planets = getSystemIds().filter(id => isPlanet(id) && hasLoyalPiece(id, n) && !getTokens(id).some(token => token.kind == "bunker"));
-            const system = best(planets, id => getBuildings(id, n, "city").length * 2 + (getSystemIds().some(other => getCluster(other) == getCluster(id) && getBlight(other).fresh + getBlight(other).damaged > 0) ? 1 : 0));
+            const system = best(planets, id => (hasBlight(id) ? 5 : 0) + getBuildings(id, n, "city").length * 2
+                + (getSystemIds().some(other => other != id && getCluster(other) == getCluster(id) && hasBlight(other)) ? 1 : 0));
             // The agent from the Rival with the least Power: Captive Release can't touch it (campaign/cfates.js)
             const rival = pickBunkerRival(player);
             return system == null ? null : { where: { kind: "fate:bunker", system: system, rival: rival }, text: "scrap 1 of its agents to place a Bunker at " + getSystemName(system) + ", then capture 1 agent from "
                 + (rival != null ? "Player " + rival + "'s" : "a Rival's") + " supply (Building Bunkers). The app adds the Captive",
-                why: "Each ambition it wins counts the lower of its Captives and its Bunkers: a Bunker adds one of each." };
+                why: hasBlight(system) ? "Each Blight Crisis at a planet with a Bunker advances its objective 1, and Blight is there." : "Each ambition it wins counts the lower of its Captives and its Bunkers: a Bunker adds one of each." };
         }
         case "fragment": {
             // The Planet Breaker's Repair Hammer: take a Hammer Fragment it controls, and place a fresh ship there
