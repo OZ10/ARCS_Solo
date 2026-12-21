@@ -156,7 +156,9 @@ registerCampaignHook("ambitionExtra", (player, ambition) => {
     // Guild Supremacy (the Advocate, Act III): Guild cards count twice, so once more here
     const supremacy = typeof isGuildSupremacy == "function" && isGuildSupremacy() && ambition != "warlord" ? types.reduce((total, resource) => total + getGuildIconCount(player, resource), 0) : 0;
     // The supply on its Monopoly cards, and War Profiteering's Weapons (monopolies.js)
-    return trust + league + supremacy + getMonopolyAmbitionExtra(player, ambition);
+    // A bot Guardian's Green Vault: Material and Fuel in its Captives count for Tyrant and Tycoon (cfates.js)
+    const vault = ambition == "tycoon" || ambition == "tyrant" ? getGreenVaultCount(player) : 0;
+    return trust + league + supremacy + vault + getMonopolyAmbitionExtra(player, ambition);
 });
 
 // A window for the campaign's steps

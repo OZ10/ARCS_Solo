@@ -177,8 +177,9 @@ const laterFates = {
                 reason: "Relics scrapped (Shatter the Relics)", max: player => player.relicsValue, apply: (player, answer) => setPlayerResource(player, "relics", Math.max(player.relicsValue - answer, 0)) }] } },
     20: { act3: { start: startByCount(20, 18, 16), setup: "You may Resettle. Provoke Outrage of Fuel and Material. With 2 players, return the Material and Fuel on the ambition boxes. Put the Edenguard ambition tile by Tycoon. Gain Green Vault (02) and Ire of the Tycoons (03). Add Edenguard Ambition (04).",
             text: "<b>Give Back to the Land:</b> at the end of a chapter, if you win Tyrant or it's not declared, 1 for each Material or Fuel in your Captives. <b>Guard the Reach's Splendor:</b> at the end of a chapter, if you win Edenguard or it's not declared, 1 for each Material and Fuel planet you control.",
-            // Its planets from the board (#292). Green Vault's Captives only a human player uses, and says
-            auto: [{ reason: "Material and Fuel planets it controls, having won Edenguard or with it not declared (Guard the Reach's Splendor)",
+            // Its planets from the board (#292). A bot's Green Vault the app keeps (cfates.js); a human player says
+            auto: [{ reason: "Material and Fuel in its Captives, having won Tyrant or with it not declared (Give Back to the Land)",
+                amount: player => !player.isHuman && wonOrNotDeclared(player, "tyrant") ? (getCampaignPlayer(player).greenVaultCounted || 0) : 0 }, { reason: "Material and Fuel planets it controls, having won Edenguard or with it not declared (Guard the Reach's Splendor)",
                 amount: player => wonOrNotDeclared(player, "edenguard") ? getSystemsControlledBy(player.number).filter(id => isPlanet(id) && ["fuel", "materials"].includes(getPlanetResource(id))).length : 0 }],
             ask: [{ text: "You won Tyrant or it wasn't declared: how many Material and Fuel are in your Captives (Green Vault)?", per: 1, reason: "Material and Fuel in its Captives (Give Back to the Land)",
                 when: player => player.isHuman && wonOrNotDeclared(player, "tyrant") }] } },
@@ -339,7 +340,7 @@ function applyGrandAmbitions(player, fulfilled, why = null) {
 }
 
 function resetChapterCounts() {
-    players.forEach(player => { const state = getCampaignPlayer(player); state.ambitionsWon = 0; state.ambitionWins = []; state.idealPower = 0; state.keepSafe = 0; state.bunkerCrises = 0; state.psionicsSpent = 0; });
+    players.forEach(player => { const state = getCampaignPlayer(player); state.ambitionsWon = 0; state.ambitionWins = []; state.greenVaultCounted = 0; state.idealPower = 0; state.keepSafe = 0; state.bunkerCrises = 0; state.psionicsSpent = 0; });
     campaign.scoredAmbitions = [];
     campaign.tiesForFirst = 0;
     campaign.flockMarkers = 0;

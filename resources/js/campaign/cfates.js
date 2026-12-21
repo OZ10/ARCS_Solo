@@ -454,6 +454,54 @@ function showBunkerDestroyed(result) {
         + "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" id=\"bunkerDestroyedOk\" onclick=\"closeCampaignWindow()\">OK</button>", attacker, true);
 }
 
+// Green Vault (the Guardian, Act III): "When you take Material or Fuel, you may place it in your Captives.
+// Material and Fuel in your Captives are frozen. They add to both Tyrant and Tycoon, and they return to the
+// supply if Tyrant is scored." A bot always does: each counts for Give Back to the Land at every chapter end
+// while Tyrant isn't declared (the Guardian review, 2026-12-21). Kept off its resource counts, so they're
+// neither spent, raided nor in a slot. A human player keeps them on the table and is asked at the chapter end
+let lastVaulted = null;
+
+function hasGreenVault(player) {
+    return campaign != null && campaign.act == 3 && !player.isHuman && typeof player.number == "number" && campaign.players[player.number] != null && hasFate(player, 20);
+}
+
+function getGreenVaultCount(player) {
+    const state = campaign != null && campaign.players != null ? campaign.players[player.number] : null;
+    return state != null && state.vault != null ? (state.vault.materials || 0) + (state.vault.fuel || 0) : 0;
+}
+
+registerCampaignHook("resourceChanged", (player, resource, before, returned = false) => {
+    if ((resource != "materials" && resource != "fuel") || returned || !hasGreenVault(player)) { return undefined; }
+    const gained = (player[resource + "Value"] || 0) - before;
+    if (gained <= 0) { return undefined; }
+    const state = getCampaignPlayer(player);
+    player[resource + "Value"] = before;
+    state.vault = { ...(state.vault || {}), [resource]: ((state.vault || {})[resource] || 0) + gained };
+    lastVaulted = { player: player.number, resources: [...new Set(((lastVaulted || {}).player == player.number ? lastVaulted.resources : []).concat(resource))] };
+    showCampaignPanel(player);
+    return undefined;
+});
+
+registerCampaignHook("storedAdvice", (player, resources) => {
+    const vaulted = lastVaulted;
+    if (vaulted == null || vaulted.player != player.number || !resources.every(resource => vaulted.resources.includes(resource))) { return undefined; }
+    lastVaulted = null;
+    return "Put the " + vaulted.resources.map(resource => preludeResourceNames[resource]).join(" and ") + " in its <b>Captives</b>, not in a slot (Green Vault: " + getGreenVaultCount(player) + " there now).";
+});
+
+registerCampaignHook("ambitionsScored", results => {
+    // Counted for Give Back to the Land now, then back to the supply if Tyrant was scored
+    players.filter(player => hasGreenVault(player)).forEach(player => {
+        const state = getCampaignPlayer(player);
+        state.greenVaultCounted = getGreenVaultCount(player);
+        if (results.some(result => result.ambition == "tyrant") && state.greenVaultCounted > 0) {
+            state.vault = {};
+            showMessageToast("Green Vault", "Tyrant was scored: Player " + player.number + "'s " + state.greenVaultCounted + " Material and Fuel in its Captives go back to the supply.");
+        }
+    });
+    return undefined;
+});
+
 // Vow of Fairness (mock-up M12): the Judge's Trophies and Captives can be stolen, 1 key each. Stealing
 // pieces Loyal to the thief returns them to its supply
 
