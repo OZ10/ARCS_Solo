@@ -104,7 +104,9 @@ function showHideActionButtons(isleading, card, player = players[0]) {
         showHideElement(getActionButtonElements('LEAD', player), true);
         // Pluralistic Faith: leading a Faithful card may declare any ambition, even with a 1
         // In a campaign, the Doctrine can rule out the card's own ambition (campaign/doctrine.js)
-        const blocked = card.ambition != "any" && runCampaignHook("declareBlocked", player, card, card.ambition) != null;
+        // A card that can declare any ambition: blocked when every one left is (Repressed Faith with no Ideals)
+        const blockedFor = ambition => runCampaignHook("declareBlocked", player, card, ambition) != null;
+        const blocked = card.ambition != "any" ? blockedFor(card.ambition) : ambitions.filter(ambition => !declaredAmbitions.includes(ambition)).every(blockedFor);
         showHideElement(getActionButtonElements('DECLARE', player), ((card.number != 1 || side != null) && declaredAmbitions.length < 3 && !blocked) ? true : false);
         showHideElement(getActionButtonElements('SURPASS', player), false);
         showHideElement(getActionButtonElements('COPY', player), false);

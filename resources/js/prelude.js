@@ -1377,10 +1377,10 @@ function getLiaisonEntries() {
     return courtMarket.filter(entry => getCourtCard(entry.number) != null && Object.values(entry.agents || {}).every(count => !count));
 }
 
-// The Prodigal One and The Young Light (mock-up H3): discard 1 non-Event action card to place it next
-// to a played Faithful card (face down too). When the turn ends (the card's "round"), its holder
-// draws that Faithful card and takes the Guild card back, as a Union card's draw (drawUnionCards)
-const prodigalCards = [319, 320];
+// The Prodigal One, The Young Light and The Prophet (mock-up H3): discard 1 non-Event action card to
+// place it next to a played Faithful card (face down too). When the turn ends (the card's "round"), its
+// holder draws that Faithful card and takes the Guild card back, as a Union card's draw (drawUnionCards)
+const prodigalCards = [319, 320, 213];
 
 function getProdigalTargets() {
     return playedCardList.filter(isFaithfulCard).sort((a, b) => b.number - a.number);
