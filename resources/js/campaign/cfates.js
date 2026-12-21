@@ -210,6 +210,17 @@ function getFirstPlaceTie(ambition) {
     return top.length >= 2 ? top.map(item => item.player) : [];
 }
 
+function getJudgeTiesToDeclare() {
+    // The Judge review (2026-12-21): ambitions not yet declared where players are tied for first now
+    return getJudgeAmbitions().filter(ambition => ambitionResources[ambition] != null && !declaredAmbitions.includes(ambition) && getFirstPlaceTie(ambition).length >= 2);
+}
+
+registerCampaignHook("declareAnyway", (player, ambition) => {
+    // A bot Judge declares a tie for first whatever it holds of it: only declared ambitions count
+    if (campaign == null || campaign.act != 3 || player.isHuman || !hasFate(player, 24) || needsPower(player)) { return undefined; }
+    return getJudgeTiesToDeclare().includes(ambition) ? true : undefined;
+});
+
 function getJudgesChosen() {
     return campaign != null && campaign.judgesChosen != null ? getPlayer(campaign.judgesChosen) : null;
 }
@@ -222,10 +233,11 @@ function showJudgeSetsAgenda() {
     const rivals = players.filter(player => player !== judge);
     const markers = getUnplacedMarkerIndexes();
     if (!judge.isHuman) {
-        // A bot declares where players are tied for first now, with the marker of least second place
-        const tied = getJudgeAmbitions().filter(ambition => ambitionResources[ambition] != null && getFirstPlaceTie(ambition).length >= 2);
-        const ambition = tied[0] || null;
+        // A bot declares where players are tied for first now and it isn't declared yet (one already declared
+        // counts once), with the marker of least second place, if it keeps at least 1 Power (Judge review)
         const index = markers.slice().sort((a, b) => getRoundMarkers(roundNumber)[a][1] - getRoundMarkers(roundNumber)[b][1])[0];
+        const affordable = index != null && (judge.powerValue || 0) - getRoundMarkers(roundNumber)[index][1] >= 1;
+        const ambition = affordable ? getJudgeTiesToDeclare()[0] || null : null;
         const chosen = rivals.slice().sort((a, b) => a.powerValue - b.powerValue)[0];
         applyJudgeSetsAgenda(judge.number, ambition != null && index != null ? ambition : null, index, chosen.number);
         return;
@@ -677,21 +689,25 @@ function finishArbiter() {
 
 function getBotArbiterGifts(holder) {
     // For each declared ambition a Rival could be tied up with the leader by what it gives: the
-    // smallest gift that does it, one per ambition. Not where it leads itself
+    // smallest gift that does it, one per ambition. Where it leads itself, half the gap (it has one fewer
+    // for each it gives). Never what keeps it tied for first already (the Judge review, 2026-12-21)
     const gifts = [];
     const slots = {};
     players.forEach(rival => { slots[rival.number] = getEmptySlots(rival); });
     const typesFor = { tycoon: ["materials", "fuel"], keeper: ["relics"], empath: ["psionics"], tyrant: ["captives"], warlord: ["trophies"] };
-    [...new Set(declaredAmbitions)].forEach(ambition => {
-        const types = typesFor[ambition];
-        if (types == null) { return; }
+    const scored = [...new Set(declaredAmbitions)].filter(ambition => typesFor[ambition] != null);
+    const locked = scored.filter(ambition => { const tie = getFirstPlaceTie(ambition); return tie.length >= 2 && tie.includes(holder); }).flatMap(ambition => typesFor[ambition]);
+    scored.forEach(ambition => {
+        const types = typesFor[ambition].filter(type => !locked.includes(type));
         const count = player => ambitionResources[ambition](player);
         const most = Math.max(...players.map(count));
         const leaders = players.filter(player => count(player) == most);
-        if (most == 0 || leaders.length != 1 || leaders[0] === holder) { return; }
+        if (most == 0 || leaders.length != 1) { return; }
         const options = [];
+        const selfLead = leaders[0] === holder;
         players.filter(rival => rival !== holder && rival !== leaders[0]).forEach(rival => types.forEach(type => {
-            const need = most - count(rival);
+            if (selfLead && ((most - count(rival)) % 2 != 0 || players.some(other => other !== holder && other !== rival && count(other) > most - (most - count(rival)) / 2))) { return; }
+            const need = selfLead ? (most - count(rival)) / 2 : most - count(rival);
             const own = type == "captives" ? (holder.captivesValue || 0) - (getCaptiveOwners(holder)[rival.number] || 0) : (holder[type + "Value"] || 0);
             const given = gifts.filter(gift => gift.type == type).reduce((total, gift) => total + gift.count, 0);
             if (need > 0 && need <= own - given && need <= slots[rival.number]) { options.push({ rival: rival.number, type: type, count: need }); }

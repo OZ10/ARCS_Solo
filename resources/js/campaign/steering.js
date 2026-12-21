@@ -322,9 +322,10 @@ const actThreeSteers = {
             "Each one still face down when scoring, or right when revealed, advances its objective."],
         extra: player => getConspiracyLine(player),
         table: "<b>Conspiracies:</b> place any Conspiracy token face down, without looking at its colour. <b>Foiling:</b> tap <b>Foil a Conspiracy</b> on its panel." },
-    24: { name: "Judge", tieOnly: true,
+    24: { name: "Judge", tieOnly: true, prefer: () => getJudgeTiesToDeclare(),
         extra: () => getJudgesChosen() != null ? "Judge's Chosen: Player " + getJudgesChosen().number + "." : "",
-        notes: ["<b>Chases ties for first</b>: it stops adding to an ambition once it's tied for first, and spends what it has beyond that (Balance the Reach)."],
+        notes: ["<b>Chases ties for first</b>: it stops adding to an ambition once it's tied for first, and spends what it has beyond that (Balance the Reach).",
+            "<b>Declares ambitions where players are tied for first</b>, whoever they are, and no others."],
         table: "<b>The Arbiter:</b> at the start of scoring it may give resources to Rivals to make ties. <b>Judge's Chosen:</b> give it to the Rival with the least Power." }
 };
 Object.entries(actThreeSteers).forEach(([fate, steer]) => {
@@ -426,7 +427,8 @@ const fateAmbitionStances = {
     21: { 3: (player, ambition) => ["empath", "blightkin"].includes(ambition) ? "contest" : "never" },
     22: { 3: () => getPassageGates().length > 0 ? "keen" : "never" },
     23: { 3: () => "normal" },
-    24: { 3: () => "normal" }
+    // The Judge: only where players are tied for first and it isn't declared yet (Balance the Reach)
+    24: { 3: (player, ambition) => getJudgeTiesToDeclare().includes(ambition) ? "keen" : "never" }
 };
 
 function leadsDeclaredAmbition(player) {
@@ -693,7 +695,8 @@ registerCampaignHook("sortAmbitions", (player, standing) => {
     // and one it doesn't care to win (#298)
     const never = getCannotDeclare(steer).concat(unwanted).filter(ambition => !prefer.includes(ambition));
     // In the order it prefers them, not by how many it holds
-    const first = standing.filter(([ambition, count]) => prefer.includes(ambition) && count > 0)
+    // The Judge leads with a tie for first whatever it holds of it
+    const first = standing.filter(([ambition, count]) => prefer.includes(ambition) && (count > 0 || steer.tieOnly))
         .sort((a, b) => prefer.indexOf(a[0]) - prefer.indexOf(b[0]));
     const last = standing.filter(([ambition]) => never.includes(ambition));
     return first.concat(standing.filter(entry => !first.includes(entry) && !last.includes(entry)), last);
