@@ -214,6 +214,45 @@ function applyMonopolyScrap(resource) {
 
 // Monopoly Consent (F3 19): in a Summit, giving a resource needs its Monopoly holder's consent
 
+// Prospectors (F3 22, gained when the Magnate completes Act II): "You may build cities on any
+// planets if you don't have the Monopoly matching that planet type. (You don't need Loyal pieces
+// there!)" Not with a Flagship: its cities go on the Flagship board (campaign rulebook p.22)
+registerCampaignHook("citySystems", player => {
+    if (!campaignMode || campaign == null || !(player.guildCards || []).includes(211)) { return undefined; }
+    if (typeof hasFlagship == "function" && hasFlagship(player)) { return undefined; }
+    const held = getPlayerMonopolies(player);
+    return getSystemIds().filter(id => isPlanet(id) && getEmptySlotCount(id) > 0 && !held.includes(getPlanetResource(id)));
+});
+
+// The Economy (F3 26, Closed & Open Economy law 27, Act III): Closed while the Magnate is a Regent,
+// Open while it's an Outlaw. The app works it out from the Magnate's title, so the card under the
+// map just shows it
+function getEconomyMagnate() {
+    if (!campaignMode || campaign == null || campaign.act != 3) { return null; }
+    return players.find(player => hasFate(player, 3)) || null;
+}
+
+function getEconomy() {
+    // "closed", "open" or null
+    const magnate = getEconomyMagnate();
+    return magnate == null ? null : isRegent(magnate) ? "closed" : "open";
+}
+
+function removeClosedEconomyCities(player, cities) {
+    // Closed Economy: "Regents other than the Magnate cannot tax Empire-controlled cities (even
+    // Loyal ones) unless they have the matching Monopoly"
+    if (getEconomy() != "closed" || !isRegent(player) || player === getEconomyMagnate()) { return cities; }
+    const held = getPlayerMonopolies(player);
+    return cities.filter(city => city.slot || !isEmpireControlled(city.system) || held.includes(city.resource));
+}
+
+// Open Economy: "players may tax Loyal cities more than once per turn. The Magnate may also tax
+// Rival and Free cities more than once"
+registerCampaignHook("taxAgain", (player, city) => {
+    if (getEconomy() != "open" || city == null || city.slot) { return undefined; }
+    return city.owner == player.number || player === getEconomyMagnate() ? true : undefined;
+});
+
 function needsMonopolyConsent(resource, giver, receiver) {
     // A third player holds its Monopoly. Bots leave such resources out of their deals and Favor
     // call-ins (negotiation.js), rather than asking the holder

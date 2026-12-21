@@ -212,7 +212,7 @@ const actThreeSteers = {
             const kept = Object.keys(actThreeSteers[3].keep(player));
             return kept.length > 0 ? "Hoarding " + kept.map(resource => getGameIcon(resource) + " " + preludeResourceNames[resource]).join(" and ") + "." : "";
         },
-        table: "<b>The Economy card:</b> Closed while it's a Regent, Open as an Outlaw. Follow the card." },
+        table: "<b>The Economy card:</b> Closed while it's a Regent (other Regents can't tax cities the Empire controls without that Monopoly), Open as an Outlaw (Loyal cities can be taxed more than once a turn; the Magnate's Rival and Free ones too). <span class=\"text-secondary\">The app applies it to every Tax.</span>" },
     4: { ...fateSteers[4][2],
         notes: ["<b>Wants Guild cards of suits it doesn't have</b>, and more Guild cards than before (Consolidate Guild Supremacy).", "<b>Secures and influences more.</b>"],
         table: "<b>Guild Supremacy:</b> Guild cards count twice for ambitions, for everyone. <b>Guild Loyalty:</b> Provoking Outrage doesn't discard its Guild cards. <span class=\"text-secondary\">The app counts both, and checks its grand ambitions at the end of the chapter.</span>" },

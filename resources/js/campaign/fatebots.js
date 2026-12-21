@@ -758,6 +758,8 @@ registerCampaignHook("keptOnReturn", (player, resource) => {
 function removeIreTaxCities(playerNumber, cities) {
     const player = typeof playerNumber == "number" ? getPlayer(playerNumber) : null;
     if (player == null || campaign == null || campaign.act != 3 || campaign.players[playerNumber] == null) { return cities; }
+    // The Magnate's Closed Economy (campaign/monopolies.js)
+    cities = removeClosedEconomyCities(player, cities);
     const planets = ireTaxPlanets[getFateNumber(player)];
     if (planets == null) { return cities; }
     return cities.filter(city => !(city.owner == playerNumber && isPlanet(city.system) && planets.includes(getPlanetResource(city.system))

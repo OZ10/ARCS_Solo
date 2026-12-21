@@ -916,7 +916,9 @@ function applyCallIn(callIn, counter, favorsSpent, prefix = "") {
 const magnateValues = { item: 1.5, league: 0.3, exportAt: 3 };
 
 function isMagnate(player) {
-    return hasFate(player, 3);
+    // Its Act I objective: in Acts II and III deals and exports don't advance it (they'd count
+    // towards Corner the Market, and give away what it needs for its Monopolies)
+    return hasFate(player, 3) && campaign.act == 1;
 }
 
 function getLeague(player) {
