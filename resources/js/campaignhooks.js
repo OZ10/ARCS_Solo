@@ -27,6 +27,7 @@
 //       Doctrine locks a Faithful card's side (campaign/doctrine.js)
 //   declareBlocked(player, card, ambition) bot.js, game.js, human.js, panel.js: why the card can't
 //       declare that ambition, or undefined
+//   declareAnyway(player, ambition) bot.js declareAmbition: true to declare it whatever the bot holds of it
 //   declareChoices(player, card)  panel.js showDeclareAmbitionModal: { rows, footer } for its rows
 //   ambitionsShown()              scoring.js updateAmbitionsDisplay: add to the top bar
 //   panelRefreshed(player)        sections.js refreshPanelSections: add to a panel's tiles
