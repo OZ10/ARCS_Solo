@@ -44,6 +44,8 @@
 //                                 discards itself, for its Fate (the Advocate)
 //   guildPreludeUndone(player, number) prelude.js undoPrelude: a human player took one back
 //   stoleInBattle(attacker, defender, count) battle.js applyBattleResults: it stole this many things. A line to show, or undefined
+//   declareHuman(player, ambition, card, seven) game.js, panel.js: true when a human player's Fate places something
+//                                 else instead of a marker (the Conspirator's Conspiracy), and its own window carries on
 //   afterSecure(player, card, secured) market.js secureMarketCard: after a card is secured (the Conspirator). secured.lines:
 //                                 more for the card secured window
 //   noCityOutrage(attacker, defender, system) battle.js, boardhuman.js (player numbers): true when destroying the

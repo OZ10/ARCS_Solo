@@ -965,7 +965,8 @@ function confirmPrelude() {
         if (offer.prodigalDiscard != null) { discardFromHand(player, offer.prodigalDiscard); }
         // A Liaison: on the Court card, for whoever secures it
         if (offer.attachTo != null) { const entry = courtMarket.find(item => item.number == offer.attachTo); if (entry != null) { entry.attached = (entry.attached || []).concat(offer.discards); } }
-        if (offer.declares != null) {
+        // In a campaign, its Fate may place something else instead, such as a Conspiracy (campaign/grand.js)
+        if (offer.declares != null && runCampaignHook("declareInstead", player, offer.declares, null) !== true) {
             // Galactic Bards: no zero marker, so the card keeps its number
             declaredAmbitions.push(offer.declares);
             updateAmbitionsDisplay();

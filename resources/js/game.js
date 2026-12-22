@@ -500,6 +500,9 @@ function playCard(player, playedCard, actionToPlay, cardAction) {
             } else if (blocked != null) {
                 // In a campaign, the Doctrine rules it out (campaign/doctrine.js): the card leads
                 showMessageToast("Player " + player.number, "Can't declare " + capitalise(playedCard.ambition) + " (" + blocked + "), so this card leads without declaring.");
+            } else if (runCampaignHook("declareHuman", player, playedCard.ambition, playedCard, false) === true) {
+                // In a campaign, a Fate that places something else instead of a marker, such as the
+                // Conspirator's Conspiracy: its own window carries on (campaign/grand.js)
             } else {
                 showMessageToast("Player " + player.number, getAmbitionDeclaredMessage(playedCard.ambition));
                 playedCard.declared = placesZeroMarker(player, playedCard.ambition);

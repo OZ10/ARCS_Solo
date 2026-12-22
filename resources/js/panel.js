@@ -374,6 +374,10 @@ function declareAmbitionClick(ambition) {
         return;
     }
 
+    // In a campaign, a Fate that places something else instead of a marker, such as the Conspirator's
+    // Conspiracy: its own window carries on (campaign/grand.js)
+    if (runCampaignHook("declareHuman", player, ambition, declaringCard, seven.innerHTML == "TRUE") === true) { return; }
+
     showMessageToast("Player " + player.number, getAmbitionDeclaredMessage(ambition));
 
     if (seven.innerHTML == "TRUE") {
