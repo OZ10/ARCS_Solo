@@ -315,9 +315,12 @@ const actThreeSteers = {
         plan: { move: { add: 0.5 } },
         move: "ships to a Fuel or Material planet, to control it",
         table: "<b>Green Vault:</b> each Material and Fuel it takes goes in its Captives; the app says when. They go back to the supply when Tyrant is scored." },
-    21: { name: "Naturalist", avoidTargets: ["blight"],
+    // It keeps Psionic for Blight Society: without one, a Blight Crisis damages its ships in the systems with
+    // fresh Blight it holds, and they no longer count for Live in the Garden (the Naturalist review, 2026-12-22)
+    21: { name: "Naturalist", avoidTargets: ["blight"], keep: { psionics: 2 },
         notes: ["<b>Declares Blightkin</b> instead of Empath when it controls the most systems with fresh Blight (Live in the Garden).",
-            "<b>Won't battle the Blight</b>, and moves its ships to systems with fresh Blight."],
+            "<b>Won't battle the Blight</b>, and moves its ships to systems with fresh Blight.",
+            "<b>Keeps Psionic</b> for Blight Society, to stop the Blight Crises where its ships are."],
         prefer: player => player.steerAnswers != null && player.steerAnswers.blightkin === true ? ["empath"] : [],
         plan: player => ({ move: { add: 0.5 }, build: { add: 0.25 }, ...(getDamagedBlightToRepair(player) > 0 ? { repair: { add: 1, reason: "Blight Society: fresh Blight in a system it controls counts for its objective" } } : {}) }),
         move: "ships to a system with fresh Blight, to control it",
