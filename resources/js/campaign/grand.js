@@ -148,8 +148,9 @@ registerCampaignHook("botQuestions", (player, carryOn) => {
 registerCampaignHook("declareInstead", (player, ambition, playedCard) => {
     // Nothing for a card with no ambition (the 1s): it can't declare
     if (ambition == null || ambitionResources[ambition] == null) { return undefined; }
-    // A bot Conspirator places a Conspiracy instead of a marker
-    if (isBotConspirator(player)) { return placeConspiracy(player, ambition, playedCard) ? true : undefined; }
+    // A bot Conspirator places a Conspiracy instead of a marker, never a marker (Conspiracies): with none
+    // to place there, its card doesn't declare (the Conspirator review, 2026-12-22)
+    if (isBotConspirator(player)) { placeConspiracy(player, ambition, playedCard); return true; }
     // The Guardian or Naturalist, told it controls the most: the new ambition instead
     const added = getNewAmbitionFor(player, ambition);
     if (added == null || player.steerAnswers == null || player.steerAnswers[added] !== true) { return undefined; }
@@ -175,13 +176,19 @@ function getConspiracyPick(player, ambition) {
     return players.slice().sort((a, b) => (count(b) - count(a)) || ((b === player) - (a === player)))[0];
 }
 
+const conspiracyTokens = 8;
+
 function placeConspiracy(player, ambition, playedCard) {
-    // One on each ambition box, on one with no marker yet
-    if (declaredAmbitions.includes(ambition) || (campaign.conspiracies || []).some(conspiracy => conspiracy.ambition == ambition)) { return false; }
+    // One of its own on each ambition box: on one with no marker yet, or in a box that has markers (the
+    // card's "declared ambition box"), where it's revealed when scored. With 8 tokens at most
+    if (getConspiracies(player).some(conspiracy => conspiracy.ambition == ambition) || getConspiracies(player).length >= conspiracyTokens) { return false; }
     const pick = getConspiracyPick(player, ambition);
     campaign.conspiracies = (campaign.conspiracies || []).concat({ by: player.number, ambition: ambition, pick: pick.number });
-    playedCard.declared = placesZeroMarker(player, ambition);
-    addPlayedCardToList(playedCard, playedCard.playedAction, "DECLARE", true, player);
+    // Its card turns into a 0, as declaring does (none for a prelude's declare)
+    if (playedCard != null) {
+        playedCard.declared = placesZeroMarker(player, ambition);
+        addPlayedCardToList(playedCard, playedCard.playedAction, "DECLARE", true, player);
+    }
     showMessageToast("Player " + player.number + ": Conspiracy", "Instead of an ambition marker, it places a Conspiracy face down on " + capitalise(ambition)
         + ". Take any Conspiracy token without looking at its colour: the app keeps who it's for secret.");
     showCampaignPanel(player);
@@ -227,6 +234,94 @@ registerCampaignHook("ambitionsScored", results => {
         campaign.conspiracies = (campaign.conspiracies || []).filter(conspiracy => conspiracy.by != player.number).concat(kept);
         showCampaignPanel(player);
     });
+    // A human Conspirator's: those on declared ambitions are revealed and returned at the table. The app
+    // asks how many were right or wrong (laterfates.js)
+    players.filter(player => player.isHuman && hasFate(player, 23)).forEach(player => {
+        campaign.conspiracies = (campaign.conspiracies || []).filter(conspiracy => conspiracy.by != player.number || !declaredAmbitions.includes(conspiracy.ambition));
+    });
+    return undefined;
+});
+
+// A human Conspirator's declare (mock-up, the Conspirator review 2026-12-22): a Conspiracy face down
+// instead of a marker. The app records the box, not who it's for
+
+let conspiracyDeclare = null;
+
+registerCampaignHook("declareHuman", (player, ambition, card, seven) => {
+    if (campaign == null || campaign.act != 3 || !player.isHuman || !hasFate(player, 23) || ambitionResources[ambition] == null) { return undefined; }
+    conspiracyDeclare = { player: player.number, ambition: ambition, card: card != null ? getCardFullName(card) : null, seven: seven };
+    const name = getGameIcon(ambition) + " " + capitalise(ambition);
+    const has = getConspiracies(player).some(conspiracy => conspiracy.ambition == ambition);
+    showCampaignWindow("Conspiracies", "<div class=\"turnsection\"><div class=\"turnlabel\">Your Fate &middot; the Conspirator</div>"
+        + "<p class=\"mb-2\">Your card declares <b>" + name + "</b>. You don't place an ambition marker. Instead, place one of your Conspiracies <b>face down</b> in the " + capitalise(ambition) + " box, in the colour of the player you predict will come first.</p>"
+        + (has ? "<p class=\"small mb-2\">You already have one there.</p>" : "")
+        + "<p class=\"small text-secondary mb-2\">The app adds no marker and doesn't need to know who it's for. When ambitions are scored, it asks how many of yours were right or are still face down.</p>"
+        + "<div class=\"brseg\"><button type=\"button\" class=\"btn btn-outline-secondary\" id=\"conspiracyPlace\" onclick=\"answerConspiracyDeclare(true)\">Place the Conspiracy<small>face down on " + capitalise(ambition) + "</small></button>"
+        + "<button type=\"button\" class=\"btn btn-outline-secondary\" id=\"conspiracySkip\" onclick=\"answerConspiracyDeclare(false)\">Don't declare<small>the card leads instead</small></button></div></div>", player, true);
+    return true;
+});
+
+function answerConspiracyDeclare(place) {
+    const choice = conspiracyDeclare;
+    conspiracyDeclare = null;
+    closeCampaignWindow();
+    if (choice == null) { return; }
+    const player = getPlayer(choice.player);
+    const card = choice.card != null ? getCardByNameAndNumber(player.cards, choice.card, true) : null;
+    if (choice.seven) { document.getElementById("playedSeven").innerHTML = ""; }
+    if (!place) {
+        showMessageToast("Player " + player.number, "No Conspiracy placed, so the card leads without declaring.");
+    } else {
+        campaign.conspiracies = (campaign.conspiracies || []).concat({ by: player.number, ambition: choice.ambition, pick: null });
+        // The card played to declare turns into a 0, as declaring does
+        if (card != null) { card.declared = placesZeroMarker(player, choice.ambition); addPlayedCardToList(card, "ANY", "DECLARE", true, player); }
+        showMessageToast("Player " + player.number + ": Conspiracy", "Place one of your Conspiracies face down on <b>" + capitalise(choice.ambition) + "</b>. No ambition marker.");
+        showCampaignPanel(player);
+    }
+    if (awaitingDone == player.number) { showTurnDone(player); }
+    SaveAllSettings();
+}
+
+// Foiling Conspiracies for a Rival bot: when it secures a Vox card or a card with the Conspirator's agents,
+// it guesses one only when one player clearly leads that ambition (2 or more ahead, or the only one with
+// any). A wrong guess advances the Conspirator 1 (the Conspirator review, 2026-12-22)
+
+function getBotFoilGuess(player, conspirator) {
+    const guesses = getConspiracies(conspirator).map(conspiracy => {
+        const counts = players.map(other => ({ other: other, count: ambitionResources[conspiracy.ambition](other) })).sort((a, b) => b.count - a.count);
+        const lead = counts[0].count - (counts[1] != null ? counts[1].count : 0);
+        return { ambition: conspiracy.ambition, guess: counts[0].other.number, lead: lead, top: counts[0].count, second: counts[1] != null ? counts[1].count : 0 };
+    }).filter(item => item.top > 0 && (item.lead >= 2 || item.second == 0));
+    return guesses.sort((a, b) => b.lead - a.lead)[0] || null;
+}
+
+function foilConspiracy(conspirator, ambition, guess) {
+    // true when right (the Conspiracy is returned), false when wrong (the Conspirator advances 1)
+    const conspiracy = getConspiracies(conspirator).find(item => item.ambition == ambition);
+    if (conspiracy == null) { return null; }
+    if (conspiracy.pick == guess) {
+        campaign.conspiracies = campaign.conspiracies.filter(item => item !== conspiracy);
+        showCampaignPanel(conspirator);
+        SaveAllSettings();
+        return true;
+    }
+    advanceObjective(conspirator, 1, "A wrong guess at its Conspiracy on " + capitalise(ambition) + " (Foiling Conspiracies)");
+    showCampaignPanel(conspirator);
+    SaveAllSettings();
+    return false;
+}
+
+registerCampaignHook("afterSecure", (player, card, secured) => {
+    if (campaign == null || campaign.act != 3 || player.isHuman || card == null) { return undefined; }
+    const conspirator = players.find(other => other !== player && isBotConspirator(other));
+    if (conspirator == null) { return undefined; }
+    const hadAgents = secured != null && (secured.taken || []).some(taken => taken.number == conspirator.number);
+    if (card.type != "vox" && !hadAgents) { return undefined; }
+    const guess = getBotFoilGuess(player, conspirator);
+    if (guess == null) { return undefined; }
+    const right = foilConspiracy(conspirator, guess.ambition, guess.guess);
+    showMessageToast("Player " + player.number + ": Foiling Conspiracies", "It guesses Player " + conspirator.number + "'s Conspiracy on <b>" + capitalise(guess.ambition) + "</b> is for Player " + guess.guess
+        + (right ? ": <b>right</b>. Return that Conspiracy to Player " + conspirator.number + "." : ": <b>wrong</b>. The token stays face down, and Player " + conspirator.number + "'s objective advances 1."));
     return undefined;
 });
 
@@ -258,17 +353,9 @@ function pickFoil(playerNumber, kind, value) {
 
 function guessConspiracy(playerNumber) {
     const conspirator = getPlayer(playerNumber);
-    const conspiracy = getConspiracies(conspirator).find(item => item.ambition == foilChoice.ambition);
-    if (conspiracy == null) { closeCampaignWindow(); return; }
-    let text;
-    if (conspiracy.pick == foilChoice.player) {
-        campaign.conspiracies = campaign.conspiracies.filter(item => item !== conspiracy);
-        text = "<b>Right:</b> the Conspiracy on " + capitalise(conspiracy.ambition) + " was for Player " + conspiracy.pick + ". Return the token.";
-    } else {
-        advanceObjective(conspirator, 1, "A wrong guess at its Conspiracy on " + capitalise(conspiracy.ambition) + " (Foiling Conspiracies)");
-        text = "<b>Wrong:</b> it isn't for Player " + foilChoice.player + ". The token stays face down, and Player " + playerNumber + "'s objective advances 1.";
-    }
-    showCampaignPanel(conspirator);
-    SaveAllSettings();
+    const right = foilConspiracy(conspirator, foilChoice.ambition, foilChoice.player);
+    if (right == null) { closeCampaignWindow(); return; }
+    const text = right ? "<b>Right:</b> the Conspiracy on " + capitalise(foilChoice.ambition) + " was for Player " + foilChoice.player + ". Return the token."
+        : "<b>Wrong:</b> it isn't for Player " + foilChoice.player + ". The token stays face down, and Player " + playerNumber + "'s objective advances 1.";
     setCampaignWindow("Foil a Conspiracy", "<div class=\"turnsection\"><p class=\"mb-0\">" + text + "</p></div><button type=\"button\" class=\"btn btn-primary w-100 mt-2\" onclick=\"closeCampaignWindow()\">Close</button>", conspirator);
 }

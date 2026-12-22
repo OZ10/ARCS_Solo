@@ -196,7 +196,9 @@ const laterFates = {
     23: { act3: { start: startByCount(12, 9, 6), setup: "You may Resettle. Gain Farseers (02), the 8 Conspiracy tokens (2 in each colour) and Conspiracies (03). Add Scoring Conspiracies (04) and Foiling Conspiracies (05).",
             text: "<b>Control the Proceedings:</b> when scoring, 1 for each correct revealed Conspiracy and each unrevealed one.",
             // A bot Conspirator's are counted by the app (grand.js)
-            ask: [{ text: "How many Conspiracies were correct when revealed, or are unrevealed?", per: 1, when: player => player.isHuman }] } },
+            ask: [{ text: "How many Conspiracies were correct when revealed, or are unrevealed?", per: 1, when: player => player.isHuman },
+                // Each wrong one moves the marker back 1 (Scoring Conspiracies; the Conspirator review, 2026-12-22)
+                { text: "How many of your revealed Conspiracies were wrong?", per: 1, back: true, reason: "wrong Conspiracies (Scoring Conspiracies)", when: player => player.isHuman }] } },
     24: { act3: { start: startAll(6), setup: "You may Resettle. Gain Vow of Fairness (02), The Arbiter (03) and Judge's Chosen (04). Add Judge Sets Agenda (05).",
             text: "<b>Balance the Reach:</b> at the end of a chapter, 1 for each ambition where players are tied for first.",
             auto: [{ reason: "ambitions tied for first (Balance the Reach)", amount: () => campaign.tiesForFirst || 0 }] } }
@@ -320,7 +322,7 @@ function getLaterChapterQuestions() {
         (data.ask || []).filter(ask => ask.when == null || ask.when(player)).forEach(ask => {
             const per = typeof ask.per == "function" ? ask.per(player) : ask.per;
             questions.push({ player: player, text: ask.text + (per != 1 ? " (" + per + " each)" : ""), reason: ask.reason || ask.text.replace(/\?.*$/, "").replace(/^.*: /, "").toLowerCase(), multiplier: per,
-                max: ask.max != null ? ask.max(player) : undefined, apply: ask.apply });
+                max: ask.max != null ? ask.max(player) : undefined, apply: ask.apply, back: ask.back === true });
         });
     });
     return questions;

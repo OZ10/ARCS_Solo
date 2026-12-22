@@ -626,6 +626,8 @@ function placeConspiracyRefill() {
     conspiracyRefill = { player: null, card: null, ambition: null };
     if (player == null || card == null || ambition == null) { showCourtWindow(); return; }
     refillCourtWith(player, card.number);
+    // Where it is, so the app knows the box has one (not who it's for)
+    campaign.conspiracies = (campaign.conspiracies || []).concat({ by: player.number, ambition: ambition, pick: null });
     SaveAllSettings();
     refreshTurnSummary();
     showCourtWindow();

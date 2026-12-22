@@ -378,7 +378,9 @@ function finishChapterObjectives() {
     // Grand ambitions are Power; the rest move objectives
     chapterQuestions.forEach(question => {
         if (question.grand) { applyGrandAmbitions(question.player, question.answer); return; }
-        advanceObjective(question.player, question.answer * (question.multiplier || 1), question.answer + " " + question.reason);
+        // Or back up the track, such as a human Conspirator's wrong Conspiracies (laterfates.js)
+        if (question.back) { if (question.answer > 0) { moveObjectiveBack(question.player, question.answer * (question.multiplier || 1), question.answer + " " + question.reason); } }
+        else { advanceObjective(question.player, question.answer * (question.multiplier || 1), question.answer + " " + question.reason); }
         // What the answer changes on the panel, such as the Relics a human Redeemer scraps (laterfates.js)
         if (question.apply != null && question.answer > 0) { question.apply(question.player, question.answer); showCampaignPanel(question.player); }
     });
