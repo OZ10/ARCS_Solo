@@ -329,6 +329,11 @@ function getBattleAttitude(choice, ships) {
     return "Taking a bit of a risk.";
 }
 
+function getTokenBattleAttitude(text, hits) {
+    // A Banner or Bunker alone: holding back because that many hits will do, not to spare buildings
+    return hits > 0 && text.startsWith("Holding back") ? "Holding back: " + hits + " hit" + (hits == 1 ? "" : "s") + " will do." : text;
+}
+
 function pickDiceOption(options) {
     // Pick one option at random, using each option's chance
     let roll = Math.random();
@@ -1109,7 +1114,9 @@ function chooseBattleDice() {
     // A campaign's Flagship defending with no ships: its Upgrades and Armor take the hits (campaign/flagships.js)
     const flagshipTargets = !hasShips && typeof getLoneFlagshipTargets == "function" ? getLoneFlagshipTargets() : null;
     const hasTargets = hasShips || flagshipTargets != null;
-    if (!hasTargets && buildingHits == 0) {
+    // A campaign's Banner or Bunker with no ships to guard it: the hits go to it, as to a building (campaign/cfates.js)
+    const tokenHits = !hasTargets && battle.bunker != null ? Math.max(getBunkerHitLimit() - (battle.bunkerHits || 0), 0) : 0;
+    if (!hasTargets && buildingHits == 0 && tokenHits == 0) {
         advice.innerHTML = "<div class=\"text-muted\">" + getPlayerTag(battle.defender) + " has nothing to attack.</div>";
         return;
     }
@@ -1127,11 +1134,12 @@ function chooseBattleDice() {
     // and nothing is held back. If only some are, it holds back to spare the others. If none
     // are, it only attacks to steal
     const buildings = getBattleBuildings();
-    const onPurpose = !hasTargets && buildings.every(building => building.value >= 0);
+    const onPurpose = !hasTargets && (buildings.every(building => building.value >= 0) || tokenHits > 0);
+    const purposeHits = buildingHits + tokenHits;
     // How loosely it chooses depends on the difficulty (#71)
     const mood = getBattleMood(getBotPersonality(battle.attacker));
     const raid = getBattleRaid(onPurpose);
-    if (!hasTargets && buildings.every(building => building.value < 0) && raid == null) {
+    if (!hasTargets && tokenHits == 0 && buildings.every(building => building.value < 0) && raid == null) {
         advice.innerHTML = "<div class=\"battleroll\">Don't attack</div><div class=\"fst-italic\">Destroying "
             + buildings.map(building => getBuildingName(building.type)).join(" or ") + " would cost it more than it gains.</div>";
         return;
@@ -1146,12 +1154,12 @@ function chooseBattleDice() {
     const assaultRerolls = runCampaignHook("assaultRerolls", battle.attacker, battle.defender) || 0;
     const limits = { ...getBattleLimits(), ...targets.limits, raidOnly: raidOnly, assaultRerolls: assaultRerolls };
     const options = onPurpose
-        ? getDiceOptions(getBattleDiceLimit(), 0, buildingHits, 0, mood, raid, getBattleRerolls(), [], limits)
+        ? getDiceOptions(getBattleDiceLimit(), 0, purposeHits, 0, mood, raid, getBattleRerolls(), [], limits)
         : getDiceOptions(getBattleDiceLimit(), targets.fresh, targets.damaged, buildingHits, mood, raid, getBattleRerolls(), buildingScores, limits);
 
     // With no ships to hit, attacking at all can cost more than it gains: a raid that would
     // almost certainly destroy a city it doesn't want destroyed (#113)
-    if (!hasTargets && Math.max(...options.map(option => option.score)) < 0) {
+    if (!hasTargets && tokenHits == 0 && Math.max(...options.map(option => option.score)) < 0) {
         advice.innerHTML = "<div class=\"battleroll\">Don't attack</div><div class=\"fst-italic\">Raiding here would probably destroy "
             + buildings.map(building => getBuildingName(building.type)).join(" or ") + ", which would cost it more than it would steal.</div>";
         return;
@@ -1161,7 +1169,9 @@ function chooseBattleDice() {
     const choice = pickDiceOption(options);
     // From its plan: another Battle after this one (#205). No switch to set any more
     const canAttackAgain = !battle.attacker.isHuman && (battle.attacker.turnPlan || []).filter(step => step.action == "battle" && !step.applied).length >= 2;
-    const usefulHits = onPurpose ? buildingHits : getHitsToDestroy(targets.fresh, targets.damaged);
+    const usefulHits = onPurpose ? purposeHits : getHitsToDestroy(targets.fresh, targets.damaged);
+    const tokenName = battle.bunker != null && battle.bunker.kind == "banner" ? "Banner" : "Bunker";
+    const tokenText = "All hits go to the " + tokenName + ".";
     const wantedBuilding = buildings.find(building => building.value > 0);
     // Which building first, and why (#138). The attacker chooses where its hits go (rulebook p.14)
     const buildingOrder = (buildings.length > 1 && new Set(buildings.map(building => building.value)).size > 1)
@@ -1182,13 +1192,13 @@ function chooseBattleDice() {
     battle.lastRoll = describeDice(choice);
     advice.innerHTML = getLeaderBattleSetupNote()
         + "<div class=\"battleroll" + (rollShake ? " diceshake" : "") + "\">Roll " + describeDice(choice) + "</div>"
-        + "<div class=\"fst-italic\">" + ((raid != null && choice.raidDice > 0) ? "Going after their " + raidText + "." : getBattleAttitude(choice, getBattleDiceLimit())
+        + "<div class=\"fst-italic\">" + ((raid != null && choice.raidDice > 0) ? "Going after their " + raidText + "." : getTokenBattleAttitude(getBattleAttitude(choice, getBattleDiceLimit()), tokenHits > 0 && buildingHits == 0 ? purposeHits : 0)
             + (raid != null ? " Their " + raidText + (raid.items.length == 1 ? " isn't" : " aren't") + " worth the risk." : "")
             + (hasShips && wantedBuilding != null && choice.expectedBuildingHits > 0 ? " Happy to hit " + getBuildingName(wantedBuilding.type) + "." : "")) + "</div>"
         + "<div class=\"mt-2\"><b>Assign hits:</b> "
         + (isShipRaid() && choice.raidDice > 0 ? "Damage fresh ships first: Pirate Fleet steals at most 1 resource for each damaged ship left."
             : flagshipTargets != null ? "On the Flagship: finish off damaged Upgrades and Armor first (Armor before its Upgrade), then damage the most useful." + (buildingHits > 0 ? " Or on the buildings" + buildingOrder + "." : "")
-            : hasShips ? getHitAdvice(canAttackAgain) + (buildingHits > 0 ? " Any hits left over go to buildings" + buildingOrder + "." : "") : "All hits go to buildings" + buildingOrder + ".") + "</div>"
+            : hasShips ? getHitAdvice(canAttackAgain) + (buildingHits > 0 ? " Any hits left over go to buildings" + buildingOrder + "." : "") : tokenHits > 0 && buildingHits == 0 ? tokenText : "All hits go to buildings" + buildingOrder + ".") + "</div>"
         + "<div><b>Own ships:</b> damage fresh ships before losing damaged ones.</div>"
         + (getBattleRerolls() > 0 && choice.skirmishDice > 0
             ? "<div><b>Skirmishers:</b> reroll up to " + getBattleRerolls() + " blank skirmish " + (getBattleRerolls() == 1 ? "die" : "dice") + " if it still needs hits.</div>" : "")
@@ -1196,7 +1206,7 @@ function chooseBattleDice() {
             ? "<div><b>Hunter Squads:</b> reroll up to " + assaultRerolls + " blank assault " + (assaultRerolls == 1 ? "die" : "dice") + " if it still needs hits.</div>" : "")
         + getLeaderDiceNotes(choice)
         + "<details class=\"small text-muted mt-2\" id=\"battleDetails\"><summary>Details</summary>"
-        + (usefulHits > 0 ? "<div>Expected hits: " + choice.expectedHits.toFixed(1) + " (" + usefulHits + " would destroy every " + (hasShips ? "ship" : flagshipTargets != null ? "Upgrade and Armor" : "building") + ")</div>" : "")
+        + (usefulHits > 0 ? "<div>Expected hits: " + choice.expectedHits.toFixed(1) + " (" + usefulHits + " would destroy every " + (hasShips ? "ship" : flagshipTargets != null ? "Upgrade and Armor" : tokenHits > 0 && buildingHits == 0 ? tokenName : "building") + ")</div>" : "")
         + (raid != null && choice.raidDice > 0 ? "<div>Chance of " + raid.keys + " key" + (raid.keys == 1 ? "" : "s") + ": " + Math.round(choice.keyChance * 100) + "%</div>" : "")
         + (interceptHits > 0 && choice.ambushChance > 0
             ? "<div>Ambush or intercept chance: " + Math.round(choice.ambushChance * 100) + "% (would take " + interceptHits + " hit" + (interceptHits == 1 ? "" : "s") + " first)</div>"
@@ -1210,7 +1220,7 @@ function chooseBattleDice() {
         + "<div>Chance of this choice " + Math.round(choice.pickChance * 100) + "%"
         + (others.length > 0 ? ". Others: " + others.join(", ") : "") + "</div>"
         + "</details>"
-        + "<div class=\"alert alert-secondary py-2 px-3 mt-2 mb-0 small\"><b>After the roll:</b> set the ships and buildings above to what's left.</div>";
+        + "<div class=\"alert alert-secondary py-2 px-3 mt-2 mb-0 small\"><b>After the roll:</b> " + (tokenHits > 0 && buildingHits == 0 ? "set the ships and the hits on the " + tokenName + " above." : "set the ships and buildings above to what's left.") + "</div>";
 
     noteBattleStart();
     if (choice.raidDice > 0) { battle.raidFleet = isShipRaid(); battle.raidRolled = true; battle.keysRolled = null; }
