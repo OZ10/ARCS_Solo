@@ -260,6 +260,14 @@ function isFiascoInCourtDeck() {
     return getDeckOutOfPlay(fiascoNumber) - seen > 0;
 }
 
+registerCampaignHook("attachedValue", (player, number) => {
+    // A bot weighing the Council with Diplomatic Fiasco attached: its When Secured, as when it's in the Court
+    // (market.js getMarketCardValue): nothing while no Rival would discard
+    if (number != fiascoNumber) { return undefined; }
+    const card = getCourtCard(fiascoNumber);
+    return card != null && isVoxUsable(player, card) ? marketValues.vox[fiascoNumber] : 0;
+});
+
 function showGuildsDecryTerror() {
     const result = getEdictResult(guildsDecryNumber, () => {
         if (isInCourt(fiascoNumber)) { return { inCourt: true }; }

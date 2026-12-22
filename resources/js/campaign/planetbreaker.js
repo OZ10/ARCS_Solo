@@ -182,6 +182,10 @@ function finishBreakWorld(player, system) {
     const name = preludeResourceNames[getPlanetResource(system)];
     const first = !getCourtDeck().changes.some(change => change.number == refugeeNumbers[getPlanetResource(system)]);
     const harms = getBuildings(system).some(building => building.owner != player.number);
+    // Disgrace: "If a Member harms a Free city, they scrap their Member title" (Breaking Worlds harms all buildings there)
+    const disgraced = getBuildings(system, freeOwner, "city").length > 0
+        && isCommonwealthInPlay() && isCommonwealthMember(player.number)
+        && disgraceMember(player.number, "harmed a Free city in round " + roundNumber + " (Break World at " + getSystemShortName(system) + ")");
     const result = applyBreakingWorlds(system, "Break World");
     if (harms && board.clusterTokens != null) { applyCeasefireAfterBattle(system, player); }
     const leaving = result.scrapped.map(entry => entry.number);
@@ -194,6 +198,7 @@ function finishBreakWorld(player, system) {
         + step("<i class=\"bi bi-hammer\"></i>", "<b>Flip the Hammer token</b> at " + getSystemName(system) + " to Broken World: no building slots there now")
         + step(getGameIcon(result.resource), "<b>Everyone Provokes " + name + " Outrage</b>" + (result.lost.length > 0 ? ". Discard " + result.lost.map(item => getPlayerTag(item.player) + "'s " + item.cards.map(held => held.name).join(" and ")).join("; ") : ""))
         + step(getGameIcon("cities"), result.destroyed.length > 0 ? "<b>Destroy</b> " + result.destroyed.join(", ") + ": onto the Breaking Worlds card, no Trophies, and no one Ransacks the Court" : "No buildings there to destroy")
+        + (disgraced ? step("<i class=\"bi bi-people\"></i>", "<b>Commonwealth:</b> " + (player.isHuman ? "you harmed a Free city and are Disgraced: scrap your" : "Player " + player.number + " harmed a Free city and is Disgraced: scrap its") + " Member title. It can't become a Member again") : "")
         + (first ? step("<i class=\"bi bi-person-vcard\"></i>", "<b>" + getCourtCard(refugeeNumbers[result.resource]).name + "</b> goes on top of the Court deck") : "")
         + (result.scrapped.length > 0 ? step("<i class=\"bi bi-bank\"></i>", "<b>Scrap from the Court:</b> " + result.scrapped.map(entry => getCourtCard(entry.number).name).join(", ") + ". Their agents go back. Then refill the Court") : "")
         + "<button type=\"button\" class=\"btn btn-primary w-100 mt-2\" id=\"breakDone\" onclick=\"closeLeaderWindow()\">Done</button>"));
