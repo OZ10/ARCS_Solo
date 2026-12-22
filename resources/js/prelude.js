@@ -678,14 +678,15 @@ function getPreludeOffers(player) {
                 + (brokerSupply.length < 3 ? " (the supply has no " + ["materials", "fuel", "weapons"].filter(resource => !brokerSupply.includes(resource)).map(resource => preludeResourceNames[resource]).join(" or ") + " left)" : "") + "." });
     }
 
-    // Relic Fence (kept): swap a spare resource for a relic, when chasing Keeper
-    if (holds(24) && isAmbitionInPlay("keeper") && isChasingAmbition(player, "keeper")) {
+    // Relic Fence (kept): swap a spare resource for a relic, when chasing Keeper, or when it needs Relics
+    // most for something else (a campaign Fate such as the Redeemer, campaignhooks.js resourceNeed)
+    if (holds(24) && ((isAmbitionInPlay("keeper") && isChasingAmbition(player, "keeper")) || getResourceNeed(player, "relics") >= 2)) {
         const pay = preludeResources.filter(resource => resource != "relics" && available[resource] > 0 && canSpareResource(player, resource))
             .sort((a, b) => available[b] - available[a])[0];
         if (pay != null) {
             available[pay] -= 1;
             offers.push({ label: "Relic Fence", text: "discard 1 " + preludeResourceNames[pay] + " to gain 1 Relic", costs: { [pay]: 1 }, gains: { relics: 1 },
-                decided: true, why: "It's chasing Keeper, and can spare " + preludeResourceNames[pay].toLowerCase() + "." });
+                decided: true, why: (isChasingAmbition(player, "keeper") ? "It's chasing Keeper" : "It needs Relics") + ", and can spare " + preludeResourceNames[pay].toLowerCase() + "." });
         }
     }
 
